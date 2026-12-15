@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+build/
+data/
+data-e2e/
+data-demo/
+.env
+.env.local
+.env.*.local
+playwright-report/
+test-results/
+*.tsbuildinfo
+public/pdf.worker.min.mjs
+
+# Local browser/debug output
+debug.log
