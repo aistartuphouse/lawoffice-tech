@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Console · lawoffice.tech</title>
+<meta name="description" content="lawoffice.tech operations console: users, account types, purchases, support, sales, and audit, with role-based access.">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Public+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg0: #02050B; --bg1: #061329; --bg2: #081C38;
+    --ink: #F2F6FF; --muted: #93A6C7; --dim: #5F7398;
+    --blue: #087CFF; --cyan: #00A8FF; --gold: #C9A45C;
+    --good: #2BD9A0; --warn: #FFB454; --bad: #FF6B6B;
+    --line: rgba(130,170,255,0.14); --line-strong: rgba(130,170,255,0.28);
+    --display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+    --body: 'Public Sans', -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'IBM Plex Mono', 'SF Mono', Menlo, monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { overflow-x: clip; }
+  body { background: var(--bg0); color: var(--ink); font-family: var(--body); font-weight: 300; line-height: 1.55; font-size: 14.5px; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  ::selection { background: var(--blue); color: #fff; }
+
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; border: 1px solid var(--line); border-radius: 100px; padding: 4px 11px; color: var(--muted); background: rgba(8,28,56,0.4); white-space: nowrap; }
+  .chip.ok { color: var(--good); border-color: rgba(43,217,160,0.35); }
+  .chip.warn { color: var(--warn); border-color: rgba(255,180,84,0.35); }
+  .chip.bad { color: var(--bad); border-color: rgba(255,107,107,0.35); }
+  .chip.ai { color: var(--cyan); border-color: rgba(0,168,255,0.35); }
+  .chip.gold { color: var(--gold); border-color: rgba(201,164,92,0.4); }
+
+  .shell { display: grid; grid-template-rows: 58px 1fr; min-height: 100vh; }
+  @media (min-width: 960px) { .shell { grid-template-columns: 250px 1fr; } }
+
+  .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--line); background: rgba(2,5,11,0.85); position: sticky; top: 0; z-index: 50; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .brand { display: flex; align-items: center; gap: 10px; flex: none; }
+  .brand svg { width: 24px; height: 24px; }
+  .brand-word { font-family: var(--display); font-weight: 700; font-size: 17px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .brand-word span { color: var(--cyan); }
+  .admin-tag { font-family: var(--display); font-weight: 800; font-size: 14px; letter-spacing: 0.12em; color: var(--cyan); border: 1px solid rgba(0,168,255,0.4); border-radius: 4px; padding: 2px 8px; }
+  .env-badge { display: none; font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em; color: var(--warn); border: 1px solid rgba(255,180,84,0.4); border-radius: 4px; padding: 3px 8px; white-space: nowrap; }
+  @media (min-width: 860px) { .env-badge { display: inline-block; } }
+  .role-wrap { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .role-wrap label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); display: none; }
+  @media (min-width: 700px) { .role-wrap label { display: inline; } }
+  .role-select { font-family: var(--mono); font-size: 12px; color: var(--ink); background: var(--bg1); border: 1px solid var(--line-strong); border-radius: 6px; padding: 7px 10px; }
+  .menu-btn { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+  .menu-btn span { width: 18px; height: 2px; background: var(--ink); }
+  @media (min-width: 960px) { .menu-btn { display: none; } }
+
+  .sidebar { display: none; border-right: 1px solid var(--line); background: var(--bg0); padding: 18px 12px; flex-direction: column; gap: 2px; }
+  .sidebar.open { display: flex; position: fixed; top: 58px; left: 0; bottom: 0; width: 250px; z-index: 40; overflow-y: auto; }
+  @media (min-width: 960px) { .sidebar { display: flex; position: sticky; top: 58px; height: calc(100vh - 58px); overflow-y: auto; } }
+  .nav-sec { font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); padding: 14px 12px 6px; }
+  .nav-item { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; padding: 9px 12px; border-radius: 7px; font-size: 13.5px; color: var(--muted); border: 1px solid transparent; }
+  .nav-item:hover { color: var(--ink); background: rgba(8,28,56,0.5); }
+  .nav-item.active { color: var(--cyan); background: rgba(8,124,255,0.1); border-color: rgba(0,168,255,0.25); }
+  .nav-item .n { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--dim); }
+  .nav-item.active .n { color: var(--cyan); }
+  .nav-item.locked { display: none; }
+  .sidebar-foot { margin-top: auto; padding: 14px 12px; font-size: 11.5px; color: var(--dim); line-height: 1.6; border-top: 1px solid var(--line); }
+  .sidebar-foot a { color: var(--muted); }
+  .sidebar-foot a:hover { color: var(--cyan); }
+
+  .main { padding: 24px 18px 60px; max-width: 1220px; width: 100%; margin: 0 auto; }
+  @media (min-width: 960px) { .main { padding: 30px 34px 70px; } }
+  .view { display: none; }
+  .view.active { display: block; animation: fadeUp 0.3s ease both; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .view.active { animation: none; } }
+
+  .view-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+  .view-title { font-family: var(--display); font-weight: 700; text-transform: uppercase; font-size: clamp(26px, 3.4vw, 36px); line-height: 1; letter-spacing: 0.02em; }
+  .view-sub { margin-top: 6px; color: var(--dim); font-size: 13px; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.1em; text-transform: uppercase; padding: 11px 18px; border-radius: 6px; border: 1px solid transparent; white-space: nowrap; transition: transform 0.15s ease, border-color 0.15s ease; }
+  .btn-primary { background: linear-gradient(100deg, var(--blue), var(--cyan)); color: #fff; }
+  .btn-primary:hover { transform: translateY(-1px); }
+  .btn-ghost { border-color: var(--line-strong); color: var(--muted); }
+  .btn-ghost:hover { border-color: var(--cyan); color: var(--cyan); }
+  .btn-sm { padding: 7px 12px; font-size: 10.5px; }
+
+  /* Admin-only actions hidden for non-admin roles */
+  body:not([data-role="admin"]) .admin-act { display: none !important; }
+
+  .panel { border: 1px solid var(--line); border-radius: 10px; background: var(--bg1); }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .panel-title { font-family: var(--mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+  .panel-body { padding: 16px 18px; }
+
+  .stat-row { display: grid; gap: 12px; grid-template-columns: repeat(2, 1fr); margin-bottom: 20px; }
+  @media (min-width: 900px) { .stat-row { grid-template-columns: repeat(4, 1fr); } }
+  .stat { border: 1px solid var(--line); border-radius: 10px; background: var(--bg1); padding: 16px 18px; }
+  .stat .v { font-family: var(--display); font-weight: 700; font-size: 32px; line-height: 1; color: var(--cyan); font-variant-numeric: tabular-nums; }
+  .stat .l { margin-top: 6px; font-size: 12px; color: var(--dim); }
+  .stat .d { margin-top: 4px; font-family: var(--mono); font-size: 10.5px; }
+  .stat .d.up { color: var(--good); }
+  .stat .d.down { color: var(--bad); }
+
+  .grid-2 { display: grid; gap: 16px; }
+  @media (min-width: 1000px) { .grid-2 { grid-template-columns: 3fr 2fr; } }
+
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+  td { padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--muted); vertical-align: middle; white-space: nowrap; }
+  td.wrap { white-space: normal; min-width: 200px; }
+  tr:last-child td { border-bottom: 0; }
+  td b { color: var(--ink); font-weight: 500; }
+  .num { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px; }
+
+  .list { display: grid; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row .grow { flex: 1; min-width: 0; }
+  .row .t { font-size: 13.5px; color: var(--ink); }
+  .row .s { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 10px; flex: none; background: var(--bg2); border: 1px solid var(--line-strong); color: var(--muted); }
+
+  /* Role permission matrix */
+  .perm-grid { overflow-x: auto; }
+  .perm-grid table td { text-align: center; }
+  .perm-grid table td:first-child { text-align: left; }
+  .perm-yes { color: var(--good); font-family: var(--mono); }
+  .perm-no { color: var(--dim); font-family: var(--mono); opacity: 0.5; }
+  .perm-part { color: var(--warn); font-family: var(--mono); font-size: 11px; }
+
+  /* Pipeline */
+  .pipe { display: grid; gap: 12px; grid-template-columns: 1fr; }
+  @media (min-width: 900px) { .pipe { grid-template-columns: repeat(4, 1fr); } }
+  .pipe-col { border: 1px solid var(--line); border-radius: 10px; background: var(--bg1); padding: 14px; }
+  .pipe-col h4 { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; }
+  .pipe-card { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(2,5,11,0.5); padding: 11px 13px; }
+  .pipe-card .t { font-size: 12.5px; color: var(--ink); }
+  .pipe-card .s { font-size: 11px; color: var(--dim); margin-top: 2px; font-family: var(--mono); }
+
+  .notice { display: flex; gap: 10px; align-items: flex-start; border: 1px dashed var(--line-strong); border-radius: 8px; padding: 12px 16px; font-size: 12.5px; color: var(--dim); margin-bottom: 18px; }
+  .foot-note { margin-top: 40px; font-family: var(--mono); font-size: 11px; color: var(--dim); line-height: 1.8; border-top: 1px solid var(--line); padding-top: 18px; max-width: 90ch; }
+</style>
+</head>
+<body data-role="admin">
+
+<div class="shell">
+  <header class="topbar">
+    <button class="menu-btn" aria-label="Toggle navigation" onclick="document.getElementById('sb').classList.toggle('open')"><span></span><span></span><span></span></button>
+    <a class="brand" href="../" title="Back to lawoffice.tech">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <path d="M16 3v22" stroke="#087CFF" stroke-width="2"/><path d="M6 8h20" stroke="#087CFF" stroke-width="2"/>
+        <path d="M6 8l-3.5 8a4.5 4.5 0 0 0 9 0L8 8" stroke="#00A8FF" stroke-width="1.6" fill="none"/>
+        <path d="M26 8l-3.5 8a4.5 4.5 0 0 0 9 0L28 8" stroke="#00A8FF" stroke-width="1.6" fill="none"/>
+        <path d="M11 28h10" stroke="#C9A45C" stroke-width="2"/>
+      </svg>
+      <span class="brand-word">LawOffice<span>.tech</span></span>
+    </a>
+    <span class="admin-tag">ADMIN</span>
+    <span class="env-badge">Preview · Demo Data</span>
+    <div class="role-wrap">
+      <label for="roleSel">Viewing as</label>
+      <select class="role-select" id="roleSel" aria-label="Switch staff role">
+        <option value="admin">Business Admin</option>
+        <option value="sales">Sales Rep</option>
+        <option value="support">Customer Service Rep</option>
+      </select>
+    </div>
+  </header>
+
+  <nav class="sidebar" id="sb" aria-label="Admin navigation">
+    <div class="nav-sec">Operations</div>
+    <button class="nav-item active" data-view="overview" data-roles="admin,sales,support">Overview</button>
+    <button class="nav-item" data-view="users" data-roles="admin,sales,support">Users <span class="n">1,284</span></button>
+    <button class="nav-item" data-view="roles" data-roles="admin">Roles &amp; Access</button>
+    <div class="nav-sec">Revenue</div>
+    <button class="nav-item" data-view="purchases" data-roles="admin,support">Purchases <span class="n">96</span></button>
+    <button class="nav-item" data-view="sales" data-roles="admin,sales">Sales Pipeline <span class="n">18</span></button>
+    <div class="nav-sec">Service</div>
+    <button class="nav-item" data-view="support" data-roles="admin,support">Support <span class="n">12</span></button>
+    <button class="nav-item" data-view="network" data-roles="admin">Attorney Network <span class="n">23</span></button>
+    <div class="nav-sec">Governance</div>
+    <button class="nav-item" data-view="audit" data-roles="admin">Audit Log</button>
+    <div class="sidebar-foot">
+      Internal operations console. Staff see client matter contents only where their role and the client's consent allow. <a href="../">lawoffice.tech</a>
+    </div>
+  </nav>
+
+  <main class="main">
+
+    <!-- ========== OVERVIEW ========== -->
+    <section class="view active" id="view-overview">
+      <div class="view-head">
+        <div>
+          <h1 class="view-title">Operations overview.</h1>
+          <p class="view-sub" id="roleSub">Viewing as Business Admin · all figures are fictional demo data.</p>
+        </div>
+      </div>
+      <div class="stat-row">
+        <div class="stat"><div class="v">1,284</div><div class="l">Total accounts</div><div class="d up">+142 this month</div></div>
+        <div class="stat"><div class="v">$48.2K</div><div class="l">Revenue, October (demo)</div><div class="d up">+18% vs Sep</div></div>
+        <div class="stat"><div class="v">12</div><div class="l">Open support tickets</div><div class="d down">2 past SLA</div></div>
+        <div class="stat"><div class="v">31</div><div class="l">Attorney reviews in progress</div><div class="d up">9 completed this week</div></div>
+      </div>
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">Needs attention</span></div>
+          <div class="panel-body list">
+            <div class="row"><div class="grow"><div class="t">2 support tickets past SLA</div><div class="s">Oldest: billing question, 3 days</div></div><button class="btn btn-ghost btn-sm" onclick="go('support')">Open queue</button></div>
+            <div class="row"><div class="grow"><div class="t">4 attorney review requests unassigned 48h+</div><div class="s">No network attorney has accepted yet</div></div><button class="btn btn-ghost btn-sm admin-act" onclick="go('network')">Review network</button></div>
+            <div class="row"><div class="grow"><div class="t">3 Guided purchases awaiting jurisdiction check</div><div class="s">Permissibility review before fulfillment</div></div><button class="btn btn-ghost btn-sm" onclick="go('purchases')">Open</button></div>
+            <div class="row"><div class="grow"><div class="t">New attorney application pending vetting</div><div class="s">Documentation uploaded, not yet reviewed</div></div><span class="chip warn">Pending</span></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">Accounts by type</span></div>
+          <div class="panel-body list">
+            <div class="row"><div class="grow"><div class="t">Clients, individual</div></div><span class="num">941</span></div>
+            <div class="row"><div class="grow"><div class="t">Clients, business</div></div><span class="num">214</span></div>
+            <div class="row"><div class="grow"><div class="t">Attorneys (network)</div></div><span class="num">23</span></div>
+            <div class="row"><div class="grow"><div class="t">Staff: admin / sales / support</div></div><span class="num">3 / 4 / 5</span></div>
+            <div class="row"><div class="grow"><div class="t">Plan mix: Access / Guided / Review / Rep</div></div><span class="num">1,061 / 142 / 64 / 17</span></div>
+          </div>
+        </div>
+      </div>
+      <p class="foot-note">Internal preview with fictional demo data. Client matter contents are privileged-sensitive: staff access is role-limited and logged in the audit trail.</p>
+    </section>
+
+    <!-- ========== USERS ========== -->
+    <section class="view" id="view-users">
+      <div class="view-head">
+        <div><h1 class="view-title">Users</h1><p class="view-sub">Accounts, types, plans, and status. Actions are limited by your role.</p></div>
+        <button class="btn btn-primary admin-act">+ Add user</button>
+      </div>
+      <div class="panel">
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>User</th><th>Account type</th><th>Plan</th><th>Matters</th><th>Status</th><th>Joined</th><th></th></tr></thead>
+          <tbody>
+            <tr><td class="wrap"><b>D. User (sample)</b><br><span style="font-size:11px;color:var(--dim)">d.user@example.com</span></td><td>Client · individual</td><td><span class="chip ai">Guided</span></td><td class="num">1</td><td><span class="chip ok">Active</span></td><td class="num">Sep 12</td><td><button class="btn btn-ghost btn-sm admin-act">Manage</button></td></tr>
+            <tr><td class="wrap"><b>R. Sample LLC</b><br><span style="font-size:11px;color:var(--dim)">ops@rsample.example</span></td><td>Client · business</td><td><span class="chip gold">Attorney Review</span></td><td class="num">2</td><td><span class="chip ok">Active</span></td><td class="num">Aug 03</td><td><button class="btn btn-ghost btn-sm admin-act">Manage</button></td></tr>
+            <tr><td class="wrap"><b>P. Demo (sample)</b><br><span style="font-size:11px;color:var(--dim)">p.demo@example.com</span></td><td>Client · individual</td><td><span class="chip">Access (free)</span></td><td class="num">1</td><td><span class="chip ok">Active</span></td><td class="num">Oct 02</td><td><button class="btn btn-ghost btn-sm admin-act">Manage</button></td></tr>
+            <tr><td class="wrap"><b>A. Counsel, Esq. (sample)</b><br><span style="font-size:11px;color:var(--dim)">counsel@firm.example</span></td><td>Attorney · network</td><td><span class="chip gold">Pro</span></td><td class="num">5</td><td><span class="chip ok">Verified</span></td><td class="num">Jul 19</td><td><button class="btn btn-ghost btn-sm admin-act">Manage</button></td></tr>
+            <tr><td class="wrap"><b>T. Example (sample)</b><br><span style="font-size:11px;color:var(--dim)">t.example@example.com</span></td><td>Client · individual</td><td><span class="chip">Access (free)</span></td><td class="num">1</td><td><span class="chip warn">Dormant 30d</span></td><td class="num">Sep 25</td><td><button class="btn btn-ghost btn-sm admin-act">Manage</button></td></tr>
+            <tr><td class="wrap"><b>J. Staffer (sample)</b><br><span style="font-size:11px;color:var(--dim)">j.staffer@lawoffice.example</span></td><td>Staff · support rep</td><td><span class="chip">Internal</span></td><td class="num">-</td><td><span class="chip ok">Active</span></td><td class="num">Jun 30</td><td><button class="btn btn-ghost btn-sm admin-act">Manage</button></td></tr>
+          </tbody>
+        </table></div>
+      </div>
+      <div class="notice" style="margin-top:16px"><span>i</span><span>Sales and support roles see accounts and activity metadata only. Matter contents (documents, drafts, AI conversations) are never visible to staff without an explicit, logged, client-consented support grant.</span></div>
+    </section>
+
+    <!-- ========== ROLES ========== -->
+    <section class="view" id="view-roles">
+      <div class="view-head">
+        <div><h1 class="view-title">Roles &amp; Access</h1><p class="view-sub">Account types and what each can see and do. Business Admin only.</p></div>
+        <button class="btn btn-primary admin-act">+ New role</button>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Permission matrix</span><span class="chip">Demo</span></div>
+        <div class="perm-grid tbl-wrap"><table>
+          <thead><tr><th>Capability</th><th>Business Admin</th><th>Sales Rep</th><th>Support Rep</th><th>Attorney</th><th>Client</th></tr></thead>
+          <tbody>
+            <tr><td class="wrap">View account list and metadata</td><td class="perm-yes">yes</td><td class="perm-yes">yes</td><td class="perm-yes">yes</td><td class="perm-no">own clients</td><td class="perm-no">self</td></tr>
+            <tr><td class="wrap">Create / suspend accounts, assign types</td><td class="perm-yes">yes</td><td class="perm-no">no</td><td class="perm-part">suspend only</td><td class="perm-no">no</td><td class="perm-no">no</td></tr>
+            <tr><td class="wrap">View purchase history and refunds</td><td class="perm-yes">yes</td><td class="perm-part">own leads</td><td class="perm-yes">yes</td><td class="perm-no">no</td><td class="perm-no">self</td></tr>
+            <tr><td class="wrap">Issue refunds / credits</td><td class="perm-yes">yes</td><td class="perm-no">no</td><td class="perm-part">to $500</td><td class="perm-no">no</td><td class="perm-no">no</td></tr>
+            <tr><td class="wrap">Support tickets and CS history</td><td class="perm-yes">yes</td><td class="perm-no">no</td><td class="perm-yes">yes</td><td class="perm-no">no</td><td class="perm-no">own</td></tr>
+            <tr><td class="wrap">Sales pipeline and lead records</td><td class="perm-yes">yes</td><td class="perm-yes">yes</td><td class="perm-no">no</td><td class="perm-no">no</td><td class="perm-no">no</td></tr>
+            <tr><td class="wrap">Attorney network vetting and roster</td><td class="perm-yes">yes</td><td class="perm-no">no</td><td class="perm-no">no</td><td class="perm-part">own profile</td><td class="perm-no">directory</td></tr>
+            <tr><td class="wrap">Client matter contents (docs, drafts, AI chat)</td><td class="perm-part">consented grant</td><td class="perm-no">never</td><td class="perm-part">consented grant</td><td class="perm-part">engaged matters</td><td class="perm-yes">own</td></tr>
+            <tr><td class="wrap">Audit log</td><td class="perm-yes">yes</td><td class="perm-no">no</td><td class="perm-no">no</td><td class="perm-no">no</td><td class="perm-no">no</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+      <p class="foot-note">Matter contents are treated as privileged-sensitive by default. Every staff access to client material requires an explicit client-consented grant and appears in the audit log.</p>
+    </section>
+
+    <!-- ========== PURCHASES ========== -->
+    <section class="view" id="view-purchases">
+      <div class="view-head">
+        <div><h1 class="view-title">Purchases</h1><p class="view-sub">Orders, plans, and payment events. Fictional demo records.</p></div>
+        <button class="btn btn-ghost admin-act">Export CSV</button>
+      </div>
+      <div class="stat-row">
+        <div class="stat"><div class="v">96</div><div class="l">Orders, October</div></div>
+        <div class="stat"><div class="v">$48.2K</div><div class="l">Gross revenue</div></div>
+        <div class="stat"><div class="v">3</div><div class="l">Refunds issued</div></div>
+        <div class="stat"><div class="v">$502</div><div class="l">Average order value</div></div>
+      </div>
+      <div class="panel">
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Order</th><th>User</th><th>Item</th><th>Amount</th><th>Status</th><th>Date</th><th></th></tr></thead>
+          <tbody>
+            <tr><td class="num">#1096</td><td class="wrap"><b>D. User</b></td><td>Guided Support package</td><td class="num">$400.00</td><td><span class="chip ok">Paid</span></td><td class="num">Oct 24</td><td><button class="btn btn-ghost btn-sm">History</button></td></tr>
+            <tr><td class="num">#1095</td><td class="wrap"><b>R. Sample LLC</b></td><td>Attorney Review · documents</td><td class="num">$1,200.00</td><td><span class="chip warn">Jurisdiction check</span></td><td class="num">Oct 24</td><td><button class="btn btn-ghost btn-sm">History</button></td></tr>
+            <tr><td class="num">#1094</td><td class="wrap"><b>K. Demo LLC</b></td><td>Attorney Review · strategy</td><td class="num">$1,000.00</td><td><span class="chip ok">Paid</span></td><td class="num">Oct 23</td><td><button class="btn btn-ghost btn-sm">History</button></td></tr>
+            <tr><td class="num">#1093</td><td class="wrap"><b>T. Example</b></td><td>Guided Support package</td><td class="num">$350.00</td><td><span class="chip bad">Refunded</span></td><td class="num">Oct 21</td><td><button class="btn btn-ghost btn-sm">History</button></td></tr>
+            <tr><td class="num">#1092</td><td class="wrap"><b>M. Example</b></td><td>Limited-scope engagement deposit</td><td class="num">$2,500.00</td><td><span class="chip ok">Held in trust flow</span></td><td class="num">Oct 20</td><td><button class="btn btn-ghost btn-sm">History</button></td></tr>
+          </tbody>
+        </table></div>
+      </div>
+      <p class="foot-note">Attorney fees flow under separate engagement terms. Illustrative demo pricing; real prices vary by matter, jurisdiction, provider, scope, and complexity.</p>
+    </section>
+
+    <!-- ========== SALES ========== -->
+    <section class="view" id="view-sales">
+      <div class="view-head">
+        <div><h1 class="view-title">Sales Pipeline</h1><p class="view-sub">Leads and upgrades. Reps see metadata and plan interest, never matter contents.</p></div>
+        <button class="btn btn-primary">+ Add lead</button>
+      </div>
+      <div class="pipe">
+        <div class="pipe-col">
+          <h4>New <span>6</span></h4>
+          <div class="pipe-card"><div class="t">Small business, 3-matter inquiry</div><div class="s">Source: pricing page · today</div></div>
+          <div class="pipe-card"><div class="t">Solo landlord, Access signup</div><div class="s">Source: organic · today</div></div>
+          <div class="pipe-card"><div class="t">Law firm, Pro seats x4</div><div class="s">Source: attorney page · Oct 24</div></div>
+        </div>
+        <div class="pipe-col">
+          <h4>Qualified <span>5</span></h4>
+          <div class="pipe-card"><div class="t">Contractor dispute, Guided fit</div><div class="s">Call booked Oct 28</div></div>
+          <div class="pipe-card"><div class="t">E-commerce brand, Review tier</div><div class="s">Needs jurisdiction confirm</div></div>
+        </div>
+        <div class="pipe-col">
+          <h4>Proposal <span>4</span></h4>
+          <div class="pipe-card"><div class="t">Regional firm, Pro annual</div><div class="s">$4.8K/yr proposed (demo)</div></div>
+          <div class="pipe-card"><div class="t">Property mgmt co, Guided x10</div><div class="s">Decision Nov 01</div></div>
+        </div>
+        <div class="pipe-col">
+          <h4>Won, Oct <span>3</span></h4>
+          <div class="pipe-card"><div class="t">K. Demo LLC, Review tier</div><div class="s">$1,000 · Oct 23</div></div>
+          <div class="pipe-card"><div class="t">M. Example, limited scope</div><div class="s">$2,500 deposit · Oct 20</div></div>
+        </div>
+      </div>
+      <p class="foot-note">Sales conversations never promise legal outcomes or legal advice. Scripts stay within the approved legal-information positioning.</p>
+    </section>
+
+    <!-- ========== SUPPORT ========== -->
+    <section class="view" id="view-support">
+      <div class="view-head">
+        <div><h1 class="view-title">Support</h1><p class="view-sub">Tickets and customer service history. Fictional demo queue.</p></div>
+        <button class="btn btn-primary">+ New ticket</button>
+      </div>
+      <div class="stat-row">
+        <div class="stat"><div class="v">12</div><div class="l">Open tickets</div></div>
+        <div class="stat"><div class="v">2</div><div class="l">Past SLA</div><div class="d down">Oldest 3 days</div></div>
+        <div class="stat"><div class="v">3.1h</div><div class="l">Median first response</div></div>
+        <div class="stat"><div class="v">4.7</div><div class="l">CSAT, 30 days</div><div class="d up">+0.2</div></div>
+      </div>
+      <div class="panel">
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Ticket</th><th>User</th><th>Subject</th><th>Type</th><th>Status</th><th>Age</th><th></th></tr></thead>
+          <tbody>
+            <tr><td class="num">#881</td><td class="wrap"><b>T. Example</b></td><td class="wrap">Refund request: changed my mind on Guided</td><td>Billing</td><td><span class="chip bad">Past SLA</span></td><td class="num">3d</td><td><button class="btn btn-ghost btn-sm">Open</button></td></tr>
+            <tr><td class="num">#884</td><td class="wrap"><b>P. Demo</b></td><td class="wrap">Can't upload photos from phone</td><td>Technical</td><td><span class="chip warn">In progress</span></td><td class="num">1d</td><td><button class="btn btn-ghost btn-sm">Open</button></td></tr>
+            <tr><td class="num">#886</td><td class="wrap"><b>D. User</b></td><td class="wrap">How do I share my packet with my own attorney?</td><td>How-to</td><td><span class="chip ok">Replied</span></td><td class="num">4h</td><td><button class="btn btn-ghost btn-sm">Open</button></td></tr>
+            <tr><td class="num">#887</td><td class="wrap"><b>R. Sample LLC</b></td><td class="wrap">Is this legal advice? Asking before I file</td><td>Escalation</td><td><span class="chip gold">Escalated: human + disclosure script</span></td><td class="num">2h</td><td><button class="btn btn-ghost btn-sm">Open</button></td></tr>
+            <tr><td class="num">#888</td><td class="wrap"><b>New signup</b></td><td class="wrap">Which states are available?</td><td>Pre-sales</td><td><span class="chip">Open</span></td><td class="num">1h</td><td><button class="btn btn-ghost btn-sm">Open</button></td></tr>
+          </tbody>
+        </table></div>
+      </div>
+      <div class="notice" style="margin-top:16px"><span>!</span><span>Reps never give legal advice. Anything resembling a legal question follows the escalation script: clarify we provide legal information and technology, and route to attorney review where available.</span></div>
+    </section>
+
+    <!-- ========== NETWORK ========== -->
+    <section class="view" id="view-network">
+      <div class="view-head">
+        <div><h1 class="view-title">Attorney Network</h1><p class="view-sub">Roster, vetting pipeline, and assignment health. Admin only.</p></div>
+        <button class="btn btn-primary admin-act">+ Invite attorney</button>
+      </div>
+      <div class="panel">
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Attorney</th><th>Jurisdictions</th><th>Practice areas</th><th>Vetting</th><th>Active matters</th><th>Avg response</th></tr></thead>
+          <tbody>
+            <tr><td class="wrap"><b>A. Counsel, Esq. (sample)</b></td><td>Sample State</td><td>Contracts, business</td><td><span class="chip ok">Documented</span></td><td class="num">5</td><td class="num">6h</td></tr>
+            <tr><td class="wrap"><b>B. Advocate, Esq. (sample)</b></td><td>Sample State +1</td><td>Landlord / tenant</td><td><span class="chip ok">Documented</span></td><td class="num">3</td><td class="num">12h</td></tr>
+            <tr><td class="wrap"><b>C. Barrister, Esq. (sample)</b></td><td>Other State</td><td>Employment</td><td><span class="chip warn">Renewal due</span></td><td class="num">2</td><td class="num">9h</td></tr>
+            <tr><td class="wrap"><b>New applicant (sample)</b></td><td>Sample State</td><td>Civil litigation</td><td><span class="chip warn">Vetting in progress</span></td><td class="num">0</td><td class="num">-</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+      <p class="foot-note">Network attorneys are independent professionals, not employees or agents. "Documented" means license and standing verification records are on file per the published vetting methodology; no attorney is marked approved without it.</p>
+    </section>
+
+    <!-- ========== AUDIT ========== -->
+    <section class="view" id="view-audit">
+      <div class="view-head">
+        <div><h1 class="view-title">Audit Log</h1><p class="view-sub">Every sensitive action, who did it, and when. Admin only, append-only.</p></div>
+        <button class="btn btn-ghost admin-act">Export</button>
+      </div>
+      <div class="panel"><div class="panel-body list">
+        <div class="row"><div class="avatar">JS</div><div class="grow"><div class="t">Support grant opened: ticket #884, photo-upload debug</div><div class="s">J. Staffer · client-consented · scope: upload logs only · today 14:02</div></div><span class="chip warn">Matter-adjacent</span></div>
+        <div class="row"><div class="avatar">AD</div><div class="grow"><div class="t">Refund issued: order #1093, $350.00</div><div class="s">Admin demo · reason: cancellation inside window · Oct 21 09:48</div></div><span class="chip">Billing</span></div>
+        <div class="row"><div class="avatar">AD</div><div class="grow"><div class="t">Account type changed: counsel@firm.example to Attorney · network</div><div class="s">Admin demo · vetting documentation verified · Jul 19 11:15</div></div><span class="chip gold">Role change</span></div>
+        <div class="row"><div class="avatar">SY</div><div class="grow"><div class="t">Jurisdiction gate held order #1095 for review</div><div class="s">System · Guided permissibility check · Oct 24 16:40</div></div><span class="chip ai">Automated</span></div>
+        <div class="row"><div class="avatar">AD</div><div class="grow"><div class="t">Staff account created: sales rep (demo)</div><div class="s">Admin demo · role: sales, metadata-only scope · Jun 12 10:03</div></div><span class="chip">Provisioning</span></div>
+      </div></div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+  var items = document.querySelectorAll('.nav-item');
+  function go(name) {
+    var btn = document.querySelector('.nav-item[data-view="' + name + '"]');
+    if (btn && btn.classList.contains('locked')) name = 'overview';
+    document.querySelectorAll('.view').forEach(function (v) { v.classList.remove('active'); });
+    var target = document.getElementById('view-' + name);
+    if (!target) return;
+    target.classList.add('active');
+    items.forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === name); });
+    document.getElementById('sb').classList.remove('open');
+    try { if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name); } catch (e) {}
+    window.scrollTo(0, 0);
+  }
+  items.forEach(function (b) { b.addEventListener('click', function () { go(b.getAttribute('data-view')); }); });
+
+  // Role switching
+  var roleNames = { admin: 'Business Admin', sales: 'Sales Rep', support: 'Customer Service Rep' };
+  function setRole(role) {
+    document.body.setAttribute('data-role', role);
+    items.forEach(function (b) {
+      var allowed = (b.getAttribute('data-roles') || '').split(',').indexOf(role) !== -1;
+      b.classList.toggle('locked', !allowed);
+    });
+    document.getElementById('roleSub').textContent = 'Viewing as ' + roleNames[role] + ' · all figures are fictional demo data.';
+    var activeBtn = document.querySelector('.nav-item.active');
+    if (activeBtn && activeBtn.classList.contains('locked')) go('overview');
+  }
+  document.getElementById('roleSel').addEventListener('change', function () { setRole(this.value); });
+  setRole('admin');
+
+  var initial = (location.hash || '').replace('#', '');
+  if (initial && document.getElementById('view-' + initial)) go(initial);
+</script>
+</body>
+</html>
