@@ -65,9 +65,24 @@ export async function POST(req: Request) {
     ? (rawAccessRole as "owner" | "attorney" | "staff" | "viewer")
     : "viewer";
 
+  if (matter.ownerUserId === targetUser.id) {
+    return NextResponse.json(
+      { error: `${targetUser.fullName} already owns this case.` },
+      { status: 409 }
+    );
+  }
+  const members = await listMatterAccessUsers(matterId);
+  if (members.some((m) => m.userId === targetUser.id && m.accessRole === accessRole)) {
+    // Nothing to change, so nothing to record.
+    return NextResponse.json({ members });
+  }
+
   await grantMatterAccess(matterId, targetUser.id, accessRole);
   await logSecurityEvent({
     userId: auth.user.id,
+    targetUserId: targetUser.id,
+    previousValue: members.find((m) => m.userId === targetUser.id)?.accessRole ?? "none",
+    newValue: accessRole,
     eventType: "ADMIN_MATTER_ACCESS_GRANTED",
     targetMatterId: matterId,
     detail: `Admin ${auth.user.email} granted ${accessRole} access on "${matter.title}" to ${targetUser.email}.`,
@@ -105,9 +120,13 @@ export async function DELETE(req: Request) {
     );
   }
 
+  const before = (await listMatterAccessUsers(matterId)).find((m) => m.userId === userId);
   await revokeMatterAccess(matterId, userId);
   await logSecurityEvent({
     userId: auth.user.id,
+    targetUserId: userId,
+    previousValue: before?.accessRole ?? "none",
+    newValue: "none",
     eventType: "ADMIN_MATTER_ACCESS_REVOKED",
     targetMatterId: matterId,
     detail: `Admin ${auth.user.email} revoked access on "${matter.title}" from user ${userId}.`,

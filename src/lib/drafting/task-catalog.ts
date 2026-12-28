@@ -32,6 +32,51 @@ export interface LegalTaskSpec {
 }
 
 export const LEGAL_TASK_CATALOG: Record<LegalDraftTaskType, LegalTaskSpec> = {
+  attorney_case_memo: {
+    taskType: "attorney_case_memo",
+    label: "Attorney Memo",
+    shortLabel: "Attorney Memo",
+    category: "Memoranda & Briefs",
+    examFrequency: 0,
+    defaultFormatStyle: "memo_header",
+    defaultDocumentTitle: "ATTORNEY MEMO",
+    description:
+      "A one to two page memo on the facts, the issues and the conclusions, with a link to each source.",
+    requiredSections: [
+      "I. STATEMENT OF FACTS AND BACKGROUND",
+      "II. ANALYSIS OF ISSUES",
+      "III. CONCLUSIONS",
+    ],
+    submittableElements: [],
+    aiGuidance:
+      "Write at most 900 words in total. State facts in date order. For each issue say what the record supports, what it does not, and what is still needed. After every statement that rests on a document, put a marker such as [1] whose number is the position of the source in \"citations\", starting at 1. Mark client statements as unverified. Do not cite legal authority that is not in the record.",
+  },
+  draft_complaint: {
+    taskType: "draft_complaint",
+    label: "Complaint",
+    shortLabel: "Complaint",
+    category: "Litigation & Court Filings",
+    examFrequency: 0,
+    defaultFormatStyle: "court_filing",
+    defaultDocumentTitle: "COMPLAINT",
+    description:
+      "A structured complaint: caption, parties, jurisdiction and venue, allegations, causes of action, relief and signature block.",
+    requiredSections: [
+      "I. PARTIES",
+      "II. JURISDICTION AND VENUE",
+      "III. FACTUAL ALLEGATIONS",
+      "IV. CAUSES OF ACTION",
+      "V. REQUEST FOR RELIEF",
+    ],
+    submittableElements: [
+      "Court caption and case number block",
+      "Numbered allegations linked to the record",
+      "Request for relief",
+      "Signature block",
+    ],
+    aiGuidance:
+      "Number every paragraph in one sequence. Allege only facts in the record. Plead client statements without a document on information and belief. After each allegation that rests on a document, put a marker such as [1] whose number is the position of the source in \"citations\", starting at 1. Use bracketed placeholders for addresses, entity types and anything else that is missing.",
+  },
   objective_memorandum: {
     taskType: "objective_memorandum",
     label: "Objective Memorandum",
@@ -255,7 +300,7 @@ export const LEGAL_TASK_CATALOG: Record<LegalDraftTaskType, LegalTaskSpec> = {
     category: "Litigation & Court Filings",
     examFrequency: 1,
     defaultFormatStyle: "court_filing",
-    defaultDocumentTitle: "COMPLAINT — CAUSES OF ACTION",
+    defaultDocumentTitle: "COMPLAINT: CAUSES OF ACTION",
     description:
       "Formal civil pleading setting forth numbered jurisdictional, factual, and element-by-element Causes of Action (Counts), Prayer for Relief, and Verification.",
     requiredSections: [
@@ -331,7 +376,9 @@ export const LEGAL_TASK_CATALOG: Record<LegalDraftTaskType, LegalTaskSpec> = {
   },
 };
 
+/** The attorney memo has its own page, so it is not offered here. */
 export const LEGAL_TASK_LIST: LegalTaskSpec[] = [
+  LEGAL_TASK_CATALOG.draft_complaint,
   LEGAL_TASK_CATALOG.objective_memorandum,
   LEGAL_TASK_CATALOG.persuasive_brief,
   LEGAL_TASK_CATALOG.persuasive_demand_letter,
@@ -344,17 +391,6 @@ export const LEGAL_TASK_LIST: LegalTaskSpec[] = [
   LEGAL_TASK_CATALOG.draft_findings_conclusions,
   LEGAL_TASK_CATALOG.draft_interrogatories,
 ];
-
-/** Self-help templates clients may generate directly; litigation/advisory work product stays attorney-only. */
-export const CLIENT_SELF_HELP_TASK_TYPES: readonly LegalDraftTaskType[] = [
-  "persuasive_demand_letter",
-  "draft_agreement_contract",
-  "draft_will",
-];
-
-export function isClientSelfHelpTask(taskType: LegalDraftTaskType): boolean {
-  return CLIENT_SELF_HELP_TASK_TYPES.includes(taskType);
-}
 
 export function defaultMetadataForWorkspace(
   ws: MatterWorkspace,
@@ -373,9 +409,9 @@ export function defaultMetadataForWorkspace(
 
   return {
     courtName:
-      matter.venueOrArbitration ||
+      matter.courtName ||
       `[SUPERIOR / DISTRICT COURT OF ${(matter.jurisdiction || "STATE").toUpperCase()}]`,
-    caseNumber: "[CASE NO. ____________]",
+    caseNumber: matter.docketNumber || "[CASE NO. ____________]",
     captionPlaintiff: plaintiff || "[PLAINTIFF / CLAIMANT]",
     captionDefendant: defendant || "[DEFENDANT / RESPONDENT]",
     judgeOrRecipient:

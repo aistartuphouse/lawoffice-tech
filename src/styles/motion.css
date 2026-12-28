@@ -1,0 +1,409 @@
+/*
+ * Motion for the whole site, in one place.
+ *   Arriving  things rise or slide in once, quickly.
+ *   Leaving   popups and panels ease out (src/lib/client/motion.ts).
+ *   Touching  buttons, icons, tabs and badges answer the pointer.
+ * Blocks and rows that rise as they scroll into view: src/components/ui/Motion.tsx.
+ * Everything here is off for people who ask for less motion.
+ */
+:root {
+  --mo-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --mo-spring: cubic-bezier(0.34, 1.45, 0.5, 1);
+}
+
+@keyframes moRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes moDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes moFade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes moFadeOut {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes moPop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@keyframes moFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+@keyframes moFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+@keyframes moPanel {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes moCorner {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.86);
+  }
+}
+
+@keyframes moSweep {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@keyframes moDot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes moHello {
+  30% {
+    transform: rotate(-7deg) scale(1.05);
+  }
+  65% {
+    transform: rotate(5deg) scale(1.05);
+  }
+}
+
+/* ---------- Things the layout needs, moving or not ---------- */
+.st-dots {
+  display: inline-flex;
+  gap: 5px;
+  padding: 6px 2px;
+}
+
+.st-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ja-cyan);
+}
+
+/* The line under the open tab grows from its middle. */
+:is(.cw-tabs, .ev-tabs) button {
+  position: relative;
+}
+
+:is(.cw-tabs button[aria-current], .ev-tabs button[aria-selected="true"]) {
+  border-color: transparent;
+}
+
+:is(.cw-tabs, .ev-tabs) button::after {
+  position: absolute;
+  inset: auto 0 -3px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--lot-accent);
+  transform: scaleX(0);
+  content: "";
+}
+
+:is(.cw-tabs button[aria-current], .ev-tabs button[aria-selected="true"])::after {
+  transform: none;
+}
+
+/* One blue tile slides between Sign In and Create Account. */
+.lot-auth-modes {
+  position: relative;
+  isolation: isolate;
+}
+
+.lot-auth-modes::before {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  z-index: -1;
+  width: calc(50% - 6px);
+  border-radius: 9px;
+  background: var(--ja-blue);
+  content: "";
+}
+
+.lot-auth-modes:has(button:last-child[aria-pressed="true"])::before {
+  transform: translateX(calc(100% + 4px));
+}
+
+.lot-auth-modes button[aria-pressed="true"] {
+  background: none;
+}
+
+/* The picture left behind while something closes. */
+[data-leaving],
+[data-leaving] * {
+  animation: none !important;
+  transition: none !important;
+  pointer-events: none !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.ja-marketing, .lg-page) {
+    scroll-behavior: smooth;
+  }
+
+  /* ---------- Arriving: pages ---------- */
+  .at-head,
+  .cp-dashboard-head,
+  .cw-status,
+  .at-crumbs,
+  .ad-filters,
+  .at-state,
+  .cw-left > :not(.cw-section),
+  .lg-main > :is(h1, p, nav) {
+    animation: moRise 0.45s var(--mo-out) backwards;
+  }
+
+  .lot-auth-main > *,
+  .ja-marketing .hero-inner > :first-child > * {
+    animation: moRise 0.6s var(--mo-out) backwards;
+  }
+
+  .ja-marketing .hero-visual {
+    animation: moFade 1s ease 0.35s backwards;
+  }
+
+  :is(.lot-auth-main, .hero-inner > :first-child) > :nth-child(2) {
+    animation-delay: 70ms;
+  }
+  :is(.lot-auth-main, .hero-inner > :first-child) > :nth-child(3) {
+    animation-delay: 140ms;
+  }
+  :is(.lot-auth-main, .hero-inner > :first-child) > :nth-child(4) {
+    animation-delay: 210ms;
+  }
+  :is(.lot-auth-main, .hero-inner > :first-child) > :nth-child(n + 5) {
+    animation-delay: 280ms;
+  }
+
+  /* ---------- Arriving: text that opens up ---------- */
+  .cw-summary > div + div,
+  .cw-strength-more,
+  .cw-facts > li:nth-child(n + 4),
+  .cw-section > .jr-list > li:nth-child(n + 4),
+  .st-question,
+  .sh-sent,
+  .lot-auth form > * {
+    animation: moRise 0.4s var(--mo-out) backwards;
+  }
+
+  .cw-facts > li:nth-child(n + 6),
+  .cw-section > .jr-list > li:nth-child(n + 6),
+  .cw-summary > div:nth-child(3) {
+    animation-delay: 50ms;
+  }
+
+  .cw-facts > li:nth-child(n + 8),
+  .cw-section > .jr-list > li:nth-child(n + 8),
+  .cw-summary > div:nth-child(n + 4) {
+    animation-delay: 100ms;
+  }
+
+  .lot-scope details {
+    interpolate-size: allow-keywords;
+  }
+
+  .lot-scope details::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size 0.3s var(--mo-out), content-visibility 0.3s allow-discrete;
+  }
+
+  .lot-scope details[open]::details-content {
+    block-size: auto;
+  }
+
+  /* ---------- Arriving: news ---------- */
+  .cp-notice,
+  .at-notice,
+  .ad-inline-error {
+    animation: moDrop 0.35s var(--mo-out) backwards;
+  }
+
+  .cp-unread {
+    animation: moPop 0.4s var(--mo-spring) backwards;
+  }
+
+  .sh-sent > svg,
+  .at-state > svg:not(.animate-spin) {
+    animation: moPop 0.5s var(--mo-spring) 0.12s backwards;
+  }
+
+  /* A found passage is marked the way a pen would do it. */
+  .cp-pdf-highlight {
+    animation: moSweep 0.45s ease-out 0.1s backwards;
+  }
+
+  /* ---------- Popups and panels ---------- */
+  .ad-dialog::backdrop,
+  .ms-panel::backdrop {
+    animation: moFade 0.25s ease backwards;
+  }
+
+  [data-leaving]::backdrop {
+    animation: moFadeOut 0.2s ease forwards;
+  }
+
+  .ms-panel {
+    animation: moPanel 0.38s var(--mo-out) backwards;
+  }
+
+  .ms-log {
+    animation: moFromRight 0.3s var(--mo-out) backwards;
+  }
+
+  .cw-menu [role="menu"] {
+    transform-origin: top right;
+    animation: jaDropdownIn 0.18s var(--mo-out);
+  }
+
+  /* ---------- Steve ---------- */
+  .st-panel {
+    transform-origin: calc(100% - 60px) 100%;
+    animation: moCorner 0.36s var(--mo-out) backwards;
+  }
+
+  .st-pill {
+    animation: moRise 0.45s var(--mo-out) backwards;
+  }
+
+  .st-pill:active {
+    transform: scale(0.97);
+  }
+
+  .st-pill:is(:hover, :focus-visible) .st-avatar > * {
+    animation: moHello 0.7s ease;
+  }
+
+  .ck-notice {
+    animation: moCorner 0.45s var(--mo-spring) 0.4s backwards;
+    transform-origin: 0 100%;
+  }
+
+  .st-bubble {
+    transform-origin: calc(100% - 130px) 100%;
+    animation: moCorner 0.45s var(--mo-spring) 0.25s backwards;
+  }
+
+  .st-log article.steve,
+  .ms-log article:not(.mine) {
+    animation: moFromLeft 0.38s var(--mo-out) backwards;
+  }
+
+  .st-log article.me,
+  .ms-log article.mine {
+    animation: moFromRight 0.38s var(--mo-out) backwards;
+  }
+
+  .st-file {
+    animation: moRise 0.45s var(--mo-out) 0.15s backwards;
+  }
+
+  .st-busy {
+    animation: moFade 0.25s ease backwards;
+  }
+
+  .st-dots i {
+    animation: moDot 1.2s ease-in-out infinite;
+  }
+  .st-dots i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .st-dots i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+
+  /* ---------- Touching ---------- */
+  :is(.cw-tabs, .ev-tabs) button {
+    transition: color 0.2s ease;
+  }
+
+  :is(.cw-tabs, .ev-tabs) button::after,
+  .lot-auth-modes::before {
+    transition: transform 0.35s var(--mo-out);
+  }
+
+  :is(.cp-icon-btn, .cp-link, .at-link, .sh-link, .cp-menu-item, .hr-plans > label) {
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.2s ease,
+      scale 0.2s var(--mo-out);
+  }
+
+  :is(.cp-icon-btn, .cp-link, .at-link, .sh-link, .hr-plans > label):active:not(:disabled) {
+    scale: 0.96;
+  }
+
+  /* Icons lean the way their button leads. */
+  :is(a, button):not(:disabled) > svg.lucide:not(.animate-spin, .cp-chevron) {
+    transition: translate 0.25s var(--mo-out), rotate 0.35s var(--mo-out);
+  }
+
+  :is(a, button):not(:disabled):hover > :is(.lucide-arrow-right, .lucide-chevron-right, .lucide-send) {
+    translate: 3px;
+  }
+
+  :is(a, button):not(:disabled):hover > :is(.lucide-arrow-left, .lucide-chevron-left) {
+    translate: -3px;
+  }
+
+  :is(a, button):not(:disabled):hover > .lucide-download {
+    translate: 0 2px;
+  }
+
+  :is(a, button):not(:disabled):hover > .lucide-upload {
+    translate: 0 -2px;
+  }
+
+  :is(a, button):not(:disabled):hover > :is(.lucide-plus, .lucide-x) {
+    rotate: 90deg;
+  }
+
+  .cp-case-icon {
+    transition: scale 0.3s var(--mo-spring);
+  }
+
+  .cp-case-card:hover .cp-case-icon {
+    scale: 1.1;
+  }
+}
+
+/* The setting on a person's account. Steve and his files sit outside the page shell. */
+.lot-reduced-motion :is(*, *::before, *::after),
+body:has(.lot-reduced-motion) .st-root * {
+  animation-delay: 0s !important;
+  transition-delay: 0s !important;
+}
+
+body:has(.lot-reduced-motion) :is(.ad-dialog, .ms-panel)::backdrop {
+  animation: none;
+}

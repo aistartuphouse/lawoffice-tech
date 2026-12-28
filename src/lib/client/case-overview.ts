@@ -1,8 +1,9 @@
 /**
- * Pure helpers that turn a client's workspace into what the case overview shows.
+ * Pure helpers that turn a workspace into what the case dashboard shows. Clients
+ * see it, and so do attorneys, staff and admins ("counsel").
  *
- * Everything here is derived from records the client is allowed to see. The
- * attorney strategy plan (`matter.legalPlan`) is stripped from client responses
+ * Unless a function says it is for counsel, everything here is derived from
+ * records the client is allowed to see. The attorney strategy plan (`matter.legalPlan`) is stripped from client responses
  * on purpose, so leverage and gaps come from the dispute elements, verified
  * facts and open inconsistencies instead.
  */
@@ -14,7 +15,11 @@ import type {
   MatterWorkspace,
   SourceQuoteAnchor,
 } from "@/lib/domain/types";
+import { knownValue } from "@/lib/domain/case-title";
 import { resolveClientNextSteps } from "@/lib/pipeline/client-steps";
+
+/** Who is reading the dashboard. It changes wording and tasks, never access. */
+export type CaseAudience = "client" | "counsel";
 
 /* ---------- Dates ---------- */
 
@@ -78,17 +83,14 @@ export function formatUsd(cents?: number): string | null {
   })}`;
 }
 
-/** Short reference derived from the record id; there is no court/docket number on file. */
-export function caseReference(matterId: string): string {
-  return matterId.replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase();
+/** The firm's own reference, e.g. MAT-26084. Court docket numbers are separate. */
+export function caseReference(matter: Pick<Matter, "id" | "caseNumber">): string {
+  return (
+    matter.caseNumber ?? matter.id.replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase()
+  );
 }
 
-/** Placeholder intake values mean "not known yet", not a real party or place. */
-export function knownValue(value?: string): string | undefined {
-  const v = value?.trim();
-  if (!v || /^to be determined$/i.test(v) || /pending scan/i.test(v)) return undefined;
-  return v;
-}
+export { knownValue };
 
 export function caseSummaryText(matter: Matter): string {
   const written = matter.clientSummary.trim();
@@ -109,6 +111,11 @@ export function clientVisibleFacts(facts: ExtractedFact[]): ExtractedFact[] {
       f.verificationStatus !== "attorney_rejected" &&
       f.verificationStatus !== "unverified_inference"
   );
+}
+
+/** Counsel also sees findings that still need checking, but nothing they struck. */
+export function counselVisibleFacts(facts: ExtractedFact[]): ExtractedFact[] {
+  return facts.filter((f) => f.verificationStatus !== "attorney_rejected");
 }
 
 export function datedFacts(
@@ -238,9 +245,15 @@ export interface VulnerabilityItem {
   /** Set when a passage shows the problem; otherwise the fix is uploading records. */
   anchor?: SourceQuoteAnchor;
   uploadLabel?: string;
+  /** Counsel only: settled by reviewing the extracted findings. */
+  needsReview?: boolean;
 }
 
-export function getVulnerabilities(ws: MatterWorkspace): VulnerabilityItem[] {
+export function getVulnerabilities(
+  ws: MatterWorkspace,
+  audience: CaseAudience = "client"
+): VulnerabilityItem[] {
+  const forCounsel = audience === "counsel";
   const facts = clientVisibleFacts(ws.facts);
   const factById = new Map(facts.map((f) => [f.id, f]));
   const items: VulnerabilityItem[] = [];
@@ -294,7 +307,7 @@ export function getVulnerabilities(ws: MatterWorkspace): VulnerabilityItem[] {
       key: `document-${d.id}`,
       title: `${d.filename} is hard to read`,
       detail: unreadable
-        ? "We could not read this file, so nothing in it counts toward your case yet."
+        ? `We could not read this file, so nothing in it counts toward ${forCounsel ? "the" : "your"} case yet.`
         : `Page${d.unreadablePages!.length === 1 ? "" : "s"} ${d.unreadablePages!.join(", ")} could not be read.`,
       severity: "warning",
       uploadLabel: "Upload a clearer copy",
@@ -313,10 +326,32 @@ export function getVulnerabilities(ws: MatterWorkspace): VulnerabilityItem[] {
         unbacked === 1
           ? "1 statement has no supporting document"
           : `${unbacked} statements have no supporting document`,
-      detail: "Emails, invoices or signed records that back up what you told us would help.",
+      detail: forCounsel
+        ? "The client said this at intake and no record backs it up yet."
+        : "Emails, invoices or signed records that back up what you told us would help.",
       severity: "warning",
       uploadLabel: "Upload records",
     });
+  }
+
+  if (forCounsel) {
+    const unmatched = ws.facts.filter(
+      (f) =>
+        f.verificationStatus === "unverified_inference" ||
+        f.verificationStatus === "uncertain_scan_quote"
+    ).length;
+    if (unmatched > 0) {
+      items.push({
+        key: "unmatched-findings",
+        title:
+          unmatched === 1
+            ? "1 AI finding is not confirmed by a quote"
+            : `${unmatched} AI findings are not confirmed by a quote`,
+        detail: "Check against the original, then approve or strike.",
+        severity: "warning",
+        needsReview: true,
+      });
+    }
   }
 
   return items.sort(
@@ -328,11 +363,19 @@ export function getVulnerabilities(ws: MatterWorkspace): VulnerabilityItem[] {
 /* ---------- Tasks & deadlines ---------- */
 
 export type TaskUrgency = "overdue" | "today" | "soon" | "upcoming" | "none";
-export type TaskAction = "answer" | "upload" | "calendar" | "steps";
+export type TaskAction =
+  | "answer"
+  | "upload"
+  | "calendar"
+  | "steps"
+  // Counsel only
+  | "review_dates"
+  | "review_evidence";
 
 export interface ClientTask {
   key: string;
-  kind: "question" | "step" | "deadline";
+  /** "suggestion" and "review" are counsel's own work. */
+  kind: "question" | "step" | "deadline" | "suggestion" | "review";
   sourceId: string;
   title: string;
   detail?: string;
@@ -342,6 +385,8 @@ export interface ClientTask {
   /** Clients can tick off their own steps and dates, never counsel's deadlines. */
   canComplete: boolean;
   awaitingReview: boolean;
+  /** Set when nothing more can be done here until the client replies. */
+  waitingOnClient?: boolean;
   priority: ClientStepPriority;
   action: TaskAction;
 }
@@ -449,11 +494,16 @@ export function getClientTasks(
     });
   }
 
+  return sortTasks(tasks);
+}
+
+function sortTasks(tasks: ClientTask[]): ClientTask[] {
   const group = (t: ClientTask) => {
     if (t.completed) return 9;
     if (t.urgency === "overdue") return 0;
     if (t.urgency === "today" || t.urgency === "soon") return 1;
-    if (t.kind === "question") return 2;
+    if (t.waitingOnClient) return 4;
+    if (t.kind === "question" || t.kind === "suggestion") return 2;
     return t.dueDate ? 3 : 4;
   };
   return tasks.sort(
@@ -462,6 +512,101 @@ export function getClientTasks(
       (a.dueDate || "9999").localeCompare(b.dueDate || "9999") ||
       STEP_PRIORITY_RANK[a.priority] - STEP_PRIORITY_RANK[b.priority]
   );
+}
+
+/**
+ * What the legal team has to do on a case: official dates, dates the client
+ * suggested, findings to check, and questions the client hasn't answered.
+ * The client's own reminders and checklist stay off this list.
+ */
+export function getCounselTasks(
+  ws: MatterWorkspace,
+  now: Date = new Date()
+): ClientTask[] {
+  const tasks: ClientTask[] = [];
+  const base = { completed: false, canComplete: false, awaitingReview: false };
+  const deadlines = ws.deadlines || [];
+  const { hardDeadlineDate, hardDeadlineReason } = ws.matter;
+
+  if (hardDeadlineDate && !deadlines.some((d) => d.dueDate === hardDeadlineDate)) {
+    tasks.push({
+      ...base,
+      key: "hard-deadline",
+      kind: "deadline",
+      sourceId: "hard-deadline",
+      title: hardDeadlineReason || "Deadline reported at intake",
+      dueDate: hardDeadlineDate,
+      urgency: taskUrgency(hardDeadlineDate, now),
+      priority: "immediate",
+      action: "calendar",
+    });
+  }
+
+  for (const d of deadlines) {
+    if (d.entryType === "client_personal" || d.suggestionStatus === "declined") {
+      continue;
+    }
+    const suggested =
+      d.entryType === "client_suggestion" &&
+      d.suggestionStatus === "pending_review";
+    tasks.push({
+      ...base,
+      key: `deadline-${d.id}`,
+      kind: suggested ? "suggestion" : "deadline",
+      sourceId: d.id,
+      title: suggested ? `Client suggested a date: ${d.title}` : d.title,
+      detail: d.description,
+      dueDate: d.dueDate,
+      urgency: taskUrgency(d.dueDate, now),
+      completed: d.completed,
+      canComplete: !suggested,
+      priority: d.priority === "critical" ? "immediate" : "this_week",
+      action: suggested ? "review_dates" : "calendar",
+    });
+  }
+
+  const unreviewed = ws.facts.filter(
+    (f) =>
+      f.verificationStatus !== "attorney_approved" &&
+      f.verificationStatus !== "attorney_rejected" &&
+      f.verificationStatus !== "needs_client_clarification"
+  ).length;
+  if (unreviewed > 0) {
+    tasks.push({
+      ...base,
+      key: "review-findings",
+      kind: "review",
+      sourceId: "review-findings",
+      title:
+        unreviewed === 1
+          ? "Review 1 finding from the documents"
+          : `Review ${unreviewed} findings from the documents`,
+      urgency: "none",
+      priority: "this_week",
+      action: "review_evidence",
+    });
+  }
+
+  const pending = ws.questions.filter((q) => q.status === "pending");
+  if (pending.length > 0) {
+    tasks.push({
+      ...base,
+      key: "questions",
+      kind: "question",
+      sourceId: "questions",
+      title:
+        pending.length === 1
+          ? "Waiting for the client to answer a question"
+          : `Waiting for the client to answer ${pending.length} questions`,
+      detail: pending[0].question,
+      urgency: "none",
+      waitingOnClient: true,
+      priority: "ongoing",
+      action: "answer",
+    });
+  }
+
+  return sortTasks(tasks);
 }
 
 /* ---------- Action required ---------- */
@@ -474,14 +619,14 @@ export interface RequiredAction {
   moreCount: number;
 }
 
-/** The one thing the client most needs to do now, or null when nothing is pressing. */
+/** The one thing the reader most needs to do now, or null when nothing is pressing. */
 export function getRequiredAction(
   tasks: ClientTask[],
   now: Date = new Date()
 ): RequiredAction | null {
   const pressing = tasks.filter((t) => {
-    if (t.completed || t.awaitingReview) return false;
-    if (t.kind === "question") return true;
+    if (t.completed || t.awaitingReview || t.waitingOnClient) return false;
+    if (t.kind === "question" || t.kind === "suggestion") return true;
     const days = t.dueDate ? daysUntil(t.dueDate, now) : null;
     if (days === null) return false;
     return days <= (t.kind === "step" && t.priority === "immediate" ? 30 : 14);
@@ -493,6 +638,8 @@ export function getRequiredAction(
   const message =
     task.kind === "question"
       ? `${task.title}: “${task.detail}”`
+      : task.kind === "suggestion"
+      ? `${task.title}, ${due}.`
       : task.urgency === "overdue"
       ? `${task.title} was due ${due}.`
       : task.urgency === "today"
@@ -500,7 +647,10 @@ export function getRequiredAction(
       : `${task.title} is due by ${due}.`;
   return {
     tone:
-      task.urgency === "overdue" || task.urgency === "today" ? "bad" : "warn",
+      task.kind !== "suggestion" &&
+      (task.urgency === "overdue" || task.urgency === "today")
+        ? "bad"
+        : "warn",
     message,
     task,
     moreCount: pressing.length - 1,

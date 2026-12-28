@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { askLegalAi } from "@/lib/ai/gateway";
+import { polishText } from "@/lib/ai/style";
 import { resolveEffectiveProvider } from "@/lib/domain/runtime-config";
 import type {
   ActiveProviderId,
@@ -18,8 +20,14 @@ import {
   selectExhibits,
   sortFactsChronologically,
 } from "@/lib/export/court-packets";
-import { callAiForJson, neutralizeBlockMarkers } from "@/lib/pipeline/extractor";
+import { neutralizeBlockMarkers } from "@/lib/pipeline/extractor";
 import { verifyQuoteAnchor } from "@/lib/pipeline/provenance";
+import {
+  buildCaseMemo,
+  buildComplaint,
+  renumberFootnotes,
+  type DraftBody,
+} from "./case-documents";
 import {
   LEGAL_TASK_CATALOG,
   defaultMetadataForWorkspace,
@@ -143,6 +151,12 @@ function buildDeterministicSections(
     }));
 
   switch (spec.taskType) {
+    case "attorney_case_memo":
+      return buildCaseMemo(ws, facts).sections;
+
+    case "draft_complaint":
+      return buildComplaint(ws, facts, meta).sections;
+
     case "objective_memorandum": {
       const questionsPresented = elements.length
         ? elements
@@ -325,7 +339,7 @@ function buildDeterministicSections(
               : "",
             openRisks.length
               ? `Key Vulnerabilities: ${openRisks
-                  .map((c) => `${c.title} — ${c.description}`)
+                  .map((c) => `${c.title}: ${c.description}`)
                   .join("; ")}`
               : "",
           ]
@@ -548,7 +562,7 @@ function buildDeterministicSections(
         ["I. PARTIES, JURISDICTION, AND VENUE", jurisdictionParas],
         ["II. GENERAL FACTUAL ALLEGATIONS", factualParas],
         [`III. FIRST CAUSE OF ACTION (BREACH OF CONTRACT / ${matter.disputeType.toUpperCase()})`, count1],
-        ["IV. SECOND CAUSE OF ACTION (UNJUST ENRICHMENT / QUANTUM MERUIT — IN THE ALTERNATIVE)", count2],
+        ["IV. SECOND CAUSE OF ACTION (UNJUST ENRICHMENT / QUANTUM MERUIT, IN THE ALTERNATIVE)", count2],
         [
           "V. PRAYER FOR RELIEF",
           `WHEREFORE, ${plaintiff} respectfully prays for judgment against ${defendant} as follows:\n1. Compensatory damages in the amount of ${amount};\n2. Pre-judgment and post-judgment interest as permitted under ${law};\n3. Costs of suit and reasonable attorneys' fees where authorized by contract or statute; and\n4. Such other and further relief as the Court deems just and proper.`,
@@ -724,7 +738,7 @@ GROUNDING & SUBMITTABLE FORMAT RULES:
 - Use ONLY facts, dates, amounts, parties, and quotes present in the workspace below. Never invent facts, statutes, or case citations not supported by the record.
 - Cite exhibits using the exhibit letters provided (e.g., "Ex. A, p. 1").
 - Where formal submission details (such as testator/beneficiary/executor details for a Will, specific court/case numbers, or unstated dates) are missing from the record, insert clear [BRACKETED PLACEHOLDERS] so the user can finalize before filing.
-- Produce complete, polished, submission-ready legal prose for every required section.
+- Produce complete, polished draft legal prose for an attorney to review for every required section.
 - Include exact verbatim quotes in "citations" when quoting a [DOC].
 
 [CLIENT_INTAKE]
@@ -796,7 +810,15 @@ export async function generateLegalDraft(
     spec,
     metadata
   );
-  let citations: SourceQuoteAnchor[] = collectFactCitations(facts);
+  // These two carry numbered footnotes, so sources and numbers travel together.
+  const footnoted: DraftBody | null =
+    taskType === "attorney_case_memo"
+      ? buildCaseMemo(workspace, facts)
+      : taskType === "draft_complaint"
+        ? buildComplaint(workspace, facts, metadata)
+        : null;
+  let citations: SourceQuoteAnchor[] =
+    footnoted?.citations ?? collectFactCitations(facts);
   let providerUsed: ActiveProviderId = "deterministic";
 
   const provider = resolveEffectiveProvider();
@@ -809,7 +831,7 @@ export async function generateLegalDraft(
         userRole,
         customInstructions: params.customInstructions,
       });
-      const raw = await callAiForJson<AiDraftResponseRaw>(provider, prompt);
+      const raw = await askLegalAi<AiDraftResponseRaw>(provider, prompt);
       const validSections = (Array.isArray(raw.sections) ? raw.sections : [])
         .map((s, idx) => ({
           id: `sec-${idx + 1}`,
@@ -825,8 +847,27 @@ export async function generateLegalDraft(
         }
         providerUsed = provider;
 
+        if (footnoted) {
+          const verified = (Array.isArray(raw.citations) ? raw.citations : []).map(
+            (c) => {
+              if (!c?.documentId || !c.verbatimQuote) return null;
+              const anchor = verifyQuoteAnchor(
+                {
+                  documentId: String(c.documentId),
+                  preferredPage: Number(c.pageNumber || 1),
+                  verbatimQuote: String(c.verbatimQuote),
+                },
+                workspace.documents,
+                workspace.pagesByDocument
+              );
+              return anchor.matchConfidence === "none" ? null : anchor;
+            }
+          );
+          ({ sections, citations } = renumberFootnotes(sections, verified));
+        }
+
         const aiCitations: SourceQuoteAnchor[] = [];
-        for (const c of Array.isArray(raw.citations) ? raw.citations : []) {
+        for (const c of !footnoted && Array.isArray(raw.citations) ? raw.citations : []) {
           if (!c.documentId || !c.verbatimQuote) continue;
           const anchor = verifyQuoteAnchor(
             {
@@ -865,17 +906,20 @@ export async function generateLegalDraft(
     id: crypto.randomUUID(),
     matterId: workspace.matter.id,
     taskType,
-    title,
+    title: polishText(title),
     formatStyle,
     metadata,
-    sections,
+    sections: sections.map((s) => ({
+      ...s,
+      heading: polishText(s.heading),
+      body: polishText(s.body),
+    })),
     citations,
     providerUsed,
     status: "draft",
     createdByUserId: userId,
     visibility:
-      params.visibility ??
-      (userRole === "client" ? "shared" : "shared"),
+      params.visibility ?? "attorney_only",
     createdAt: now,
     updatedAt: now,
   };

@@ -15,19 +15,24 @@ Every extracted fact, timeline entry, dispute element, and figure is linked dire
   - SHA-256 content hashing and duplicate detection per matter (`src/lib/pipeline/ingest.ts`).
   - Untouched original files are archived locally under `DATA_DIR/originals/<matterId>/`, while AI processing reads isolated working copies in `DATA_DIR/working/<matterId>/`.
 - **Multi-Provider AI Document Pipeline**
-  - Supports **Google Gemini** (`@google/genai`), **OpenAI** (`openai`), **Anthropic** (`@anthropic-ai/sdk`), or zero-key **deterministic** mode (`AI_PROVIDER=auto` in `src/lib/domain/runtime-config.ts`).
+  - Uses **Claude** (`@anthropic-ai/sdk`, `src/lib/ai/claude.ts`). **Google Gemini** (`@google/genai`) and **OpenAI** (`openai`) also work, as does zero-key **deterministic** mode (`AI_PROVIDER=auto` in `src/lib/domain/runtime-config.ts`).
   - Handles PDFs, images, `.docx`, `.eml`, `.csv`, and plain-text documents (`src/lib/pipeline/extractor.ts`).
   - Runs bounded-concurrency, retry-aware extraction (`src/lib/pipeline/ai-throttle.ts`), builds dispute elements, flags contradictions, generates client clarification questions, assesses client role (`src/lib/pipeline/client-role.ts`) and opposing party details (`src/lib/pipeline/opposing-party.ts`), and recommends client next steps (`src/lib/pipeline/client-steps.ts`).
   - Preserves prior attorney review decisions across re-analysis runs (`src/lib/pipeline/rerun-safety.ts`).
-- **Attorney Verification Workspace, Deadlines & Source Viewer**
-  - Structured review of extracted facts, contradiction alerts, dispute elements, deadlines & calendar (`DeadlinesTab.tsx`, `DeadlineCalendarTab.tsx`), next legal steps (`NextLegalStepsTab.tsx`), opposing party & client role panels, matter Q&A chat (`MatterChatBox.tsx`), and pilot stage timings (`src/components/workspace/AttorneyWorkspace.tsx`).
-  - Side-by-side document & page inspector (`src/components/workspace/SourceViewer.tsx`).
-  - Redacts attorney-only strategy notes when matters are viewed or exported by client accounts (`redactMatterForUser`).
+- **One case page for clients and attorneys** (`src/components/workspace/`)
+  - Clients see a summary, an evidence-based strength measure, key facts with sources, a file index, a document viewer and one timeline of events, tasks and deadlines.
+  - Attorneys also get review requests, an Attorney Memo, Evidence Review and Drafting. Clients see a document only after an attorney approves it (`isDeliveredToClient` in `src/lib/domain/db.ts`).
+  - Attorney strategy, internal notes and unapproved drafts are removed on the server before a client's page is built (`getMatterWorkspaceForUser`).
+- **Steve, the assistant** (`src/components/steve/`, `src/lib/assistant/`)
+  - Answers from the open case with sources, asks clients one question at a time, and raises deadlines and requests as standard, important or urgent notices.
+  - Client answers are stored word for word as unverified statements.
+- **Messages** between the people on a case (`src/components/messages/`). Steve never writes in them.
+- **Plans and billing** (`src/lib/billing/`) through Stripe's hosted pages. Card details never reach this server.
 - **Courtroom Binder & Intake Packet PDF Exports**
   - Generates downloadable **Intake Packet** (`?type=intake`) and **Courtroom / Small-Claims Binder** (`?type=binder`) PDFs (`src/lib/export/court-packets.ts`, `src/app/api/matters/[id]/export/route.ts`).
 - **Local Authentication, Matter Isolation & Admin Oversight**
   - Salted `scrypt` password hashing, SHA-256 hashed HTTP-only session cookies, per-IP rate limiting (`auth_rate_limits`), temporary account lockouts after repeated failed logins, and security audit logging (`src/lib/auth/auth.ts`, `src/lib/auth/api-guard.ts`).
-  - Public self-registration (`/api/auth/register`) creates `client` accounts only. An initial admin account can be bootstrapped once via `ADMIN_BOOTSTRAP_*` environment variables, and admins manage user accounts, roles, matter access, security logs, and pilot telemetry in `AdminView.tsx` (`/api/admin/users`, `/api/admin/access`). Non-production demo accounts can also be seeded when `ENABLE_DEMO_USERS=true`.
+  - Public self-registration (`/api/auth/register`) creates `client` accounts only. An initial admin account can be bootstrapped once via `ADMIN_BOOTSTRAP_*` environment variables, and admins manage user accounts, roles, matter access, security logs, and pilot telemetry in `src/components/admin/` (`/api/admin/users`, `/api/admin/access`). Non-production demo accounts can also be seeded when `ENABLE_DEMO_USERS=true`.
 
 ---
 
@@ -92,7 +97,7 @@ Every extracted fact, timeline entry, dispute element, and figure is linked dire
    ```
    *(In PowerShell, `Copy-Item .env.example .env.local` also works.)*
 
-   Out of the box, the app runs without any AI API keys in deterministic mode. To enable live AI scanning and analysis, add at least one provider key (`GEMINI_API_KEY`, `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`). To bootstrap an initial administrator account on first launch, set `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` (at least 12 characters).
+   Out of the box, the app runs without any AI API keys in deterministic mode. To enable live AI scanning and analysis, set `ANTHROPIC_API_KEY` for Claude (or `GEMINI_API_KEY` or `OPENAI_API_KEY`). To bootstrap an initial administrator account on first launch, set `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` (at least 12 characters).
 
 3. **Start the development server:**
    ```bash
@@ -102,9 +107,16 @@ Every extracted fact, timeline entry, dispute element, and figure is linked dire
    - `/` — `lawoffice.tech` marketing landing page
    - `/start` — 10-step guided case intake funnel (supports file uploads and account creation/sign-in)
    - `/login` — Sign in or create a client account
-   - `/portal` — Authenticated workspace (client dashboard, intake wizard, attorney verification workspace, source viewer, and admin oversight console; unauthenticated requests redirect to `/login`)
-   - `/attorney` — Attorney Pro dashboard preview (with direct link to sign in / open live workspace)
-   - `/admin` — Admin console preview (with direct link to sign in / open live console)
+   - `/portal` — Authenticated workspace for clients, attorneys and administrators. Signed-out visitors go to `/login`
+   - `/legal` — Terms, privacy, cookies, AI and service notices (`/terms` and `/privacy` lead here)
+   - `/attorney` and `/admin` lead to `/portal`
+
+4. **Try it with demo data** (keeps your own database untouched):
+   ```bash
+   DATA_DIR=./data-demo JA_DB_PATH=./data-demo/demo.db node scripts/seed-demo.mjs
+   DATA_DIR=./data-demo JA_DB_PATH=./data-demo/demo.db npm run dev
+   ```
+   Sign in as `client@demo.local`, `attorney@demo.local` or `admin@demo.local`. The password is `DEMO_PASSWORD` in `scripts/seed-demo.mjs`.
 
 ---
 
@@ -114,7 +126,7 @@ All configuration is read on the server (see `.env.example`, `src/lib/domain/run
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `AI_PROVIDER` | `auto` | Provider selection: `auto` \| `gemini` \| `openai` \| `anthropic` \| `deterministic` |
+| `AI_PROVIDER` | `auto` | Provider selection: `auto` \| `anthropic` \| `gemini` \| `openai` \| `deterministic`. `auto`, or a provider without a key, uses the first one with a key in that order |
 | `GEMINI_API_KEY` | — | Google Gemini API key |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID |
 | `GEMINI_THINKING_LEVEL` | `medium` | `minimal` \| `low` \| `medium` \| `high` |
@@ -123,8 +135,9 @@ All configuration is read on the server (see `.env.example`, `src/lib/domain/run
 | `OPENAI_BASE_URL` | — | Optional custom OpenAI-compatible API base URL |
 | `OPENAI_REASONING_EFFORT` | — | Reasoning effort for reasoning models (`none` \| `minimal` \| `low` \| `medium` \| `high` \| `xhigh` \| `max`) |
 | `ANTHROPIC_API_KEY` | — | Anthropic API key |
-| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Anthropic model ID |
+| `ANTHROPIC_MODEL` | `claude-opus-5-6` | Claude model ID. `claude-opus-5-6` needs 30-day data retention on the Anthropic account; `claude-opus-5-5` does not |
 | `ANTHROPIC_EFFORT` | `medium` | `low` \| `medium` \| `high` \| `xhigh` \| `max` |
+| `COURTLISTENER_API_TOKEN` | — | Lets Steve search published court opinions for attorneys and administrators (`src/lib/legal/courtlistener.ts`) |
 | `AI_MAX_CONCURRENT_REQUESTS` | `5` | Max concurrent AI scan requests across uploads |
 | `AI_MIN_REQUEST_INTERVAL_MS` | `0` | Optional minimum delay between request starts |
 | `AI_MAX_RETRIES` | `4` | Per-task retries on transient errors |
@@ -152,6 +165,21 @@ All configuration is read on the server (see `.env.example`, `src/lib/domain/run
 | `ADMIN_BOOTSTRAP_PASSWORD` | — | Password for the bootstrapped admin account (minimum 12 characters) |
 | `ADMIN_BOOTSTRAP_NAME` | `Platform Administrator` | Display name for the bootstrapped admin account |
 | `ADMIN_BOOTSTRAP_ORG` | — | Optional organization name for the bootstrapped admin account |
+| `SUPPORT_EMAIL` / `SUPPORT_PHONE` | see `.env.example` | Shown in the footer and Contact. The phone number is left out until it is set |
+| `STRIPE_SECRET_KEY` | — | Stripe key. Without it, choosing a plan sends a request to the team and charges nothing |
+| `STRIPE_WEBHOOK_SECRET` | — | Checks that updates sent to `/api/billing/webhook` come from Stripe |
+| `STRIPE_ALLOW_LIVE` | `false` | Live keys are refused until this is `true` |
+| `REMINDERS_ENABLED` | `false` | Allows reminder emails, for people who turned them on in Account Settings |
+| `RESEND_API_KEY` / `REMINDER_FROM_EMAIL` | — | Mail service key and sender for reminders |
+| `CRON_SECRET` | — | Bearer token the reminder job must send |
+
+### Super administrators
+
+No account gets this level automatically. Grant the first one on the server with `node scripts/grant-super-admin.mjs`; after that, a super administrator can grant others from a user's page. Each change needs their password and a reason, and is written to an audit log that cannot be edited.
+
+### GitHub sign-in
+
+GitHub is no longer offered. People who already connected it can still use it from "Trouble signing in?" on the sign-in page while the GitHub keys stay set. Keep those keys until they have all set a password.
 
 ---
 
@@ -192,8 +220,7 @@ src/
 │   │   ├── matters/           # matter CRUD, upload, documents, facts, questions, contradictions, deadlines, chat, next-steps, opposing-party, client-role, export
 │   │   ├── samples/           # sample matter generator endpoint
 │   │   └── security/          # attorney/staff/admin security audit log endpoint
-│   ├── admin/                 # admin console preview page
-│   ├── attorney/              # attorney dashboard preview page
+│   ├── legal/                 # terms, privacy and service notices
 │   ├── login/                 # authentication page
 │   ├── portal/                # authenticated workspace entry
 │   ├── start/                 # 10-step public guided intake funnel
@@ -203,14 +230,20 @@ src/
 │   ├── admin/                 # admin oversight, user management, security & telemetry views
 │   ├── auth/                  # sign-in & client registration UI
 │   ├── dashboard/             # case queue & triage dashboard
+│   ├── client/                # case summary, facts, timeline, viewer
+│   ├── counsel/               # memo, evidence review, drafts, review requests
 │   ├── intake/                # file/folder upload & intake wizard
 │   ├── marketing/             # public landing page UI
 │   ├── metrics/               # pilot timing & trust metrics view
-│   ├── previews/              # public attorney & admin preview screens
-│   ├── settings/              # account profile, avatar & preference modal
+│   ├── messages/              # messages between people on a case
+│   ├── settings/              # account settings window
+│   ├── shell/                 # header, footer & contact
 │   ├── start/                 # 10-step public intake funnel UI
-│   └── workspace/             # attorney review workspace, deadlines, chat, client role, opposing party & source viewer
+│   ├── steve/                 # the assistant
+│   └── workspace/             # attorney review workspace, evidence, memo & drafting
 └── lib/
+    ├── ai/                    # AI calls & house writing style
+    ├── assistant/             # what Steve asks and raises
     ├── auth/                  # session auth, scrypt hashing, rate limiting & API guards
     ├── domain/                # Supabase Postgres / SQLite schema & queries, types, validation & runtime config
     ├── export/                # intake packet & courtroom binder PDF generation

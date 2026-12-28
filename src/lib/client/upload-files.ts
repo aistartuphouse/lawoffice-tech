@@ -61,7 +61,9 @@ async function fetchUploadConfig(
 export async function uploadMatterFiles(
   matterId: string,
   items: ClientUploadItem[],
-  onProgress?: (label: string) => void
+  onProgress?: (label: string) => void,
+  /** The file this upload is a newer version of. */
+  replaces?: string
 ): Promise<Response> {
   const totalBytes = items.reduce((sum, item) => sum + item.file.size, 0);
 
@@ -80,7 +82,7 @@ export async function uploadMatterFiles(
         return new Response(
           JSON.stringify({
             error:
-              "This upload exceeds Vercel's 4.5 MB request limit, and Google Cloud Storage (GCS_BUCKET_NAME) is not configured on this deployment environment. Configure your GCS bucket and service account credentials in Vercel and redeploy.",
+              "These files are too large to upload right now. Try one smaller file at a time, or use Contact at the bottom of the page.",
           }),
           { status: 413, headers: { "Content-Type": "application/json" } }
         );
@@ -201,6 +203,7 @@ export async function uploadMatterFiles(
             stagedFiles: batch,
             skipAnalysis: !isLast,
             totalFiles: stagedFiles.length,
+            replaces,
           }),
         });
         if (!lastRes.ok) {
@@ -216,6 +219,7 @@ export async function uploadMatterFiles(
     fd.append("files", item.file);
     fd.append("paths", item.relativePath);
   }
+  if (replaces) fd.append("replaces", replaces);
   return fetch(`/api/matters/${matterId}/upload`, {
     method: "POST",
     body: fd,

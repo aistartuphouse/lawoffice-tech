@@ -1111,16 +1111,9 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
         )}
 
         <p className="preview-note">
-          Technology and legal-information tools, not legal advice and not a law
-          firm. AI-generated material should be independently verified. Attorney
-          services, where offered, come from independent licensed attorneys
-          under separate engagement terms. Read our{" "}
-          <Link href="/terms" style={{ color: "var(--cyan)", textDecoration: "underline" }}>
-            Terms &amp; Conditions
-          </Link>{" "}
-          and{" "}
-          <Link href="/privacy" style={{ color: "var(--cyan)", textDecoration: "underline" }}>
-            Privacy Policy
+          lawoffice.tech is not a law firm. By continuing you agree to our{" "}
+          <Link href="/legal" style={{ color: "var(--cyan)", textDecoration: "underline" }}>
+            Terms &amp; Privacy Policy
           </Link>
           .
         </p>

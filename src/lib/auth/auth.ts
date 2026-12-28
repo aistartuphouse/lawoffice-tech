@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
+import type { NextResponse } from "next/server";
+import { LAST_SIGN_IN_COOKIE, LAST_SIGN_IN_DAYS, optionalCookiesAllowed } from "@/lib/cookie-choice";
 import {
   getDb,
   logSecurityEvent,
@@ -53,6 +55,16 @@ export function sessionCookieOptions(req: Request, expires: Date) {
   };
 }
 
+/** With permission only: lets the sign-in page point out the way used last time. */
+export function rememberSignIn(req: Request, res: NextResponse, method: string): void {
+  if (!optionalCookiesAllowed(req.headers.get("cookie"))) return;
+  res.cookies.set(
+    LAST_SIGN_IN_COOKIE,
+    method,
+    sessionCookieOptions(req, new Date(Date.now() + LAST_SIGN_IN_DAYS * 86_400_000))
+  );
+}
+
 export function getClientIp(req: Request): string {
   const realIp = req.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
@@ -66,7 +78,7 @@ export function getClientIp(req: Request): string {
 
 export async function consumeAuthRateLimit(
   req: Request,
-  bucket: "login" | "register" | "account",
+  bucket: "login" | "register" | "account" | "assistant" | "support",
   maxAttempts: number,
   windowMs: number
 ): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number }> {
@@ -115,6 +127,8 @@ export function isDemoUsersEnabled(): boolean {
     process.env.NODE_ENV !== "production"
   );
 }
+
+export const isEmail = (email: string) => email.length <= 254 && EMAIL_PATTERN.test(email);
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();

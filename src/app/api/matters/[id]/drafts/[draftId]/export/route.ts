@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { logAdminCrossAccess, requireMatterAccess } from "@/lib/auth/api-guard";
-import { addAuditEvent, getDraft } from "@/lib/domain/db";
+import { addAuditEvent, getDraft, isDeliveredToClient } from "@/lib/domain/db";
 import { isLegalDraftExportFormat } from "@/lib/domain/validation";
 import { publicErrorMessage } from "@/lib/errors";
 import {
@@ -38,11 +38,10 @@ export async function GET(
   }
 
   const draft = await getDraft(id, draftId);
-  const isStaff =
-    guard.user.role === "attorney" ||
-    guard.user.role === "staff" ||
-    guard.user.role === "admin";
-  if (!draft || (!isStaff && draft.visibility === "attorney_only")) {
+  if (
+    !draft ||
+    (guard.user.role === "client" && !isDeliveredToClient(draft, guard.user.id))
+  ) {
     return NextResponse.json({ error: "Draft not found." }, { status: 404 });
   }
 
@@ -86,7 +85,7 @@ export async function GET(
       {
         error: publicErrorMessage(
           err,
-          "The submittable export could not be generated. Please try again.",
+          "The document could not be downloaded. Please try again.",
           "matters/drafts/export"
         ),
       },

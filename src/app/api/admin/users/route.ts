@@ -1,23 +1,33 @@
 import { NextResponse } from "next/server";
 import { requireApiUser, requireRole } from "@/lib/auth/api-guard";
+import { USER_ROLES, USER_SORTS } from "@/lib/admin/directory";
+import { choiceParam, pageParams } from "@/lib/admin/query-params";
 import { getUserById, revokeAllUserSessions } from "@/lib/auth/auth";
-import {
-  listAllUsersWithMatterCounts,
-  logSecurityEvent,
-  updateUserAdminFields,
-} from "@/lib/domain/db";
+import { countSuperAdmins } from "@/lib/auth/super-admin";
+import { listDirectoryUsers } from "@/lib/domain/admin-users";
+import { logSecurityEvent, updateUserAdminFields } from "@/lib/domain/db";
 import type { UserRole } from "@/lib/domain/types";
 
-const VALID_ROLES = new Set<UserRole>(["client", "attorney", "staff", "admin"]);
+const VALID_ROLES = new Set<UserRole>(USER_ROLES);
 
-export async function GET() {
+/** One page of accounts, searched and filtered across all of them. */
+export async function GET(req: Request) {
   const auth = await requireApiUser();
   if (auth.error) return auth.error;
   const roleError = await requireRole(auth.user, ["admin"]);
   if (roleError) return roleError;
 
-  const users = await listAllUsersWithMatterCounts();
-  return NextResponse.json({ users });
+  const params = new URL(req.url).searchParams;
+  const role = choiceParam(params, "role", USER_ROLES);
+  const status = choiceParam(params, "status", ["active", "inactive"] as const);
+  const sort = choiceParam(params, "sort", USER_SORTS);
+  const direction = choiceParam(params, "direction", ["asc", "desc"] as const);
+  if (role === null || status === null || sort === null || direction === null) {
+    return NextResponse.json({ error: "Unknown filter." }, { status: 400 });
+  }
+  return NextResponse.json(
+    await listDirectoryUsers({ ...pageParams(params), role, status, sort, direction })
+  );
 }
 
 export async function PATCH(req: Request) {
@@ -42,6 +52,19 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "User not found." }, { status: 404 });
   }
 
+  const refuse = async (error: string) => {
+    await logSecurityEvent({
+      userId: auth.user.id,
+      targetUserId: target.id,
+      eventType: "ADMIN_USER_UPDATE_DENIED",
+      detail: `Admin ${auth.user.email} was stopped from changing ${target.email}: ${error}`,
+    });
+    return NextResponse.json({ error }, { status: 403 });
+  };
+  if (target.isSuperAdmin && !auth.user.isSuperAdmin) {
+    return refuse("Only a super administrator can change this account.");
+  }
+
   let nextRole: UserRole | undefined;
   if (body.role !== undefined) {
     const rawRole = String(body.role).trim() as UserRole;
@@ -54,12 +77,27 @@ export async function PATCH(req: Request) {
         { status: 400 }
       );
     }
+    // Once someone holds the higher level, only they can make new administrators.
+    if (
+      rawRole === "admin" &&
+      target.role !== "admin" &&
+      !auth.user.isSuperAdmin &&
+      (await countSuperAdmins()) > 0
+    ) {
+      return refuse("Only a super administrator can make someone an administrator.");
+    }
+    if (target.isSuperAdmin && rawRole !== "admin") {
+      return refuse("Remove super administrator access first.");
+    }
     nextRole = rawRole;
   }
 
   let nextIsActive: boolean | undefined;
   if (body.isActive !== undefined) {
     nextIsActive = Boolean(body.isActive);
+    if (target.isSuperAdmin && !nextIsActive) {
+      return refuse("Remove super administrator access first.");
+    }
     if (target.id === auth.user.id && !nextIsActive) {
       return NextResponse.json(
         { error: "You cannot deactivate your own admin account." },
@@ -84,7 +122,10 @@ export async function PATCH(req: Request) {
 
   await logSecurityEvent({
     userId: auth.user.id,
+    targetUserId: updated.id,
     eventType: "ADMIN_USER_UPDATED",
+    previousValue: `role=${target.role}, active=${target.isActive}`,
+    newValue: `role=${updated.role}, active=${updated.isActive}`,
     detail: `Admin ${auth.user.email} updated user ${updated.email}: role=${updated.role}, active=${updated.isActive}.`,
   });
 

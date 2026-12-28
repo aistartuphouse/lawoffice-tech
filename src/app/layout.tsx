@@ -5,6 +5,11 @@ import {
   Oswald,
   Public_Sans,
 } from "next/font/google";
+import { CookieNotice } from "@/components/shell/CookieNotice";
+import { SiteFooter } from "@/components/shell/SiteFooter";
+import { PublicSteve } from "@/components/steve/PublicSteve";
+import { Motion } from "@/components/ui/Motion";
+import { getSiteContact } from "@/lib/config/site";
 import "./globals.css";
 
 const publicSans = Public_Sans({
@@ -34,7 +39,7 @@ const bigShoulders = Big_Shoulders({
 export const metadata: Metadata = {
   title: "lawoffice.tech",
   description:
-    "AI-powered legal intelligence with human oversight. Start with affordable AI legal tools and add independent licensed-attorney help when you need it.",
+    "Organize your case, see what matters next, and hire an independent licensed attorney when you need one.",
 };
 
 export default function RootLayout({
@@ -49,6 +54,10 @@ export default function RootLayout({
     >
       <body className="min-h-screen bg-[#02050B] text-[#F2F6FF]">
         {children}
+        <SiteFooter contact={getSiteContact()} />
+        <PublicSteve />
+        <CookieNotice />
+        <Motion />
       </body>
     </html>
   );

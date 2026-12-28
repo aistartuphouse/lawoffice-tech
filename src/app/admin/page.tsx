@@ -1,9 +1,6 @@
-import { connection } from "next/server";
-import { getCurrentUser } from "@/lib/auth/auth";
-import { AdminPreview } from "@/components/previews/AdminPreview";
+import { redirect } from "next/navigation";
 
-export default async function AdminPage() {
-  await connection();
-  const user = await getCurrentUser();
-  return <AdminPreview isSignedIn={Boolean(user)} />;
+/** The admin dashboard is part of the portal, which asks for sign-in when needed. */
+export default function AdminPage() {
+  redirect("/portal");
 }

@@ -144,7 +144,7 @@ describe("Opposing Party auto-detection, decisions, and AI next steps", () => {
 
     const patch = buildMatterUpdateForOpposingParty(matter, parsed!);
     expect(patch.opposingParty).toBe("Pacific Harbor Builders LLC");
-    expect(patch.title).toBe("Nikky Kho v. Pacific Harbor Builders LLC");
+    expect(patch.title).toBe("Kho v. Pacific Harbor Builders LLC");
     // Triggers firm conflict register check for the newly discovered counterparty
     expect(patch.conflictStatus).toBe("potential_conflict");
   });

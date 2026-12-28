@@ -11,6 +11,7 @@ import {
 import {
   isDevOAuthMockEnabled,
   type OAuthNormalizedProfile,
+  isRetiredOAuthProvider,
 } from "./oauth-providers";
 
 export const OAUTH_TX_COOKIE_NAME = "ja_oauth_tx";
@@ -284,6 +285,9 @@ export async function completeOAuthSignInOrLink(input: {
 
   // 1. Authenticated "link later" flow
   if (input.intent === "link") {
+    if (isRetiredOAuthProvider(input.provider)) {
+      throw new UserFacingError("That sign-in can no longer be connected.");
+    }
     if (
       !input.linkUserId ||
       !input.currentSessionUserId ||
@@ -391,6 +395,12 @@ export async function completeOAuthSignInOrLink(input: {
     };
   }
 
+  if (isRetiredOAuthProvider(input.provider)) {
+    throw new UserFacingError(
+      "New accounts can't be created this way anymore. Please create an account with your email address."
+    );
+  }
+
   // Not yet linked: require a verified email from the provider before matching or creating an account.
   if (
     !normalizedEmail ||
@@ -403,7 +413,7 @@ export async function completeOAuthSignInOrLink(input: {
       detail: `Blocked ${input.provider} login without a verified email address.`,
     });
     throw new UserFacingError(
-      "Your provider account must include a verified email address to sign in."
+      "That account didn't come with a verified email address. Use your email and password here, then connect it in Account Settings."
     );
   }
 

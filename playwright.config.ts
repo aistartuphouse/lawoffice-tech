@@ -7,6 +7,16 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:3100",
     trace: "on-first-retry",
+    // Already answered, so the notice isn't in the way. cookies.spec.ts starts without it.
+    storageState: {
+      cookies: [
+        {
+          name: "ja_cookie_choice", value: "needed", domain: "127.0.0.1", path: "/",
+          expires: -1, httpOnly: false, secure: false, sameSite: "Lax",
+        },
+      ],
+      origins: [],
+    },
   },
   webServer: {
     command: "npx next start -p 3100 -H 127.0.0.1",

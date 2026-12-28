@@ -6,19 +6,19 @@ import { AppShell } from "@/components/AppShell";
 export default async function PortalPage({
   searchParams,
 }: {
-  searchParams: Promise<{ matter?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await connection();
   await ensureEnvAdminBootstrapped();
   const user = await getCurrentUser();
   if (!user) {
-    redirect("/login?next=/portal");
+    // Come back to the same case or page after signing in.
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(await searchParams)) {
+      if (typeof value === "string") query.set(key, value);
+    }
+    const next = query.size ? `/portal?${query}` : "/portal";
+    redirect(`/login?next=${encodeURIComponent(next)}`);
   }
-  const params = await searchParams;
-  const matterId =
-    typeof params.matter === "string" && params.matter.trim()
-      ? params.matter.trim()
-      : undefined;
-
-  return <AppShell user={user} initialMatterId={matterId} />;
+  return <AppShell user={user} />;
 }

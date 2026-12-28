@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { CodeChallengeMethod, OAuth2Client } from "google-auth-library";
 import type {
   OAuthProviderId,
@@ -59,7 +60,7 @@ export const OAUTH_PROVIDER_DEFINITIONS: Record<
     authorizationUrl: "https://appleid.apple.com/auth/authorize",
     tokenUrl: "https://appleid.apple.com/auth/token",
     scopes: ["name", "email"],
-    pkce: true,
+    pkce: false,
     responseMode: "form_post",
   },
   github: {
@@ -88,11 +89,21 @@ export const OAUTH_PROVIDER_DEFINITIONS: Record<
 
 export const OAUTH_PROVIDER_ORDER: OAuthProviderId[] = [
   "google",
-  "microsoft",
   "apple",
-  "github",
+  "microsoft",
   "linkedin",
+  "github",
 ];
+
+/**
+ * No longer offered to new people. Anyone who already signs in this way still can,
+ * and is asked to add a password or another sign-in.
+ */
+export const RETIRED_OAUTH_PROVIDERS: readonly OAuthProviderId[] = ["github"];
+
+export function isRetiredOAuthProvider(id: OAuthProviderId): boolean {
+  return RETIRED_OAUTH_PROVIDERS.includes(id);
+}
 
 export function isOAuthProviderId(value: string): value is OAuthProviderId {
   return value in OAUTH_PROVIDER_DEFINITIONS;
@@ -105,6 +116,36 @@ export function isDevOAuthMockEnabled(): boolean {
   );
 }
 
+/**
+ * Apple has no fixed secret. It wants a short-lived token signed with the key
+ * from the developer account, so one is made for each request.
+ */
+function signAppleClientSecret(clientId: string): string {
+  const teamId = process.env.APPLE_TEAM_ID?.trim();
+  const keyId = process.env.APPLE_KEY_ID?.trim();
+  const privateKey = process.env.APPLE_PRIVATE_KEY?.replace(/\\n/g, "\n").trim();
+  if (!clientId || !teamId || !keyId || !privateKey) return "";
+  const now = Math.floor(Date.now() / 1000);
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const unsigned = `${encode({ alg: "ES256", kid: keyId })}.${encode({
+    iss: teamId,
+    iat: now,
+    exp: now + 300,
+    aud: "https://appleid.apple.com",
+    sub: clientId,
+  })}`;
+  try {
+    const signature = crypto.sign("sha256", Buffer.from(unsigned), {
+      key: privateKey,
+      dsaEncoding: "ieee-p1363",
+    });
+    return `${unsigned}.${signature.toString("base64url")}`;
+  } catch {
+    console.error("[oauth] APPLE_PRIVATE_KEY could not be read. Paste the whole .p8 file.");
+    return "";
+  }
+}
+
 export function getProviderCredentials(providerId: OAuthProviderId): {
   clientId: string;
   clientSecret: string;
@@ -112,7 +153,9 @@ export function getProviderCredentials(providerId: OAuthProviderId): {
 } {
   const def = OAUTH_PROVIDER_DEFINITIONS[providerId];
   const clientId = process.env[def.envClientId]?.trim() || "";
-  const clientSecret = process.env[def.envClientSecret]?.trim() || "";
+  const clientSecret =
+    process.env[def.envClientSecret]?.trim() ||
+    (providerId === "apple" ? signAppleClientSecret(clientId) : "");
   return {
     clientId,
     clientSecret,
@@ -125,15 +168,41 @@ export function getOAuthProvidersForUI(): OAuthProviderPublicInfo[] {
   return OAUTH_PROVIDER_ORDER.map((id) => {
     const def = OAUTH_PROVIDER_DEFINITIONS[id];
     const { configured } = getProviderCredentials(id);
+    const envHint =
+      id === "apple"
+        ? "APPLE_CLIENT_ID, APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY"
+        : `${def.envClientId} and ${def.envClientSecret}`;
+    const missing =
+      !configured && !mockAvailable && !isRetiredOAuthProvider(id) && process.env.NODE_ENV !== "production";
     return {
       id: def.id,
       name: def.name,
       configured,
       mockAvailable,
       enabled: configured || mockAvailable,
-      envHint: `${def.envClientId} / ${def.envClientSecret}`,
+      retired: isRetiredOAuthProvider(id) || undefined,
+      envHint,
+      setupHint: missing
+        ? `${def.name} sign-in needs its keys first. Add ${envHint} to .env.local and restart the app. Visitors won't see this button until then.`
+        : undefined,
     };
   });
+}
+
+/** The tenant Microsoft puts every personal account in. */
+const MICROSOFT_PERSONAL_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad";
+
+/**
+ * Anyone can run a Microsoft organization and write any email address on its
+ * accounts, so the address alone proves nothing. It counts when Microsoft vouches
+ * for it, or when only one chosen organization can sign in here.
+ */
+function microsoftVouchesForEmail(claims: Record<string, unknown>): boolean {
+  const edov = claims.xms_edov;
+  if (edov === true || edov === 1 || edov === "1" || edov === "true") return true;
+  if (claims.tid === MICROSOFT_PERSONAL_TENANT) return true;
+  const tenant = process.env.MICROSOFT_TENANT_ID?.trim().toLowerCase() || "common";
+  return !["common", "organizations", "consumers"].includes(tenant);
 }
 
 function resolveMicrosoftUrl(template: string): string {
@@ -436,8 +505,7 @@ export async function exchangeAndFetchOAuthProfile(input: {
   const emailVerified =
     rawVerified === true ||
     rawVerified === "true" ||
-    // Microsoft OIDC userinfo returns verified primary emails when email claim is present
-    (input.providerId === "microsoft" && Boolean(email));
+    (input.providerId === "microsoft" && Boolean(email) && microsoftVouchesForEmail(idTokenClaims));
 
   return {
     providerUserId: sub,

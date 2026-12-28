@@ -7,23 +7,7 @@ export type AIProviderName =
 
 export type UserRole = "client" | "attorney" | "staff" | "admin";
 
-export type AttorneyWorkspaceTab =
-  | "packet"
-  | "issues"
-  | "timeline"
-  | "documents"
-  | "tasks"
-  | "drafts"
-  | "ai"
-  | "messages";
-
-export type ClientWorkspaceTab =
-  | "dashboard"
-  | "documents"
-  | "timeline"
-  | "evidence"
-  | "messages"
-  | "tasks";
+export type AttorneyWorkspaceTab = "packet" | "memo" | "evidence" | "drafts";
 
 export type ChatDefaultState = "closed" | "compact" | "expanded";
 export type CalendarViewMode = "month" | "week" | "agenda" | "year";
@@ -32,6 +16,8 @@ export type CalendarDensityMode = "detailed" | "compact";
 
 export interface UserPreferences {
   defaultShowTextLayer?: boolean;
+  /** Emails when Steve has something waiting. Off until the person turns it on. */
+  steveEmailReminders?: boolean;
   compactMode?: boolean;
   sidebarPinned?: boolean;
   reducedMotion?: boolean;
@@ -46,6 +32,8 @@ export interface UserPreferences {
   calendarScope?: CalendarDateScope;
   calendarShowCompleted?: boolean;
   calendarShowWeekends?: boolean;
+  /** Alerts already opened in Messages, by id. */
+  seenAlerts?: string[];
 }
 
 export type OAuthProviderId =
@@ -62,6 +50,10 @@ export interface OAuthProviderPublicInfo {
   mockAvailable: boolean;
   enabled: boolean;
   envHint: string;
+  /** Kept only for people who already use it. */
+  retired?: boolean;
+  /** Shown while developing only: what is missing before the button works. */
+  setupHint?: string;
 }
 
 export interface LinkedOAuthAccount {
@@ -85,6 +77,8 @@ export interface UserAccount {
   preferences?: UserPreferences;
   hasPassword?: boolean;
   isActive: boolean;
+  /** Extra oversight rights, granted outside the app. Never implied by role. */
+  isSuperAdmin?: boolean;
   createdAt: string;
   lastLoginAt?: string;
 }
@@ -94,7 +88,14 @@ export interface SecurityAuditLog {
   userId?: string;
   eventType: string;
   targetMatterId?: string;
+  targetUserId?: string;
   detail: string;
+  previousValue?: string;
+  newValue?: string;
+  result?: "success" | "denied" | "failed";
+  actorEmail?: string;
+  targetEmail?: string;
+  matterTitle?: string;
   createdAt: string;
 }
 
@@ -253,6 +254,22 @@ export interface MatterDeadline {
   createdAt: string;
 }
 
+export type ChatFileFormat = "pdf" | "docx" | "txt" | "csv" | "ics";
+
+/** Something Steve sent: a file he made, or one already on the case. */
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  /** Set for a file he made. */
+  format?: ChatFileFormat;
+  /** What the file is built from. Stays on the server. */
+  content?: string;
+  /** A legal paper an attorney has to review first. */
+  draft?: boolean;
+  /** Set for a file already on the case. */
+  documentId?: string;
+}
+
 export interface MatterChatMessage {
   id: string;
   matterId: string;
@@ -260,6 +277,7 @@ export interface MatterChatMessage {
   role: "user" | "assistant";
   content: string;
   citations?: SourceQuoteAnchor[];
+  attachments?: ChatAttachment[];
   createdAt: string;
 }
 
@@ -297,6 +315,13 @@ export interface ClientRoleAssessment {
 export interface Matter {
   id: string;
   title: string;
+  /** "user" once someone has named the case; until then the title follows the facts. */
+  titleSource?: "auto" | "user";
+  /** Firm reference such as MAT-26084. Not a court number. */
+  caseNumber?: string;
+  /** Only ever what someone entered from the court's own paperwork. */
+  docketNumber?: string;
+  courtName?: string;
   clientName: string;
   clientEmail: string;
   opposingParty: string;
@@ -345,6 +370,10 @@ export interface UploadedDocument {
   originalPath?: string;
   storagePath: string;
   uploadedAt: string;
+  /** Why this file matters, when a person has written it. */
+  description?: string;
+  /** The earlier version this file replaces. The earlier file is kept. */
+  replacesDocumentId?: string;
 }
 
 export type PageReadabilityStatus =
@@ -457,6 +486,89 @@ export interface TrustMetrics {
   provenancePassRate: number;
   unresolvedContradictions: number;
   pendingClarifications: number;
+  /** Every question asked so far, answered or not. */
+  totalClarifications: number;
+}
+
+export type TimelineEntryStatus = "pending_review" | "accepted" | "declined";
+
+export interface TimelineEntry {
+  id: string;
+  matterId: string;
+  /** A new event, or a proposed correction to an existing one. */
+  kind: "event" | "correction";
+  targetFactId?: string;
+  title: string;
+  description: string;
+  eventDate?: string;
+  status: TimelineEntryStatus;
+  createdByUserId: string;
+  createdByName?: string;
+  createdAt: string;
+  updatedAt: string;
+  reviewedAt?: string;
+  responseNote?: string;
+}
+
+export interface ClientStatement {
+  id: string;
+  matterId: string;
+  userId: string;
+  questionKey: string;
+  question: string;
+  response: string;
+  status: "unverified" | "reviewed";
+  createdAt: string;
+}
+
+export type WorkItemKind =
+  | "interrogatories"
+  | "missing_documents"
+  | "questionnaire"
+  | "discovery"
+  | "signature"
+  | "attorney_review"
+  | "review_complaint"
+  | "approve_demand_letter"
+  | "confirm_venue"
+  | "review_client_responses"
+  | "verify_evidence"
+  | "confirm_deadlines"
+  | "approve_delivery";
+
+/** "overdue" is worked out from the due date, never stored. */
+export type WorkItemStatus =
+  | "pending"
+  | "in_progress"
+  | "awaiting_client"
+  | "awaiting_attorney"
+  | "completed";
+
+export interface WorkItem {
+  id: string;
+  matterId: string;
+  kind: WorkItemKind;
+  title: string;
+  detail: string;
+  status: WorkItemStatus;
+  dueDate?: string;
+  refType?: "draft" | "document" | "fact" | "deadline";
+  refId?: string;
+  createdByUserId?: string;
+  completedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CaseMessage {
+  id: string;
+  matterId: string;
+  senderUserId: string;
+  senderName: string;
+  senderRole: UserRole;
+  body: string;
+  attachments: Array<{ id: string; filename: string }>;
+  createdAt: string;
 }
 
 export interface MatterAnalysisJob {
@@ -477,8 +589,39 @@ export interface MatterOwnerSummary {
   organization?: string;
 }
 
+/** A client account linked to a matter through matter ownership or sharing. */
+export interface LinkedClient {
+  id: string;
+  fullName: string;
+  email: string;
+}
+
+/** Account details an attorney or staff member may see for their own client. */
+export interface ClientProfile extends LinkedClient {
+  avatarDataUrl?: string;
+  isActive: boolean;
+  createdAt: string;
+  lastLoginAt?: string;
+}
+
+/** A client's request to let an attorney see their case. */
+export interface ShareRequest {
+  id: string;
+  matterId: string;
+  caseTitle: string;
+  requestedByUserId: string;
+  requestedByName: string;
+  attorneyEmail: string;
+  note: string;
+  status: "pending" | "approved" | "declined" | "cancelled";
+  createdAt: string;
+  decidedAt?: string;
+}
+
 export interface MatterQueueItem {
   matter: Matter;
+  /** Sent to attorneys and staff only. Empty when no client account is linked. */
+  clients?: LinkedClient[];
   metrics: TrustMetrics;
   totalAttorneyReviewMs: number;
   totalPipelineMs: number;
@@ -501,6 +644,12 @@ export interface MatterWorkspace {
   timings: PilotStageTiming[];
   deadlines?: MatterDeadline[];
   drafts?: LegalDraft[];
+  /** Events and corrections people have added to the timeline. */
+  timelineEntries?: TimelineEntry[];
+  /** Answers clients gave Steve, word for word. Unverified until counsel checks. */
+  clientStatements?: ClientStatement[];
+  /** Requests and reviews with a completion state. */
+  workItems?: WorkItem[];
   metrics: TrustMetrics;
   /** Present while a background AI scan/analysis is running or queued. */
   analysisJob?: MatterAnalysisJob;
@@ -517,7 +666,9 @@ export type LegalDraftTaskType =
   | "draft_will"
   | "draft_causes_of_action"
   | "draft_findings_conclusions"
-  | "draft_interrogatories";
+  | "draft_interrogatories"
+  | "draft_complaint"
+  | "attorney_case_memo";
 
 export type LegalDraftFormatStyle =
   | "court_filing"
@@ -560,6 +711,8 @@ export interface LegalDraft {
   citations: SourceQuoteAnchor[];
   providerUsed: ActiveProviderId;
   status: "draft" | "ready_for_submission";
+  approvedByUserId?: string;
+  approvedAt?: string;
   createdByUserId?: string;
   visibility: "attorney_only" | "shared";
   createdAt: string;

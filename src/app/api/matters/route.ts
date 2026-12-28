@@ -1,11 +1,15 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireApiUser } from "@/lib/auth/api-guard";
+import { resolveCaseParticipants } from "@/lib/domain/admin-users";
 import {
   addAuditEvent,
   addStageTiming,
   createMatter,
+  getClientProfileForUser,
+  grantMatterAccess,
   listMatterQueue,
+  logSecurityEvent,
   syncDerivedDeadlines,
 } from "@/lib/domain/db";
 import { resolveEffectiveProvider } from "@/lib/domain/runtime-config";
@@ -38,8 +42,47 @@ export async function POST(req: Request) {
         ? "self"
         : "client";
 
-    const rawClientName = String(body.clientName || "").trim();
-    const rawClientEmail = String(body.clientEmail || "").trim();
+    // An attorney or staff member can open the case for a client they already
+    // work with. Anyone else's id gets the same answer as one that doesn't exist.
+    const clientUserId =
+      typeof body.clientUserId === "string" ? body.clientUserId.trim() : "";
+    const linkedClient =
+      clientUserId && intakeFor === "client"
+        ? await getClientProfileForUser(auth.user, clientUserId)
+        : null;
+    if (clientUserId && !linkedClient) {
+      return NextResponse.json(
+        { error: "That client isn't in your client list. Choose another client or add a new one." },
+        { status: 400 }
+      );
+    }
+
+    // Administrators can add anyone with an account, and choose their access.
+    if (body.participants && auth.user.role !== "admin") {
+      return NextResponse.json(
+        { error: "Only administrators can add people while starting a case." },
+        { status: 403 }
+      );
+    }
+    const chosen = await resolveCaseParticipants(body.participants, auth.user.id);
+    if ("error" in chosen) {
+      return NextResponse.json({ error: chosen.error }, { status: 400 });
+    }
+    const clientParticipant =
+      intakeFor === "client"
+        ? chosen.participants.find((p) => p.user.role === "client")?.user
+        : undefined;
+
+    const rawClientName =
+      String(body.clientName || "").trim() ||
+      linkedClient?.fullName ||
+      clientParticipant?.fullName ||
+      "";
+    const rawClientEmail =
+      linkedClient?.email ||
+      String(body.clientEmail || "").trim() ||
+      clientParticipant?.email ||
+      "";
 
     const clientName =
       intakeFor === "self"
@@ -118,13 +161,10 @@ export async function POST(req: Request) {
 
     const now = new Date().toISOString();
     const id = crypto.randomUUID();
-    const title =
-      String(body.title || "").trim() ||
-      (opposingParty !== "Counterparty (Pending Scan)"
-        ? `${clientName} v. ${opposingParty}`
-        : `${clientName} — New Case Matter`);
+    // Without a chosen name, the case is named from what is known about it.
+    const title = String(body.title || "").trim().slice(0, 200);
 
-    const matter: Matter = {
+    const newMatter: Matter = {
       id,
       title,
       clientName,
@@ -149,7 +189,25 @@ export async function POST(req: Request) {
       updatedAt: now,
     };
 
-    await createMatter(matter);
+    const matter = await createMatter(newMatter);
+    if (linkedClient) {
+      await grantMatterAccess(matter.id, linkedClient.id, "viewer");
+      await logSecurityEvent({
+        userId: auth.user.id,
+        eventType: "MATTER_ACCESS_GRANTED",
+        targetMatterId: matter.id,
+        detail: `${auth.user.email} (${auth.user.role}) opened "${matter.title}" for existing client ${linkedClient.email} and granted viewer access.`,
+      });
+    }
+    for (const { user, accessRole } of chosen.participants) {
+      await grantMatterAccess(matter.id, user.id, accessRole);
+      await logSecurityEvent({
+        userId: auth.user.id,
+        eventType: "ADMIN_MATTER_ACCESS_GRANTED",
+        targetMatterId: matter.id,
+        detail: `Admin ${auth.user.email} opened "${matter.title}" and granted ${accessRole} access to ${user.email}.`,
+      });
+    }
     await syncDerivedDeadlines(matter, []);
 
     const triageDurationMs =

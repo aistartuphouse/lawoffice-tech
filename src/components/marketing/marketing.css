@@ -585,125 +585,6 @@
   color: var(--cyan);
 }
 
-/* ---------- Access ladder ---------- */
-.ja-marketing .ladder {
-  margin-top: 64px;
-  display: grid;
-  gap: 18px;
-}
-
-@media (min-width: 900px) {
-  .ja-marketing .ladder {
-    grid-template-columns: repeat(4, 1fr);
-    align-items: end;
-  }
-}
-
-.ja-marketing .rung {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 30px 26px 28px;
-  background: linear-gradient(180deg, rgba(8, 28, 56, 0.55), rgba(6, 19, 41, 0.85));
-  position: relative;
-  overflow: hidden;
-  transition: border-color 0.2s ease, transform 0.2s ease;
-}
-
-.ja-marketing .rung:hover {
-  border-color: var(--line-strong);
-  transform: translateY(-4px);
-}
-
-.ja-marketing .rung::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: linear-gradient(90deg, var(--blue), var(--cyan));
-  opacity: 0.55;
-}
-
-@media (min-width: 900px) {
-  .ja-marketing .rung:nth-child(1) { min-height: 330px; }
-  .ja-marketing .rung:nth-child(2) { min-height: 380px; }
-  .ja-marketing .rung:nth-child(3) { min-height: 430px; }
-  .ja-marketing .rung:nth-child(4) { min-height: 480px; }
-}
-
-.ja-marketing .rung.premium::before {
-  background: linear-gradient(90deg, var(--gold), #E8CD93);
-}
-
-.ja-marketing .rung-level {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.22em;
-  color: var(--dim);
-}
-
-.ja-marketing .rung h3 {
-  font-family: var(--display);
-  font-weight: 700;
-  text-transform: uppercase;
-  font-size: 27px;
-  letter-spacing: 0.02em;
-  margin-top: 10px;
-  line-height: 1;
-}
-
-.ja-marketing .rung-price {
-  margin-top: 6px;
-  font-family: var(--mono);
-  font-size: 13px;
-  color: var(--cyan);
-}
-
-.ja-marketing .rung.premium .rung-price {
-  color: var(--gold);
-}
-
-.ja-marketing .rung ul {
-  margin-top: 18px;
-  list-style: none;
-  display: grid;
-  gap: 8px;
-}
-
-.ja-marketing .rung li {
-  font-size: 13.5px;
-  color: var(--muted);
-  padding-left: 16px;
-  position: relative;
-  line-height: 1.45;
-}
-
-.ja-marketing .rung li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 8px;
-  width: 6px;
-  height: 1.5px;
-  background: var(--blue);
-}
-
-.ja-marketing .rung.premium li::before {
-  background: var(--gold);
-}
-
-.ja-marketing .rung-note {
-  margin-top: 16px;
-  font-size: 12px;
-  color: var(--dim);
-  line-height: 1.5;
-}
-
-.ja-marketing .rung-note + .rung-note {
-  margin-top: 4px;
-}
-
 /* ---------- Versus ---------- */
 .ja-marketing .versus {
   margin-top: 64px;
@@ -1383,14 +1264,6 @@
   border-color: rgba(201, 164, 92, 0.4);
 }
 
-.ja-marketing .price-tier {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-
 .ja-marketing .price-card h3 {
   font-family: var(--display);
   font-weight: 700;
@@ -1426,7 +1299,7 @@
 
 .ja-marketing .price-card p.desc {
   margin-top: 16px;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--muted);
   flex: 1;
   line-height: 1.55;
@@ -1442,7 +1315,7 @@
 .ja-marketing .price-fine {
   margin-top: 26px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 15px;
   color: var(--dim);
   line-height: 1.7;
   max-width: 90ch;
@@ -1534,71 +1407,6 @@
   position: relative;
 }
 
-/* ---------- Legal disclosures ---------- */
-.ja-marketing .legal-list {
-  margin-top: 48px;
-  display: grid;
-  gap: 10px;
-  max-width: 860px;
-}
-
-.ja-marketing .legal-item {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg1);
-}
-
-.ja-marketing .legal-item[open] {
-  border-color: var(--line-strong);
-}
-
-.ja-marketing .legal-item summary {
-  list-style: none;
-  cursor: pointer;
-  padding: 18px 22px;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.ja-marketing .legal-item summary::-webkit-details-marker {
-  display: none;
-}
-
-.ja-marketing .legal-item summary::after {
-  content: "+";
-  color: var(--cyan);
-  font-size: 16px;
-  flex: none;
-}
-
-.ja-marketing .legal-item[open] summary {
-  color: var(--cyan);
-}
-
-.ja-marketing .legal-item[open] summary::after {
-  content: "\2013";
-}
-
-.ja-marketing .legal-item .legal-body {
-  padding: 0 22px 20px;
-  font-size: 13.5px;
-  color: var(--dim);
-  line-height: 1.7;
-  max-width: 75ch;
-}
-
-.ja-marketing .legal-item .legal-body b {
-  color: var(--muted);
-  font-weight: 600;
-}
-
 /* ---------- Footer ---------- */
 .ja-marketing footer {
   border-top: 1px solid var(--line);
@@ -1674,4 +1482,25 @@
 
 .ja-marketing .foot-base a:hover {
   color: var(--cyan);
+}
+
+.ja-marketing .price-list {
+  margin: 4px 0 22px;
+  padding-left: 20px;
+  list-style: disc;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.ja-marketing .price-list li + li {
+  margin-top: 6px;
+}
+
+@media (min-width: 1000px) {
+  .ja-marketing .price-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .ja-marketing .foot-top {
+    grid-template-columns: 2fr 1fr 1fr;
+  }
 }

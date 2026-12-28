@@ -8,10 +8,20 @@ import {
 } from "@/lib/auth/auth";
 import { sanitizeUserPreferences } from "@/lib/auth/preferences";
 import { UserFacingError } from "@/lib/errors";
+import { addressProblem, formatAddress, readAddress } from "@/lib/text/address";
 
 /** undefined leaves the field alone; null clears it. */
 function optionalText(value: unknown): string | null | undefined {
   return value === undefined || value === null ? value : String(value);
+}
+
+/** Separate address fields, checked and joined into the lines that are saved. */
+function addressText(value: unknown): string | null | undefined {
+  const fields = readAddress(value);
+  if (!fields) return optionalText(value);
+  const problem = addressProblem(fields);
+  if (problem) throw new UserFacingError(problem);
+  return formatAddress(fields) || null;
 }
 
 export async function GET() {
@@ -45,7 +55,7 @@ export async function PATCH(req: Request) {
       fullName: body.fullName !== undefined ? String(body.fullName) : undefined,
       email: body.email !== undefined ? String(body.email) : undefined,
       phone: optionalText(body.phone),
-      address: optionalText(body.address),
+      address: addressText(body.address),
       organization: optionalText(body.organization),
       avatarDataUrl: optionalText(body.avatarDataUrl),
       preferences:

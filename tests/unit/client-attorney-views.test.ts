@@ -166,9 +166,13 @@ describe("Attorney View & Client View Permissions, Redaction & Sharing", () => {
       title: "Shared Demand",
       formatStyle: "letterhead",
       visibility: "shared",
+      status: "ready_for_submission",
+      approvedByUserId: attorney.id,
+      approvedAt: now,
     };
     await upsertDraft(privateDraft);
     await upsertDraft(sharedDraft);
+    await upsertDraft({ ...sharedDraft, id: "d-unapproved", status: "draft" });
     await addAuditEvent(matter.id, "attorney", "FACT_ATTORNEY_REJECTED", "Rejected internal item");
     await addAuditEvent(matter.id, "client", "FILES_UPLOADED", "Uploaded contract");
 
@@ -184,7 +188,7 @@ describe("Attorney View & Client View Permissions, Redaction & Sharing", () => {
     expect(attorneyWs.matter.legalPlan).toBeDefined();
     expect(attorneyWs.facts).toHaveLength(2);
     expect(attorneyWs.facts[0].attorneyNote).toContain("Internal counsel strategy note");
-    expect(attorneyWs.drafts).toHaveLength(2);
+    expect(attorneyWs.drafts).toHaveLength(3);
   });
 
   it("enforces read-only client-role and opposing-party for clients", async () => {
@@ -212,7 +216,7 @@ describe("Attorney View & Client View Permissions, Redaction & Sharing", () => {
     expect(r2.status).toBe(403);
   });
 
-  it("allows client self-help drafting while blocking attorney-only templates and attorney draft mutations", async () => {
+  it("keeps drafting with the legal team and blocks clients from creating or changing documents", async () => {
     const matter = await createMatter(makeMatter("m-draft-1", attorney.id));
     await grantMatterAccess(matter.id, client.id, "viewer");
     const now = new Date().toISOString();
@@ -227,7 +231,7 @@ describe("Attorney View & Client View Permissions, Redaction & Sharing", () => {
       sections: [{ id: "s1", heading: "I", body: "Counsel text" }],
       citations: [],
       providerUsed: "deterministic",
-      status: "draft",
+      status: "ready_for_submission",
       createdByUserId: attorney.id,
       visibility: "shared",
       createdAt: now,
@@ -246,7 +250,7 @@ describe("Attorney View & Client View Permissions, Redaction & Sharing", () => {
     );
     expect(blockedRes.status).toBe(403);
 
-    // Allowed to generate self-help document
+    // Clients no longer draft documents themselves
     const selfHelpRes = await draftsPost(
       new Request(`https://app.example.com/api/matters/${matter.id}/drafts`, {
         method: "POST",
@@ -255,19 +259,7 @@ describe("Attorney View & Client View Permissions, Redaction & Sharing", () => {
       }),
       { params: Promise.resolve({ id: matter.id }) }
     );
-    expect(selfHelpRes.status).toBe(201);
-    const createdId = (await selfHelpRes.json()).draft.id as string;
-
-    // Can edit own self-help draft
-    const editOwnRes = await draftPatch(
-      new Request(`https://app.example.com/api/matters/${matter.id}/drafts/${createdId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "Updated Self-Help Letter" }),
-      }),
-      { params: Promise.resolve({ id: matter.id, draftId: createdId }) }
-    );
-    expect(editOwnRes.status).toBe(200);
+    expect(selfHelpRes.status).toBe(403);
 
     // Cannot edit or delete attorney-created shared draft
     const editAttRes = await draftPatch(

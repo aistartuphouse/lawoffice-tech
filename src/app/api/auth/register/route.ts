@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   consumeAuthRateLimit,
+  rememberSignIn,
   createSession,
   createUserAccount,
   getClientIp,
@@ -74,6 +75,7 @@ export async function POST(req: Request) {
       token,
       sessionCookieOptions(req, new Date(expiresAt))
     );
+    rememberSignIn(req, res, "email");
     return res;
   } catch (err) {
     if (err instanceof UserFacingError) {

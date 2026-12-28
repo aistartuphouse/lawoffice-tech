@@ -550,7 +550,8 @@ export async function createLocalSqliteClient(dbPath: string): Promise<DbClient>
   // Dynamic import keeps node:sqlite out of remote-only runtime paths (e.g. Supabase on Vercel).
   const { DatabaseSync } = await import("node:sqlite");
   const db: DatabaseSync = new DatabaseSync(dbPath);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+  // Another process, such as a seed script, may be writing: wait for it instead of failing.
+  db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
 
   // Serialize interactive transactions on the single local SQLite connection
   // so concurrent async callers never interleave BEGIN/COMMIT statements.

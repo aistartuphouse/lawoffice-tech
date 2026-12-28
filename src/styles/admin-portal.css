@@ -1,0 +1,460 @@
+/* ============================================================================
+ * Administrator screens: User Directory, a user's cases, and the tools menu.
+ * Built on the .at-* layout shared with the attorney screens, which takes its
+ * colour from --lot-accent. Only what differs is here, prefixed .ad-.
+ * ============================================================================ */
+
+/* ---------- Top bar and tools menu ---------- */
+
+.ad-tools-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--ja-muted);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.ad-tools-trigger:hover,
+.ad-tools-trigger[aria-expanded="true"] {
+  background: var(--ja-bg2);
+  color: var(--ja-ink);
+}
+
+.ad-tools-trigger > svg:first-child {
+  color: var(--ja-cyan);
+}
+
+.cp-menu.ad-tools-menu {
+  max-height: calc(100dvh - 90px);
+  overflow-y: auto;
+}
+
+.ad-tools-menu .cp-menu-item {
+  min-height: 40px;
+}
+
+.ad-tools-menu .cp-menu-item[aria-current] {
+  color: var(--ja-cyan);
+  font-weight: 600;
+}
+
+.ad-menu-group {
+  margin-top: 6px;
+  padding: 10px 12px 2px;
+  border-top: 1px solid var(--ja-line);
+  color: var(--ja-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lot-theme-admin .at-pages button[aria-current] {
+  background: linear-gradient(100deg, var(--ja-blue), var(--ja-cyan));
+  color: #fff;
+}
+
+/* ---------- Filters ---------- */
+.ad-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  margin-top: 12px;
+}
+
+.ad-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ja-muted);
+  font-size: 13.5px;
+  font-weight: 400;
+}
+
+.ad-filter .lot-input {
+  width: auto;
+  min-height: 40px;
+  padding: 0 10px;
+  color-scheme: dark;
+}
+
+.ad-filters .at-link {
+  min-height: 40px;
+  font-size: 13.5px;
+}
+
+.ad-case-filters {
+  margin: -8px 0 20px;
+}
+
+.ad-case-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ad-case-filters .ad-case-actions {
+  margin-left: auto;
+}
+
+.ad-inline-error {
+  margin: 14px 0;
+  color: var(--ja-warn);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.ad-inline-error .at-link {
+  font-size: 14px;
+}
+
+/* ---------- User Directory ---------- */
+.ad-users :is(th, td):is(:first-child, :nth-child(2), :nth-child(3)) {
+  width: auto;
+}
+
+.ad-users :is(th, td):first-child {
+  width: 31%;
+}
+
+.ad-users :is(th, td):nth-child(3) {
+  width: 24%;
+}
+
+.at-table[aria-busy="true"] tbody,
+.ad-case-choices[aria-busy="true"] {
+  opacity: 0.6;
+  transition: opacity 0.15s ease 0.15s;
+}
+
+.ad-off {
+  color: var(--ja-warn);
+}
+
+/* ---------- User information ---------- */
+.at-profile.ad-profile {
+  position: relative;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) 56px;
+}
+
+.ad-profile-actions {
+  position: relative;
+  align-self: start;
+  justify-self: end;
+  margin: -10px 14px 0 0;
+}
+
+.ad-profile-actions > .cp-icon-btn {
+  width: 40px;
+  height: 40px;
+}
+
+/* ---------- Dialogs ---------- */
+.lot-modal.ad-dialog {
+  width: calc(100vw - 32px);
+  max-width: 560px;
+  max-height: min(760px, calc(100dvh - 32px));
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--ja-ink);
+  color-scheme: dark;
+  font-weight: 400;
+}
+
+.ad-dialog::backdrop {
+  background: rgba(2, 5, 11, 0.8);
+  backdrop-filter: blur(8px);
+}
+
+.ad-dialog-body {
+  padding: 22px 26px 26px;
+}
+
+.ad-dialog-body > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.ad-dialog-body > header h2 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ad-dialog-body > header p {
+  margin-top: 2px;
+  color: var(--ja-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.ad-dialog-body > header .cp-icon-btn {
+  width: 44px;
+  height: 44px;
+  margin: -8px -12px 0 0;
+}
+
+.ad-dialog :is(button, input, select):focus-visible {
+  outline: 2px solid var(--lot-accent);
+  outline-offset: 2px;
+}
+
+.ad-dialog-text {
+  margin: 14px 0;
+  color: var(--ja-muted);
+  font-size: 15px;
+}
+
+.ad-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.ad-roles legend {
+  margin-bottom: 14px;
+}
+
+.ad-roles label,
+.ad-case-choices label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 4px;
+  border-top: 1px solid var(--ja-line);
+  color: var(--ja-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ad-roles input,
+.ad-case-choices input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--ja-blue);
+}
+
+.ad-roles label span,
+.ad-case-choices label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ad-roles strong,
+.ad-case-choices strong {
+  display: block;
+  color: var(--ja-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ad-case-choices {
+  margin-top: 14px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.ad-case-choices > p {
+  padding: 12px 4px;
+  border-top: 1px solid var(--ja-line);
+  color: var(--ja-muted);
+  font-size: 13.5px;
+}
+
+.ad-review {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--ja-bg2);
+  font-size: 14px;
+}
+
+.ad-review p {
+  overflow-wrap: anywhere;
+}
+
+.ad-grant {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ad-grant input {
+  flex: 1 1 100%;
+  min-height: 44px;
+}
+
+.ad-grant select {
+  flex: 1;
+  width: auto;
+  min-height: 44px;
+}
+
+.ad-members {
+  margin-top: 18px;
+}
+
+.ad-members li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--ja-line);
+  font-size: 13.5px;
+}
+
+.ad-members li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ad-members strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ad-members span {
+  color: var(--ja-muted);
+}
+
+.ad-activity li {
+  padding: 12px 0;
+  border-top: 1px solid var(--ja-line);
+  color: var(--ja-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.ad-activity li > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+}
+
+.ad-activity strong {
+  color: var(--ja-ink);
+  font-weight: 600;
+}
+
+.ad-activity strong::first-letter {
+  text-transform: uppercase;
+}
+
+.ad-activity time {
+  font-size: 13px;
+}
+
+/* ---------- Tablet ---------- */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .at-profile.ad-profile {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    row-gap: 20px;
+  }
+  .ad-profile .at-identity {
+    grid-column: 1 / -1;
+    padding-right: 64px;
+  }
+  .ad-profile .at-fact:nth-child(2) {
+    border-left: 0;
+  }
+  .ad-profile-actions {
+    position: absolute;
+    top: 14px;
+    right: 12px;
+    margin: 0;
+  }
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 767px) {
+  .ad-tools-trigger {
+    justify-content: center;
+    min-width: 44px;
+    padding: 0 8px;
+  }
+  .ad-tools-trigger > :is(span, .cp-chevron) {
+    display: none;
+  }
+  /* Opens from the middle of the bar, so it is placed against the screen. */
+  .cp-menu.ad-tools-menu {
+    position: fixed;
+    top: calc(var(--at-bar, 58px) + 4px);
+    right: 16px;
+  }
+
+  .ad-filters {
+    gap: 10px;
+  }
+  .ad-filters .ad-filter {
+    flex: 1 1 130px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .ad-filter .lot-input {
+    min-height: 44px;
+  }
+  .ad-filters .ad-filter .lot-input {
+    width: 100%;
+  }
+  .ad-filters .at-link {
+    width: 100%;
+    min-height: 44px;
+  }
+  .ad-case-filters .ad-case-actions {
+    width: 100%;
+    margin: 4px 0 0;
+  }
+  .ad-case-actions .at-btn {
+    flex: 1 1 150px;
+    padding-inline: 10px;
+  }
+
+  .at-profile.ad-profile {
+    grid-template-columns: 1fr;
+  }
+  .ad-profile .at-identity {
+    align-items: flex-start;
+  }
+  .ad-profile .at-name-row {
+    padding-right: 36px;
+  }
+  .ad-profile-actions {
+    position: absolute;
+    top: 10px;
+    right: 8px;
+    margin: 0;
+  }
+  .ad-profile-actions > .cp-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ad-dialog-body {
+    padding: 18px 18px 20px;
+  }
+  .ad-dialog-actions .at-btn {
+    flex: 1 1 130px;
+  }
+}

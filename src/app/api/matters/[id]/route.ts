@@ -120,6 +120,62 @@ export async function PATCH(
     );
   }
 
+  if (body.details && typeof body.details === "object") {
+    const details = body.details as Record<string, unknown>;
+    const isCounsel = guard.user.role !== "client";
+    const read = (key: string, max: number) =>
+      typeof details[key] === "string" ? (details[key] as string).trim().slice(0, max) : undefined;
+    const title = read("title", 200);
+    const courtName = isCounsel ? read("courtName", 200) : undefined;
+    const docketNumber = isCounsel ? read("docketNumber", 80) : undefined;
+    if (!isCounsel && (details.courtName !== undefined || details.docketNumber !== undefined)) {
+      return NextResponse.json(
+        { error: "Your legal team enters the court and docket number." },
+        { status: 403 }
+      );
+    }
+    if (title !== undefined && title.length < 3) {
+      return NextResponse.json(
+        { error: "Give the case a name of at least 3 characters." },
+        { status: 400 }
+      );
+    }
+    const before = guard.matter;
+    const saved = await updateMatterFields(id, {
+      ...(title !== undefined ? { title, titleSource: "user" as const } : {}),
+      ...(courtName !== undefined ? { courtName: courtName || undefined } : {}),
+      ...(docketNumber !== undefined ? { docketNumber: docketNumber || undefined } : {}),
+    });
+    if (!saved) return NextResponse.json({ error: "Case not found" }, { status: 404 });
+    const changed = (
+      [
+        ["name", before.title, saved.title],
+        ["court", before.courtName, saved.courtName],
+        ["docket number", before.docketNumber, saved.docketNumber],
+      ] as const
+    ).filter(([, from, to]) => from !== to);
+    if (changed.length) {
+      const say = changed
+        .map(([what, from, to]) => `${what} from "${from ?? "none"}" to "${to ?? "none"}"`)
+        .join(", ");
+      await addAuditEvent(
+        id,
+        isCounsel ? "attorney" : "client",
+        "CASE_DETAILS_UPDATED",
+        `${guard.user.fullName} changed the ${say}.`
+      );
+      await logAdminCrossAccess({
+        user: guard.user,
+        matter: guard.matter,
+        eventType: "ADMIN_MATTER_MODIFIED",
+        detail: `Changed the ${say}.`,
+      });
+    }
+    return NextResponse.json({
+      workspace: await getMatterWorkspaceForUser(id, guard.user),
+    });
+  }
+
   // Stage transitions (accept/decline/conflict clearance) require attorney, staff, or admin authorization
   const roleError = await requireRole(guard.user, ["attorney", "staff", "admin"]);
   if (roleError) return roleError;

@@ -15,6 +15,14 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "25mb",
     },
   },
+  // Every legal document lives on one page. Terms come first there, so links to a
+  // section of the old terms page keep working.
+  async redirects() {
+    return [
+      { source: "/terms", destination: "/legal", permanent: false },
+      { source: "/privacy", destination: "/legal#privacy", permanent: false },
+    ];
+  },
   async headers() {
     const securityHeaders = [
       { key: "X-Content-Type-Options", value: "nosniff" },

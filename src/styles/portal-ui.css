@@ -62,53 +62,6 @@
     grid-template-rows: 58px 1fr;
     transition: grid-template-columns 0.18s ease;
   }
-  .lot-shell.sidebar-pinned {
-    grid-template-columns: 248px 1fr;
-  }
-}
-
-.lot-content-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: calc(100vh - 58px);
-}
-
-.lot-footer {
-  margin-top: auto;
-  border-top: 1px solid var(--ja-line);
-  padding: 14px 24px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  font-size: 11.5px;
-  color: var(--ja-dim);
-  background: rgba(2, 5, 11, 0.72);
-}
-
-.lot-footer a {
-  color: var(--ja-muted);
-}
-
-.lot-footer a:hover {
-  color: var(--lot-accent, var(--ja-cyan));
-}
-
-.lot-topbar {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--ja-line);
-  background: rgba(2, 5, 11, 0.88);
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .lot-brand {
@@ -140,83 +93,6 @@
   color: var(--ja-cyan);
 }
 
-.lot-role-tag {
-  font-family: var(--font-big-shoulders), "Arial Narrow", sans-serif;
-  font-weight: 800;
-  font-size: 13px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  border-radius: 4px;
-  padding: 2px 8px;
-  line-height: 1.25;
-  white-space: nowrap;
-}
-
-.lot-role-tag.pro {
-  color: var(--ja-gold);
-  border: 1px solid rgba(201, 164, 92, 0.42);
-  background: rgba(201, 164, 92, 0.08);
-}
-
-.lot-role-tag.admin {
-  color: var(--ja-cyan);
-  border: 1px solid rgba(0, 168, 255, 0.4);
-  background: rgba(8, 124, 255, 0.09);
-}
-
-.lot-env-badge {
-  display: none;
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ja-warn);
-  border: 1px solid rgba(255, 180, 84, 0.35);
-  border-radius: 4px;
-  padding: 3px 8px;
-  white-space: nowrap;
-}
-
-@media (min-width: 1024px) {
-  .lot-env-badge {
-    display: inline-block;
-  }
-}
-
-.lot-matter-select {
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 11.5px;
-  color: var(--ja-ink);
-  background: var(--ja-bg1);
-  border: 1px solid var(--ja-line-strong);
-  border-radius: 6px;
-  padding: 6px 10px;
-  max-width: 300px;
-}
-
-.lot-matter-select:focus {
-  outline: none;
-  border-color: var(--lot-accent, var(--ja-cyan));
-}
-
-.lot-user-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--ja-muted);
-  padding: 3px 8px 3px 10px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.lot-user-chip:hover {
-  border-color: var(--ja-line-strong);
-  background: rgba(8, 28, 56, 0.55);
-  color: var(--ja-ink);
-}
-
 .lot-avatar {
   width: 28px;
   height: 28px;
@@ -238,86 +114,14 @@
   color: #0b0b0b;
 }
 
-.lot-menu-btn {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-  border-radius: 6px;
-}
-
-.lot-menu-btn span {
-  width: 18px;
-  height: 2px;
-  background: var(--ja-ink);
-  display: block;
-}
-
-@media (min-width: 960px) {
-  .lot-menu-btn {
-    display: none;
-  }
-}
-
 /* ---------- Sidebar ---------- */
-.lot-sidebar-backdrop {
-  position: fixed;
-  inset: 58px 0 0 0;
-  background: rgba(2, 5, 11, 0.72);
-  backdrop-filter: blur(4px);
-  z-index: 39;
-}
 
 @media (min-width: 960px) {
-  .lot-sidebar-backdrop {
-    display: none;
-  }
-}
-
-.lot-sidebar {
-  display: none;
-  border-right: 1px solid var(--ja-line);
-  background: var(--ja-bg0);
-  padding: 12px 10px;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.lot-sidebar.open {
-  display: flex;
-  position: fixed;
-  top: 58px;
-  left: 0;
-  bottom: 0;
-  width: 248px;
-  z-index: 45;
-  overflow-y: auto;
-  box-shadow: 16px 0 40px -12px rgba(0, 0, 0, 0.7);
-}
-
-@media (min-width: 960px) {
-  .lot-sidebar {
-    display: flex;
-    position: sticky;
-    top: 58px;
-    height: calc(100vh - 58px);
-    overflow-x: hidden;
-    overflow-y: auto;
-    width: 60px;
-    z-index: 45;
-    padding: 12px 10px;
-    transition: width 0.18s ease, box-shadow 0.18s ease;
-  }
 
   /* Auto-expand strictly on :hover (no :focus-within trap after clicking) */
   .lot-sidebar:not(.pinned):hover {
     width: 248px;
     box-shadow: 18px 0 44px -12px rgba(0, 0, 0, 0.78);
-  }
-
-  .lot-sidebar.pinned {
-    width: 248px;
-    box-shadow: none;
   }
 
   /* Static icon positions: fade labels/badges only, never shift layout box */
@@ -338,175 +142,7 @@
   }
 }
 
-.lot-pin-btn {
-  display: none;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-  width: 100%;
-  height: 36px;
-  padding: 0 11px;
-  margin-bottom: 6px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ja-dim);
-  flex-shrink: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
-}
-
-@media (min-width: 960px) {
-  .lot-pin-btn {
-    display: flex;
-  }
-}
-
-.lot-pin-btn:hover {
-  color: var(--ja-ink);
-  background: rgba(8, 28, 56, 0.55);
-}
-
-.lot-pin-btn.active {
-  color: var(--lot-accent, var(--ja-cyan));
-  border-color: var(--lot-accent-soft, rgba(0, 168, 255, 0.25));
-  background: var(--lot-accent-bg, rgba(8, 124, 255, 0.08));
-}
-
-.lot-pin-label {
-  transition: opacity 0.14s ease;
-}
-
-.lot-nav-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: opacity 0.14s ease;
-}
-
-.lot-nav-sec {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 28px;
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 10px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--ja-dim);
-  padding: 0 11px;
-  flex-shrink: 0;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.lot-nav-sec::after {
-  content: "";
-  position: absolute;
-  left: 9px;
-  top: 50%;
-  width: 22px;
-  height: 1px;
-  background: var(--ja-line-strong);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.14s ease;
-}
-
-.lot-nav-sec-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  transition: opacity 0.14s ease;
-}
-
-.lot-nav-item {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-  text-align: left;
-  width: 100%;
-  height: 38px;
-  padding: 0 11px;
-  border-radius: 7px;
-  font-size: 13.5px;
-  font-weight: 400;
-  color: var(--ja-muted);
-  border: 1px solid transparent;
-  flex-shrink: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
-}
-
-.lot-nav-item:hover {
-  color: var(--ja-ink);
-  background: rgba(8, 28, 56, 0.5);
-}
-
-.lot-nav-item.active {
-  color: var(--lot-accent, var(--ja-cyan));
-  background: var(--lot-accent-bg, rgba(8, 124, 255, 0.1));
-  border-color: var(--lot-accent-soft, rgba(0, 168, 255, 0.25));
-}
-
-.lot-nav-item .lot-n {
-  margin-left: auto;
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 10.5px;
-  color: var(--ja-dim);
-  font-variant-numeric: tabular-nums;
-  transition: opacity 0.14s ease;
-}
-
-.lot-nav-item.active .lot-n {
-  color: var(--lot-accent, var(--ja-cyan));
-}
-
-.lot-sidebar-foot {
-  margin-top: auto;
-  padding: 14px 12px 4px;
-  font-size: 11.5px;
-  color: var(--ja-dim);
-  line-height: 1.55;
-  border-top: 1px solid var(--ja-line);
-}
-
-.lot-sidebar-foot a {
-  color: var(--ja-muted);
-}
-
-.lot-sidebar-foot a:hover {
-  color: var(--lot-accent, var(--ja-cyan));
-}
-
 /* ---------- Main Canvas ---------- */
-.lot-main {
-  padding: 22px 18px 60px;
-  width: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
-  min-width: 0;
-}
-
-.lot-main.wide {
-  max-width: none;
-  padding: 18px 20px 48px;
-}
-
-@media (min-width: 960px) {
-  .lot-main {
-    padding: 28px 32px 64px;
-  }
-  .lot-main.wide {
-    padding: 20px 24px 48px;
-  }
-}
 
 .lot-view-head {
   display: flex;
@@ -575,22 +211,9 @@
   transform: translateY(-1px);
 }
 
-.lot-btn-success {
-  background: #059669;
-  border-color: rgba(52, 211, 153, 0.4);
-  color: #fff;
-  box-shadow: 0 8px 22px -12px rgba(16, 185, 129, 0.65);
-}
-
 .lot-btn-success:hover:not(:disabled) {
   background: #10b981;
   transform: translateY(-1px);
-}
-
-.lot-btn-ai {
-  border-color: rgba(0, 168, 255, 0.35);
-  color: var(--ja-cyan);
-  background: rgba(8, 28, 56, 0.65);
 }
 
 .lot-btn-ai:hover:not(:disabled) {
@@ -823,40 +446,6 @@
   font-weight: 500;
 }
 
-/* ---------- Timeline ---------- */
-.lot-tl {
-  position: relative;
-  padding-left: 24px;
-}
-
-.lot-tl::before {
-  content: "";
-  position: absolute;
-  left: 6px;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  background: linear-gradient(180deg, var(--ja-blue), var(--ja-cyan), transparent);
-}
-
-.lot-tl-item {
-  position: relative;
-  padding: 6px 0;
-}
-
-.lot-tl-item::before {
-  content: "";
-  position: absolute;
-  left: -22px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--ja-bg0);
-  border: 2px solid var(--lot-accent, var(--ja-cyan));
-}
-
 /* ---------- Progress / Prep Bars ---------- */
 .lot-prep {
   display: inline-flex;
@@ -904,29 +493,7 @@
   line-height: 1.6;
 }
 
-.lot-verify-banner {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  border: 1px dashed rgba(255, 180, 84, 0.4);
-  border-radius: 8px;
-  padding: 11px 14px;
-  font-size: 12px;
-  color: var(--ja-warn);
-  background: rgba(255, 180, 84, 0.05);
-  line-height: 1.5;
-}
-
 /* ---------- Inputs / Fields ---------- */
-.lot-field label {
-  display: block;
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ja-dim);
-  margin-bottom: 6px;
-}
 
 .lot-input {
   width: 100%;
@@ -1026,86 +593,7 @@
   font-weight: 600;
 }
 
-/* ---------- Approachable Uniform Horizontal Tab Bars ---------- */
-.lot-tab-bar {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-  padding: 6px;
-  border-radius: 10px;
-  border: 1px solid var(--ja-line);
-  background: var(--ja-bg1);
-}
-
-@media (min-width: 640px) {
-  .lot-tab-bar {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-  }
-}
-
-.lot-tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  width: 100%;
-  padding: 10px 14px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ja-muted);
-  font-family: var(--font-public-sans), -apple-system, "Segoe UI", sans-serif;
-  font-size: 13.5px;
-  font-weight: 500;
-  text-align: center;
-  line-height: 1.2;
-  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
-}
-
-.lot-tab:hover {
-  color: var(--ja-ink);
-  background: rgba(8, 28, 56, 0.55);
-}
-
-.lot-tab.active {
-  color: var(--lot-accent, var(--ja-cyan));
-  background: var(--lot-accent-bg, rgba(8, 124, 255, 0.14));
-  border-color: var(--lot-accent-soft, rgba(0, 168, 255, 0.4));
-  font-weight: 600;
-}
-
 /* ---------- Filter Pill Strip (aligned larger approachable style) ---------- */
-.lot-filter-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 38px;
-  font-family: var(--font-public-sans), -apple-system, "Segoe UI", sans-serif;
-  font-size: 13px;
-  font-weight: 500;
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--ja-line);
-  background: var(--ja-bg1);
-  color: var(--ja-muted);
-  transition: all 0.14s ease;
-}
-
-.lot-filter-btn:hover {
-  border-color: var(--ja-line-strong);
-  color: var(--ja-ink);
-}
-
-.lot-filter-btn.active {
-  border-color: var(--lot-accent-soft, rgba(0, 168, 255, 0.4));
-  background: var(--lot-accent-bg, rgba(8, 124, 255, 0.14));
-  color: var(--lot-accent, var(--ja-cyan));
-  font-weight: 600;
-}
 
 
 /* ============================================================================
@@ -1201,10 +689,6 @@
   border-color: rgba(0, 168, 255, 0.38);
 }
 
-.lot-verify-banner {
-  animation: lotFadeIn 0.32s ease both;
-}
-
 /* Staggered stat-card wave entrance + gentle hover lift */
 .lot-stat {
   animation: lotFadeUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards;
@@ -1236,34 +720,6 @@
   .lot-shell {
     transition: grid-template-columns 0.24s cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .lot-sidebar {
-    transition: width 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-      box-shadow 0.24s ease;
-  }
-}
-
-.lot-sidebar.open {
-  animation: lotSlideInLeft 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.lot-sidebar-backdrop {
-  animation: lotFadeIn 0.2s ease both;
-}
-
-.lot-nav-label,
-.lot-nav-sec-text,
-.lot-nav-item .lot-n,
-.lot-pin-label {
-  transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.lot-nav-item {
-  transition: color 0.16s ease, background-color 0.16s ease,
-    border-color 0.16s ease, transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.lot-nav-item:active {
-  transform: scale(0.98);
 }
 
 /* Smooth buttons, tabs & chips */
@@ -1289,20 +745,6 @@
   box-shadow: 0 10px 26px -10px rgba(201, 164, 92, 0.42);
 }
 
-.lot-tab {
-  transition: color 0.18s ease, background-color 0.18s ease,
-    border-color 0.18s ease, box-shadow 0.2s ease,
-    transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.lot-tab:active {
-  transform: scale(0.985);
-}
-
-.lot-tab.active {
-  box-shadow: 0 4px 16px -8px var(--lot-accent-soft, rgba(0, 168, 255, 0.35));
-}
-
 .lot-chip {
   transition: border-color 0.18s ease, background-color 0.18s ease,
     color 0.18s ease;
@@ -1318,41 +760,14 @@
 }
 
 /* Timeline item stagger + subtle dot highlight */
-.lot-tl-item {
-  animation: lotFadeUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) backwards;
-}
-
-.lot-tl-item:nth-child(2) {
-  animation-delay: 40ms;
-}
-.lot-tl-item:nth-child(3) {
-  animation-delay: 80ms;
-}
-.lot-tl-item:nth-child(4) {
-  animation-delay: 120ms;
-}
-.lot-tl-item:nth-child(n + 5) {
-  animation-delay: 150ms;
-}
-
-.lot-tl-item::before {
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.lot-tl-item:hover::before {
-  transform: translateY(-50%) scale(1.25);
-  box-shadow: 0 0 0 4px rgba(0, 168, 255, 0.18);
-}
 
 /* Smooth focus glow on inputs & selects */
-.lot-input,
-.lot-matter-select {
+.lot-input {
   transition: border-color 0.18s ease, box-shadow 0.18s ease,
     background-color 0.18s ease;
 }
 
-.lot-input:focus,
-.lot-matter-select:focus {
+.lot-input:focus {
   box-shadow: 0 0 0 3px rgba(0, 168, 255, 0.14);
 }
 
@@ -1362,10 +777,6 @@
 }
 
 /* Smooth inline card hover micro-lift (drafting templates, bundles, case cards) */
-.lot-hover-card {
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.22s ease;
-}
 
 .lot-hover-card:hover:not(:disabled) {
   transform: translateY(-2px);
@@ -1436,10 +847,6 @@
   }
 }
 
-.lot-text-layer-enter {
-  animation: lotSlideInRight 0.24s cubic-bezier(0.16, 1, 0.3, 1) backwards;
-}
-
 /* Case Assistant Bot bubble expand & reverse collapse */
 @keyframes lotChatBubbleOpen {
   0% {
@@ -1487,38 +894,9 @@
   }
 }
 
-.lot-chat-bubble-open {
-  transform-origin: bottom right;
-  will-change: transform, opacity, border-radius;
-  animation: lotChatBubbleOpen 0.44s cubic-bezier(0.22, 1.12, 0.36, 1) both;
-}
-
-.lot-chat-bubble-close {
-  transform-origin: bottom right;
-  will-change: transform, opacity, border-radius;
-  pointer-events: none;
-  animation: lotChatBubbleClose 0.38s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-
-.lot-chat-pill-in {
-  transform-origin: bottom right;
-  animation: lotChatPillIn 0.32s cubic-bezier(0.22, 1.12, 0.36, 1) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lot-chat-bubble-open,
-  .lot-chat-bubble-close,
-  .lot-chat-pill-in {
-    animation-duration: 0.01ms !important;
-  }
-}
-
 .lot-reduced-motion *,
 .lot-reduced-motion *::before,
-.lot-reduced-motion *::after,
-.lot-reduced-motion .lot-chat-bubble-open,
-.lot-reduced-motion .lot-chat-bubble-close,
-.lot-reduced-motion .lot-chat-pill-in {
+.lot-reduced-motion *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
@@ -1528,53 +906,6 @@
 /* ---------- Global Compact Density Mode ---------- */
 .lot-shell.lot-compact {
   grid-template-rows: 50px 1fr;
-}
-
-.lot-compact .lot-topbar {
-  padding: 0 12px;
-  gap: 10px;
-}
-
-.lot-compact .lot-content-col {
-  min-height: calc(100vh - 50px);
-}
-
-.lot-compact .lot-sidebar.open {
-  top: 50px;
-}
-
-@media (min-width: 960px) {
-  .lot-compact .lot-sidebar {
-    top: 50px;
-    height: calc(100vh - 50px);
-    padding: 8px 8px;
-  }
-}
-
-.lot-compact .lot-nav-sec {
-  height: 24px;
-}
-
-.lot-compact .lot-nav-item {
-  height: 33px;
-  font-size: 13px;
-}
-
-.lot-compact .lot-main {
-  padding: 16px 14px 40px;
-}
-
-.lot-compact .lot-main.wide {
-  padding: 12px 14px 34px;
-}
-
-@media (min-width: 960px) {
-  .lot-compact .lot-main {
-    padding: 18px 22px 44px;
-  }
-  .lot-compact .lot-main.wide {
-    padding: 14px 18px 36px;
-  }
 }
 
 .lot-compact .lot-view-head {
@@ -1633,17 +964,6 @@
   font-size: 12.5px;
 }
 
-.lot-compact .lot-tab-bar {
-  padding: 4px;
-  gap: 6px;
-}
-
-.lot-compact .lot-tab {
-  min-height: 36px;
-  padding: 7px 10px;
-  font-size: 12.5px;
-}
-
 .lot-compact .lot-tbl th {
   padding: 7px 10px;
 }
@@ -1655,11 +975,6 @@
 
 .lot-compact .lot-empty-card {
   padding: 24px 16px;
-}
-
-.lot-compact .lot-footer {
-  padding: 9px 18px;
-  font-size: 11px;
 }
 
 .lot-compact .ja-card {
@@ -1675,12 +990,4 @@
 .lot-compact .ja-card p {
   margin-top: 2px;
   line-height: 1.42;
-}
-
-.lot-compact .lot-verify-banner {
-  padding: 8px 12px;
-}
-
-.lot-compact .lot-hover-card {
-  padding: 10px 14px;
 }

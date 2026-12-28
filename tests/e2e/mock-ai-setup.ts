@@ -1,10 +1,19 @@
 import http from "node:http";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 let server: http.Server | null = null;
 let injectedTransient503 = false;
 
 export default async function globalSetup() {
   injectedTransient503 = false;
+  // Sign-up limits are kept in the test database, so earlier runs would use them up.
+  const db = new DatabaseSync(path.resolve("./data-e2e/e2e.db"));
+  db.exec("PRAGMA busy_timeout = 5000");
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'auth_rate_limits'").get()) {
+    db.exec("DELETE FROM auth_rate_limits");
+  }
+  db.close();
   server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c) => chunks.push(c));
@@ -90,7 +99,18 @@ export default async function globalSetup() {
             },
           ],
         };
-      } else if (promptText.includes("lawoffice.tech Case Assistant")) {
+      } else if (/CURRENT USER QUESTION:\n.*\bPDF\b/i.test(promptText)) {
+        jsonOutput = {
+          reply: "I made a letter you can send.",
+          files: [
+            {
+              name: "Letter to my attorney",
+              format: "pdf",
+              content: "# Letter to my attorney\n\nThe agreement gives **15 days** to cure.\n\n- Effective date: [date]",
+            },
+          ],
+        };
+      } else if (promptText.includes("You are Steve")) {
         const docMatch = promptText.match(/\[DOC id="([^"]+)" name="([^"]+)" page=(\d+)\]/);
         jsonOutput = {
           reply: "Based on your case records, you have an active contract with a cure notice requirement.",

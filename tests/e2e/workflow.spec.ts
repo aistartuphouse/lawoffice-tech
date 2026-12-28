@@ -29,7 +29,7 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
 
     // Redirected to /login; no quick demo buttons present
     await expect(page).toHaveURL(/\/login/);
-    await expect(page.getByText("Sign In to Workspace")).toBeVisible();
+    await expect(page.getByText("Sign In to My Account")).toBeVisible();
     await expect(page.getByText(/Quick Evaluation Sign-In/i)).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Attorney Demo/i })).toHaveCount(0);
 
@@ -78,15 +78,14 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
       e2eDb.close();
     }
 
-    await page.getByRole("button", { name: /Sign In$/i }).click();
+    await page.getByRole("button", { name: "Sign In", exact: true }).click();
     await page.locator("#auth-email").fill(attorneyEmail);
     await page.locator("#auth-password").fill("SecurePass123!");
-    await page.getByRole("button", { name: /Sign In to Workspace/i }).click();
+    await page.getByRole("button", { name: /Sign In to My Account/i }).click();
 
     await expect(page).toHaveURL("http://127.0.0.1:3100/portal");
-    await expect(
-      page.getByRole("heading", { name: "Welcome back, Amanda Todd" })
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No clients yet" })).toBeVisible();
 
     // Signed-in attorneys visiting /attorney are redirected into their live /portal Attorney View
     await page.goto("/attorney");
@@ -109,9 +108,9 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
     });
 
     // Click Start New Case
-    await page.getByRole("button", { name: /Start New Case/i }).first().click();
+    await page.getByRole("link", { name: /Start New Case/i }).first().click();
     await expect(
-      page.getByText(/Start a New Case — Drop Your Files & Folders/i)
+      page.getByRole("heading", { name: "Start a New Case" })
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Prefill Sample Folder/i })
@@ -155,139 +154,113 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
       await page.locator("#intake-client-email").fill("ops@apex.example");
 
       await page
-        .getByRole("button", { name: /Scan Files & Build Attorney Brief/i })
+        .getByRole("button", { name: /^Create Case$/i })
         .click();
 
-      // Lands on the case page right away; wait for workspace mount before waiting for job completion.
-      await expect(page.getByText("Ingestion Coverage")).toBeVisible({ timeout: 10_000 });
-      await expect(page.getByText(/Apex Logistics Inc\./i).first()).toBeVisible();
-      await expect(page.getByText(/ops@apex\.example/i)).toBeVisible();
-      await expect(page.getByText(/AI analysis in progress/i)).toHaveCount(0, {
-        timeout: 30_000,
-      });
+      // Lands on the case page right away; the documents are read in the background.
+      await expect(page.getByRole("heading", { name: "Reviews and requests" })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText(/Reading the documents/i)).toHaveCount(0, { timeout: 30_000 });
 
-      // Opposing party was auto-populated by AI after scan, and user can confirm it.
-      await expect(page.getByText(/Opposing:\s*Meridian Supply Co\./i)).toBeVisible();
-      await page.getByRole("button", { name: "Confirm" }).click();
-      await expect(page.getByText(/Confirmed by Amanda Todd/i)).toBeVisible();
-
+      // The other side was found in the documents, and the case is named after both.
+      await expect(
+        page.getByRole("heading", { name: "Apex Logistics Inc. v. Meridian Supply Co.", level: 1 })
+      ).toBeVisible();
       await page.screenshot({
         path: path.join(ARTIFACT_DIR, "new_case_complete.png"),
         fullPage: false,
       });
 
-      // Verify split-pane dark-themed AttorneyWorkspace & SourceViewer
-      await expect(page.getByText("2 / 2 readable")).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByText(/anchored/i)).toBeVisible();
+      // A source opens on its page of the real PDF, beside the evidence.
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Evidence Review" }).click();
+      await page.getByRole("button", { name: "01_Apex_Agreement_Executed.pdf, page 2" }).first().click();
+      const viewer = page.getByTestId("document-preview");
+      await expect(viewer.locator(".cp-pdf-highlight").first()).toBeVisible();
+      await expect(viewer.getByLabel("Page number")).toHaveValue("2");
 
-      // Click Page 2 quote chip -> should scroll PDF & highlight in right-hand Text Layer
-      const quoteChip = page
-        .getByRole("button", { name: /01_Apex_Agreement_Executed\.pdf · p\.2/i })
-        .first();
-      await quoteChip.click();
+      // Pages follow one another in a single scroll, and the page number keeps up.
+      const pages = viewer.getByRole("region", { name: "Document pages" });
+      await pages.evaluate((el) => el.scrollTo(0, 0));
+      await expect(viewer.getByLabel("Page number")).toHaveValue("1");
+      await pages.hover();
+      await page.mouse.wheel(0, 5000);
+      await expect(viewer.getByLabel("Page number")).not.toHaveValue("1");
 
-      await expect(page.locator('[data-synchronized-row="1"]')).toBeVisible();
-      await expect(page.locator('[data-pdf-page="1"]')).toBeVisible();
-      await expect(page.locator('[data-pdf-page="2"]')).toBeAttached();
-      await expect(page.getByTestId("source-text-layer")).toBeVisible();
-      await expect(page.locator('[data-text-page="1"]')).toBeAttached();
-      await expect(page.locator('[data-text-page="2"]')).toBeAttached();
-      await expect(page.getByText(/Anchored Quote .* · Page 2:/i)).toBeVisible();
-      await expect(page.locator("mark.ja-quote-highlight")).toBeVisible();
+      // The viewer collapses out of the way, and a source brings it back.
+      await viewer.getByRole("button", { name: "Collapse" }).click();
+      const show = page.getByRole("button", { name: "Show document" });
+      await expect(show).toBeFocused();
+      await expect(page.locator(".cv-fold")).toHaveAttribute("inert", "");
+      await show.click();
+      await expect(viewer.getByRole("button", { name: "Collapse" })).toBeFocused();
+      await viewer.getByRole("button", { name: "Collapse" }).click();
+      await page.getByRole("button", { name: "01_Apex_Agreement_Executed.pdf, page 2" }).first().click();
+      await expect(viewer.locator(".cp-pdf-highlight").first()).toBeInViewport();
 
-      await page.waitForTimeout(400);
+      const toReview = page.locator(".ev-list > li");
+      const before = await toReview.count();
+      await page.getByRole("button", { name: "Approve", exact: true }).first().click();
+      await expect(toReview).toHaveCount(before - 1);
+
+      // Counsel sees leverage and risks.
+      await page.getByRole("tab", { name: /Leverage and risks/ }).click();
+      await expect(page.getByText(/Signed Master Services Agreement on record/)).toBeVisible();
       await page.screenshot({
         path: path.join(ARTIFACT_DIR, "attorney_workspace_apex.png"),
         fullPage: false,
       });
 
-      // Toggle Text Layer OFF and back ON
-      const textToggle = page.getByRole("button", { name: /Text Layer/i });
-      await textToggle.click();
-      await expect(page.getByTestId("source-text-layer")).toHaveCount(0);
-      await textToggle.click();
-      await expect(page.getByTestId("source-text-layer")).toBeVisible();
-
-      // Verify immutable Original download endpoint returns exact PDF bytes
-      const origHref = await page
-        .getByRole("link", { name: /^Original$/i })
-        .first()
+      // The original comes back byte for byte.
+      const origHref = await viewer
+        .getByRole("link", { name: "Download 01_Apex_Agreement_Executed.pdf" })
         .getAttribute("href");
       expect(origHref).toContain("version=original");
       const origRes = await page.request.get(origHref!);
       expect(origRes.status()).toBe(200);
       expect(await origRes.body()).toEqual(pdfBytes);
 
-      // Approve first fact and verify approval counter updates
-      const approveBtn = page.getByRole("button", { name: "Approve" }).first();
-      await approveBtn.click();
-      await expect(page.getByText(/1 \/ \d+ reviewed/)).toBeVisible();
+      // A new deadline joins the timeline and the calendar.
+      await page.getByRole("button", { name: "Back to the case" }).click();
+      await page.getByRole("button", { name: "Add to timeline" }).click();
+      const editor = page.getByRole("dialog", { name: "Add to timeline" });
+      await editor.getByLabel("What are you adding?").selectOption({ label: "A case deadline or court date" });
+      await editor.getByLabel("Title").fill("Mediation Brief Due");
+      await editor.getByLabel("Date", { exact: true }).fill("2027-06-10");
+      await editor.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByText("Mediation Brief Due").first()).toBeVisible();
+      await page.getByRole("button", { name: "Calendar" }).click();
+      const calendar = page.getByRole("dialog", { name: "Calendar" });
+      await calendar.getByRole("button", { name: /^Agenda$/i }).click();
+      await expect(calendar.getByText("Mediation Brief Due", { exact: true }).first()).toBeVisible();
+      await page.keyboard.press("Escape");
 
-      // Switch to Action Plan tab and verify AI legal strategy steps render
-      await page.getByRole("button", { name: /Action Plan \(2\)/i }).click();
-      await expect(
-        page.getByText(/Winning Case Strategy & Path to Prevail/i)
-      ).toBeVisible();
-      await expect(
-        page.getByText(/Transmit Formal Written Cure Notice/i)
-      ).toBeVisible();
-
-      // Switch to Next Legal Steps, Case Timeline, Dates & Deadlines, and Calendar tabs
-      await page.getByRole("button", { name: /Next Legal Steps/i }).click();
-      await expect(page.getByText(/Recommended Next Legal Steps for Client/i)).toBeVisible();
-      await expect(page.getByText(/AI Recommended/i)).toBeVisible();
-      await page.getByRole("button", { name: /Refresh AI Steps/i }).click();
-      await expect(
-        page.getByText(/Send formal 10-day written cure notice to Meridian Supply Co\./i)
-      ).toBeVisible();
-
-      await page.getByRole("button", { name: /Case Timeline/i }).click();
-      await expect(page.getByText(/Chronological Event Sequence/i)).toBeVisible();
-
-      await page.getByRole("button", { name: /Dates & Deadlines/i }).click();
-      await page.getByRole("button", { name: /Add Deadline/i }).click();
-      await page.getByPlaceholder(/Response to Demand Letter Due/i).fill("Mediation Brief Due");
-      await page.locator('input[type="date"]').fill("2026-06-10");
-      await page.getByRole("button", { name: /Save Deadline/i }).click();
-      await expect(page.getByText("Mediation Brief Due")).toBeVisible();
-
-      await page.getByRole("button", { name: /^Calendar$/i }).click();
-      await expect(page.getByRole("group", { name: /Calendar view mode/i })).toBeVisible();
-      await page.getByRole("button", { name: /^Agenda$/i }).click();
-      await expect(page.getByText("Mediation Brief Due", { exact: true })).toBeVisible();
-      await page.getByRole("button", { name: /^Year$/i }).click();
-      await page.getByRole("button", { name: /^Month$/i }).click();
-
-      // Open Case Assistant Chat Box and send a message
-      await page.getByTestId("open-case-chat").click();
-      await expect(page.getByTestId("case-chat-panel")).toBeVisible();
-      await page.getByLabel(/Message case assistant/i).fill("What does the contract require?");
-      await page.getByRole("button", { name: /Send message/i }).click();
-      await expect(page.getByText(/active contract with a cure notice requirement/i)).toBeVisible({
+      // Steve answers from the record.
+      await page.getByTestId("open-steve").click();
+      const steve = page.getByTestId("steve-panel");
+      await steve.getByLabel("Ask Steve a question").fill("What does the contract require?");
+      await steve.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(steve.getByText(/active contract with a cure notice requirement/i)).toBeVisible({
         timeout: 15_000,
       });
-      await page.getByRole("button", { name: /Close chat/i }).click();
+      await steve.getByRole("button", { name: "Close Steve" }).click();
 
-      // Open File Index modal, check top upload box & Original Archived note, then close
-      await page.getByRole("button", { name: /File Index \(2\)/i }).click();
-      await expect(page.getByRole("dialog", { name: /File Index/i })).toBeVisible();
-      await expect(page.getByText(/Upload Additional Files/i)).toBeVisible();
-      await expect(page.getByText("01_Apex_Agreement_Executed.pdf").first()).toBeVisible();
-      await expect(page.getByText(/Original archived/i).first()).toBeVisible();
-      await page.getByRole("button", { name: /Close file index/i }).click();
+      await page.getByRole("button", { name: "Open File Index" }).click();
+      const index = page.getByRole("dialog", { name: "File Index" });
+      await expect(index.getByRole("button", { name: "01_Apex_Agreement_Executed.pdf" })).toBeVisible();
+      await expect(index.getByRole("button", { name: "02_Invoice_Ledger.csv" })).toBeVisible();
+      await page.keyboard.press("Escape");
 
-      // Return to Dashboard using inline Back to Dashboard button in Executive Bar
-      await page.getByRole("button", { name: /Back to Dashboard/i }).click();
-      await expect(
-        page.getByRole("heading", { name: "Welcome back, Amanda Todd" })
-      ).toBeVisible();
+      // The case has no client account, so there is an alert about it
+      await page.getByRole("link", { name: /go to Attorney Dashboard/ }).click();
+      await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
+      await page.getByRole("button", { name: /^Messages/ }).click();
+      const messages = page.getByRole("dialog", { name: "Messages" });
+      await expect(messages.getByRole("button", { name: /No client account yet/ })).toBeVisible();
+      await page.keyboard.press("Escape");
 
-      // Open Account & Site Settings Portal from profile picture trigger and verify controls
       await page.getByTestId("account-portal-trigger").click();
-      await expect(
-        page.getByRole("heading", { name: /Account & Site Settings/i })
-      ).toBeVisible();
-      await page.getByRole("button", { name: /Close settings/i }).click();
+      await page.getByRole("menuitem", { name: "Account Settings" }).click();
+      await expect(page.getByRole("heading", { name: "Account Settings" })).toBeVisible();
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -310,7 +283,7 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
     await page.locator("#auth-org").fill("Cascadia Cloud Systems LLC");
     await page.locator("#auth-email").fill(uniqueEmail);
     await page.locator("#auth-password").fill("SecurePass123!");
-    await page.getByRole("button", { name: /Create Account & Enter/i }).click();
+    await page.getByRole("button", { name: /Create My Account/i }).click();
 
     await expect(
       page.getByRole("heading", { name: "Welcome, Dana" })
@@ -319,7 +292,7 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
     // Start New Case from Dashboard
     await page.getByRole("button", { name: /Start Your First Case/i }).click();
     await expect(
-      page.getByText(/Start a New Case — Drop Your Files & Folders/i)
+      page.getByRole("heading", { name: "Start a New Case" })
     ).toBeVisible();
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ja-pw-upload-"));
@@ -355,14 +328,14 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
       );
       await expect(page.locator("#intake-client-email")).toHaveValue(uniqueEmail);
       await page
-        .getByPlaceholder(/Redwood Retail Group Inc\./i)
+        .getByLabel("Other side (optional)")
         .fill("Redwood Retail Group Inc.");
 
       await page
-        .getByRole("button", { name: /Scan Files & Build Attorney Brief/i })
+        .getByRole("button", { name: /^Create Case$/i })
         .click();
 
-      await expect(page.getByRole("button", { name: "Back to My Cases" })).toBeVisible({
+      await expect(page.getByRole("banner").getByRole("link", { name: "My Cases" })).toBeVisible({
         timeout: 10_000,
       });
       await expect(page.getByText(/reading your documents/i)).toHaveCount(0, {
@@ -371,13 +344,6 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
 
       // The AI strategy plan is attorney-only: not on the page, and not in any API response.
       await expect(page.getByText(/Action Plan/i)).toHaveCount(0);
-      await page.getByRole("button", { name: /^(Open tasks and calendar|View all \d+ tasks)/ }).click();
-      // Party & role panels are read-only in Client View
-      await expect(page.getByRole("button", { name: /Ask AI/i })).toHaveCount(0);
-      // Clients can add their own dates and suggest others to counsel
-      await expect(page.getByRole("button", { name: /Add Personal Deadline/i })).toBeVisible();
-      await expect(page.getByRole("button", { name: /Suggest to Attorney/i })).toBeVisible();
-      await page.getByRole("button", { name: "Back to case" }).click();
       await expect(page.getByTestId("document-preview")).toBeVisible();
       const listRes = await page.request.get("/api/matters");
       const { matters } = await listRes.json();
@@ -515,7 +481,7 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
       // Verify user lands in the authenticated My work workspace with their matter
       await expect(page).toHaveURL(/\/portal\?matter=/);
       await expect(
-        page.getByRole("button", { name: "Back to My Cases" })
+        page.getByRole("banner").getByRole("link", { name: "My Cases" })
       ).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText(/Brooks Studio LLC/i).first()).toBeVisible();
     } finally {

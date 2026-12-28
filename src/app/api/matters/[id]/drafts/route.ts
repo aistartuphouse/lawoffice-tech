@@ -1,24 +1,48 @@
 import { NextResponse } from "next/server";
-import { logAdminCrossAccess, requireMatterAccess } from "@/lib/auth/api-guard";
+import {
+  logAdminCrossAccess,
+  requireMatterAccess,
+  requireRole,
+} from "@/lib/auth/api-guard";
 import {
   addAuditEvent,
   getMatterWorkspaceForUser,
+  isDeliveredToClient,
   listDraftsByMatter,
   upsertDraft,
 } from "@/lib/domain/db";
-import type { LegalDraftMetadata } from "@/lib/domain/types";
+import { openWorkItem } from "@/lib/domain/case-activity";
+import type {
+  LegalDraftMetadata,
+  LegalDraftTaskType,
+  WorkItem,
+} from "@/lib/domain/types";
 import {
   isLegalDraftFormatStyle,
   isLegalDraftTaskType,
 } from "@/lib/domain/validation";
 import { publicErrorMessage } from "@/lib/errors";
 import { generateLegalDraft } from "@/lib/drafting/generator";
-import {
-  isClientSelfHelpTask,
-  LEGAL_TASK_CATALOG,
-} from "@/lib/drafting/task-catalog";
+import { suggestVenue } from "@/lib/drafting/case-documents";
+import { LEGAL_TASK_CATALOG } from "@/lib/drafting/task-catalog";
 
 export const maxDuration = 300;
+
+/** Documents that go outside the firm get a review task as soon as they exist. */
+const REVIEW_FOR: Partial<
+  Record<LegalDraftTaskType, Pick<WorkItem, "kind" | "title" | "detail">>
+> = {
+  draft_complaint: {
+    kind: "review_complaint",
+    title: "Review the draft complaint",
+    detail: "Check the caption, allegations, sources and signature block, then approve it.",
+  },
+  persuasive_demand_letter: {
+    kind: "approve_demand_letter",
+    title: "Approve the demand letter",
+    detail: "Check the facts, the amount and the deadline, then approve it.",
+  },
+};
 
 function sanitizeMetadataInput(raw: unknown): Partial<LegalDraftMetadata> {
   if (!raw || typeof raw !== "object") return {};
@@ -54,14 +78,11 @@ export async function GET(
   const guard = await requireMatterAccess(id);
   if (guard.error) return guard.error;
 
-  const isStaff =
-    guard.user.role === "attorney" ||
-    guard.user.role === "staff" ||
-    guard.user.role === "admin";
   const all = await listDraftsByMatter(id);
-  const drafts = isStaff
-    ? all
-    : all.filter((d) => d.visibility !== "attorney_only");
+  const drafts =
+    guard.user.role === "client"
+      ? all.filter((d) => isDeliveredToClient(d, guard.user.id))
+      : all;
 
   return NextResponse.json({ drafts });
 }
@@ -87,23 +108,14 @@ export async function POST(
     return NextResponse.json({ error: "Matter not found" }, { status: 404 });
   }
 
-  const isStaff =
-    guard.user.role === "attorney" ||
-    guard.user.role === "staff" ||
-    guard.user.role === "admin";
+  const roleError = await requireRole(guard.user, ["attorney", "staff", "admin"]);
+  if (roleError) return roleError;
 
-  if (!isStaff && !isClientSelfHelpTask(body.taskType)) {
-    return NextResponse.json(
-      {
-        error:
-          "This document type can only be drafted by your attorney. Clients may generate self-help templates such as demand letters, agreements, or wills.",
-      },
-      { status: 403 }
-    );
-  }
-
+  // The memo is counsel's own work product and is never shared.
   const requestedVisibility =
-    isStaff && body.visibility === "attorney_only" ? "attorney_only" : "shared";
+    body.visibility === "shared" && body.taskType !== "attorney_case_memo"
+      ? "shared"
+      : "attorney_only";
 
   try {
     const draft = await generateLegalDraft({
@@ -125,6 +137,26 @@ export async function POST(
     });
 
     await upsertDraft(draft);
+    const review = REVIEW_FOR[draft.taskType];
+    if (review) {
+      await openWorkItem({
+        matterId: id,
+        ...review,
+        status: "awaiting_attorney",
+        refType: "draft",
+        refId: draft.id,
+        createdByUserId: guard.user.id,
+      });
+    }
+    if (draft.taskType === "draft_complaint" && !guard.matter.courtName) {
+      await openWorkItem({
+        matterId: id,
+        kind: "confirm_venue",
+        title: "Confirm venue",
+        detail: `${suggestVenue(workspace).text} This is a suggestion and needs your sign-off.`,
+        status: "awaiting_attorney",
+      });
+    }
 
     const spec = LEGAL_TASK_CATALOG[draft.taskType];
     await addAuditEvent(

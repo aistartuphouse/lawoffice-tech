@@ -267,7 +267,7 @@ export class FlowWriter {
   keyValues(rows: Array<[string, string]>, labelWidth = 150, size = 10.5) {
     const lh = size * 1.38;
     for (const [label, value] of rows) {
-      const lines = wrapText(this.fonts.body, value || "—", size, CONTENT_W - labelWidth);
+      const lines = wrapText(this.fonts.body, value || "Not given", size, CONTENT_W - labelWidth);
       this.ensure(lh * Math.min(lines.length, 3));
       this.page.drawText(sanitizeText(this.fonts.sansBold, label), {
         x: MARGIN_X,
@@ -324,7 +324,7 @@ export class FlowWriter {
     drawHeader();
     for (const row of rows) {
       const cellLines = row.map((cell, i) =>
-        wrapText(this.fonts.body, cell || "—", size, widths[i] - 6)
+        wrapText(this.fonts.body, cell || "Not given", size, widths[i] - 6)
       );
       const rowLines = Math.max(...cellLines.map((l) => l.length));
       const height = rowLines * lh + 4;

@@ -7,24 +7,9 @@ import {
   logSecurityEvent,
   revokeMatterAccess,
 } from "@/lib/domain/db";
+import { canManageSharing } from "@/lib/domain/share-requests";
 
 const SHARE_ROLES = new Set(["viewer", "attorney", "staff"] as const);
-
-async function canManageMatterSharing(
-  userId: string,
-  userRole: string,
-  matterOwnerId: string | undefined,
-  matterId: string
-): Promise<boolean> {
-  if (userRole === "admin") return true;
-  if (matterOwnerId && matterOwnerId === userId) return true;
-  const members = await listMatterAccessUsers(matterId);
-  return members.some(
-    (m) =>
-      m.userId === userId &&
-      (m.accessRole === "owner" || m.accessRole === "attorney")
-  );
-}
 
 export async function GET(
   _req: Request,
@@ -49,12 +34,7 @@ export async function POST(
   const roleError = await requireRole(guard.user, ["attorney", "staff", "admin"]);
   if (roleError) return roleError;
 
-  const allowed = await canManageMatterSharing(
-    guard.user.id,
-    guard.user.role,
-    guard.matter.ownerUserId,
-    id
-  );
+  const allowed = await canManageSharing(guard.user, guard.matter);
   if (!allowed) {
     return NextResponse.json(
       { error: "Only the matter owner or assigned counsel can manage sharing." },
@@ -109,12 +89,7 @@ export async function DELETE(
   const roleError = await requireRole(guard.user, ["attorney", "staff", "admin"]);
   if (roleError) return roleError;
 
-  const allowed = await canManageMatterSharing(
-    guard.user.id,
-    guard.user.role,
-    guard.matter.ownerUserId,
-    id
-  );
+  const allowed = await canManageSharing(guard.user, guard.matter);
   if (!allowed) {
     return NextResponse.json(
       { error: "Only the matter owner or assigned counsel can revoke access." },

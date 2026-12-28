@@ -5,16 +5,24 @@ import {
   AlertTriangle,
   ArrowLeft,
   ChevronDown,
-  ChevronUp,
   FileUp,
   FolderUp,
   Loader2,
-  Sparkles,
   Trash2,
   UploadCloud,
 } from "lucide-react";
-import type { UserAccount } from "@/lib/domain/types";
+import type { LinkedClient, UserAccount } from "@/lib/domain/types";
+import {
+  ASSIGNABLE_ACCESS,
+  type AdminUserProfile,
+  type DirectoryUser,
+} from "@/lib/admin/directory";
 import { uploadMatterFiles } from "@/lib/client/upload-files";
+import { IntakeClientPicker } from "./IntakeClientPicker";
+import {
+  IntakeParticipantPicker,
+  type IntakeParticipant,
+} from "./IntakeParticipantPicker";
 
 interface QueuedUploadItem {
   file: File;
@@ -23,8 +31,20 @@ interface QueuedUploadItem {
 
 interface IntakeWizardProps {
   user: UserAccount;
+  /** The attorney's own clients. Left out for clients and admins. */
+  clients?: LinkedClient[];
+  initialClientId?: string;
+  /** For administrators: the user whose page the case was started from. */
+  initialParticipantId?: string;
   onBackToDashboard: () => void;
-  onOpenAttorneyReview: (matterId: string) => void;
+  onOpenAttorneyReview: (
+    matterId: string,
+    created: {
+      clientName: string;
+      linkedClient?: LinkedClient;
+      participants: DirectoryUser[];
+    }
+  ) => void;
 }
 
 const IGNORED_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
@@ -67,6 +87,9 @@ async function readEntryFiles(
 
 export function IntakeWizard({
   user,
+  clients,
+  initialClientId,
+  initialParticipantId,
   onBackToDashboard,
   onOpenAttorneyReview,
 }: IntakeWizardProps) {
@@ -93,6 +116,27 @@ export function IntakeWizard({
   const [clientEmail, setClientEmail] = useState(
     defaultIntakeTarget === "self" ? user.email : ""
   );
+  // Existing or new client. Until the attorney picks, an existing client is
+  // suggested when there are any to choose from.
+  const [clientChoice, setClientChoice] = useState<"existing" | "new" | null>(null);
+  const [selectedClientId, setSelectedClientId] = useState(initialClientId);
+  const [existingClientCaseName, setExistingClientCaseName] = useState<string>();
+  const usesExistingClient =
+    intakeTarget === "client" &&
+    Boolean(clients?.length) &&
+    (clientChoice ?? "existing") === "existing";
+  const selectedClient = usesExistingClient
+    ? clients?.find((c) => c.id === selectedClientId)
+    : undefined;
+  const knownClientForEmail =
+    intakeTarget === "client" && !usesExistingClient && clientEmail.trim()
+      ? clients?.find(
+          (c) => c.email.toLowerCase() === clientEmail.trim().toLowerCase()
+        )
+      : undefined;
+  // Administrators choose who the case is for from every account.
+  const [participants, setParticipants] = useState<IntakeParticipant[]>([]);
+  const [preselectFailed, setPreselectFailed] = useState(false);
   const [jurisdiction, setJurisdiction] = useState("");
   const [claimedAmountDollars, setClaimedAmountDollars] = useState("");
   const [clientSummary, setClientSummary] = useState("");
@@ -117,6 +161,50 @@ export function IntakeWizard({
       folderInputRef.current.setAttribute("directory", "");
     }
   }, []);
+
+  function addParticipant(added: DirectoryUser) {
+    setParticipants((prev) =>
+      prev.some((p) => p.user.id === added.id)
+        ? prev
+        : [...prev, { user: added, accessRole: ASSIGNABLE_ACCESS[added.role][0] }]
+    );
+    if (added.role === "client") {
+      setClientName((prev) => (prev.trim() ? prev : added.fullName));
+      setClientEmail((prev) => (prev.trim() ? prev : added.email));
+    }
+  }
+
+  function changeParticipants(next: IntakeParticipant[]) {
+    // Details filled in from a client's account leave with them.
+    for (const { user: gone } of participants) {
+      if (gone.role !== "client" || next.some((p) => p.user.id === gone.id)) continue;
+      if (clientName === gone.fullName) setClientName("");
+      if (clientEmail === gone.email) setClientEmail("");
+    }
+    setParticipants(next);
+  }
+
+  useEffect(() => {
+    // The administrator owns the case already, so there is nobody to add.
+    if (!initialParticipantId || initialParticipantId === user.id) return;
+    const controller = new AbortController();
+    fetch(`/api/admin/users/${encodeURIComponent(initialParticipantId)}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        const data = (await res.json()) as { user: AdminUserProfile };
+        if (!data.user.isActive) throw new Error("account is deactivated");
+        addParticipant(data.user);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        console.error("[IntakeWizard] Could not preselect the user:", err);
+        setPreselectFailed(true);
+      });
+    return () => controller.abort();
+  }, [initialParticipantId, user.id]);
 
   function appendFiles(items: QueuedUploadItem[]) {
     if (items.length === 0) return;
@@ -193,12 +281,21 @@ export function IntakeWizard({
     setCanRetryTask(false);
 
     if (queued.length === 0) {
-      setErrorMsg("Please drop or select at least one file or folder to scan.");
+      setErrorMsg("Add at least one file or folder first.");
       return;
     }
 
-    const trimmedClientName = clientName.trim();
-    const trimmedClientEmail = clientEmail.trim();
+    if (usesExistingClient && !selectedClient) {
+      setErrorMsg("Please choose the client this case belongs to.");
+      document.getElementById("intake-client-search")?.focus();
+      return;
+    }
+    const trimmedClientName = (
+      selectedClient
+        ? existingClientCaseName ?? selectedClient.fullName
+        : clientName
+    ).trim();
+    const trimmedClientEmail = selectedClient?.email ?? clientEmail.trim();
     if (!trimmedClientName) {
       setErrorMsg("Please enter the client or business name.");
       clientNameInputRef.current?.focus();
@@ -214,7 +311,7 @@ export function IntakeWizard({
     }
 
     if (!engagementAcknowledged) {
-      setErrorMsg("Please acknowledge the intake & non-representation notice.");
+      setErrorMsg("Please tick the box above the Create Case button to continue.");
       return;
     }
 
@@ -222,27 +319,25 @@ export function IntakeWizard({
     try {
       let targetMatterId = createdMatterId;
       if (!targetMatterId) {
-        setProgressLabel("Creating isolated matter workspace & checking conflicts...");
+        setProgressLabel("Creating the case…");
         const effectiveClient = trimmedClientName;
-        const inferredFolder = queued[0]?.relativePath.includes("/")
-          ? queued[0].relativePath.split("/")[0]
-          : "";
-        const effectiveTitle =
-          caseTitle.trim() ||
-          (opposingParty.trim()
-            ? `${effectiveClient} v. ${opposingParty.trim()}`
-            : inferredFolder
-            ? `${effectiveClient} — ${inferredFolder}`
-            : `${effectiveClient} — Case Matter`);
 
         const createRes = await fetch("/api/matters", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             intakeFor: intakeTarget,
-            title: effectiveTitle,
+            // Left blank, the case is named from its parties and renamed as they become clear.
+            title: caseTitle.trim() || undefined,
             clientName: effectiveClient,
             clientEmail: trimmedClientEmail || undefined,
+            clientUserId: selectedClient?.id,
+            ...(participants.length > 0 && {
+              participants: participants.map((p) => ({
+                userId: p.user.id,
+                accessRole: p.accessRole,
+              })),
+            }),
             opposingParty: opposingParty.trim() || undefined,
             jurisdiction: jurisdiction.trim() || undefined,
             claimedAmountDollars: claimedAmountDollars.trim() || undefined,
@@ -278,7 +373,7 @@ export function IntakeWizard({
       }
 
       setProgressLabel(
-        `Uploading ${queued.length} file(s) & archiving originals...`
+        queued.length === 1 ? "Uploading 1 file…" : `Uploading ${queued.length} files…`
       );
 
       const uploadRes = await uploadMatterFiles(
@@ -296,7 +391,7 @@ export function IntakeWizard({
           typeof uploadData.error === "string"
             ? uploadData.error
             : uploadRes.status === 413
-            ? "Upload exceeded the server request size limit. Configure Google Cloud Storage (GCS_BUCKET_NAME) to upload files larger than 4 MB."
+            ? "Those files are too large to send at once. Your case is saved. Try fewer or smaller files."
             : "Something went wrong while completing this task. Please try again."
         );
         setCanRetryTask(true);
@@ -306,7 +401,11 @@ export function IntakeWizard({
       // The AI scan continues in the background; the case page shows progress.
       setQueued([]);
       setCreatedMatterId(null);
-      onOpenAttorneyReview(targetMatterId);
+      onOpenAttorneyReview(targetMatterId, {
+        clientName: trimmedClientName,
+        linkedClient: selectedClient,
+        participants: participants.map((p) => p.user),
+      });
     } catch (err) {
       console.error("[IntakeWizard] Case intake task failed:", err);
       setErrorMsg("Something went wrong while completing this task. Please try again.");
@@ -323,446 +422,382 @@ export function IntakeWizard({
   }
 
   const totalBytes = queued.reduce((s, q) => s + q.file.size, 0);
-  const folderCount = new Set(
-    queued
-      .filter((q) => q.relativePath.includes("/"))
-      .map((q) => q.relativePath.split("/")[0])
-  ).size;
 
   return (
-    <div className="ja-fade-in mx-auto max-w-4xl space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-400/20 bg-[#061329] px-5 py-4 shadow-lg">
-        <div className="min-w-0">
-          <button
-            type="button"
-            onClick={onBackToDashboard}
-            className="ja-btn mb-1.5 inline-flex items-center gap-1 rounded-md border border-sky-400/20 bg-[#02050B]/70 px-2.5 py-1 text-xs text-[#93A6C7] hover:border-[#00A8FF] hover:text-white"
-          >
-            <ArrowLeft className="h-3.5 w-3.5 text-[#00A8FF]" />
-            Back to Dashboard
-          </button>
-          <h2 className="text-xl font-bold text-white">
-            Start a New Case — Drop Your Files &amp; Folders
-          </h2>
-          <p className="text-xs text-[#93A6C7]">
-            Drop whatever folders, contracts, emails, invoices, or photos you have. Messy folders are welcome—we&apos;ll sort through everything and prepare a clear summary for review.
-          </p>
-        </div>
-      </div>
+    <div className="in-page">
+      <button type="button" onClick={onBackToDashboard} className="cp-link">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        Back
+      </button>
+      <h1 className="lot-view-title cp-page-title">Start a New Case</h1>
 
       {errorMsg && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/60 px-4 py-3 text-sm text-rose-200"
-        >
-          <span className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
-            {errorMsg}
-          </span>
+        <div role="alert" className="cp-notice bad">
+          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+          <span>{errorMsg}</span>
           {canRetryTask && !submitting && (
-            <button
-              type="button"
-              onClick={() => void runCreateAndUpload()}
-              className="rounded-md border border-rose-300/40 bg-rose-900/60 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-800/75"
-            >
-              Retry Task
+            <button type="button" onClick={() => void runCreateAndUpload()}>
+              Try again
             </button>
           )}
         </div>
       )}
 
-      <form
-        onSubmit={handleCreateAndScan}
-        className="space-y-5 rounded-xl border border-sky-400/20 bg-[#061329] p-6"
-      >
-        {/* Dropzone for both Files and Folders */}
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            if (!isDragging) setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={(e) => {
-            setIsDragging(false);
-            void handleDrop(e);
-          }}
-          className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-all duration-200 ${
-            isDragging
-              ? "scale-[1.01] border-[#00A8FF] bg-[#081C38]/75 shadow-lg shadow-[#087CFF]/20"
-              : "border-sky-400/35 bg-[#02050B]/70 hover:border-[#00A8FF] hover:bg-[#081C38]/40"
-          }`}
-        >
-          <UploadCloud className="h-11 w-11 text-[#00A8FF] transition-transform duration-200" />
-          <p className="mt-3 text-base font-semibold text-white">
-            Drag &amp; drop entire folders or individual files right here
-          </p>
-          <p className="ja-wrap mt-1 font-mono-code text-xs text-[#93A6C7]">
-            Supports .pdf · .docx · .eml · .csv · .txt · .md · .png/.jpg (duplicates are merged automatically)
-          </p>
-
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="ja-btn inline-flex items-center gap-1.5 rounded-lg border border-sky-400/30 bg-[#081C38] px-4 py-2 text-xs font-semibold text-white hover:border-[#00A8FF]"
-            >
-              <FileUp className="h-4 w-4 text-[#00A8FF]" />
-              Select Files
-            </button>
-            <button
-              type="button"
-              onClick={() => folderInputRef.current?.click()}
-              className="ja-btn inline-flex items-center gap-1.5 rounded-lg border border-[#00A8FF]/50 bg-[#087CFF]/15 px-4 py-2 text-xs font-semibold text-[#00A8FF] hover:bg-[#087CFF]/25"
-            >
-              <FolderUp className="h-4 w-4" />
-              Select Folder
-            </button>
-          </div>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            onChange={(e) => handleFileList(e.target.files)}
-            className="hidden"
-          />
-          <input
-            ref={folderInputRef}
-            type="file"
-            multiple
-            onChange={(e) => handleFileList(e.target.files)}
-            className="hidden"
-          />
-        </div>
-
-        {/* Queued Files & Folder List */}
-        {queued.length > 0 && (
-          <div className="rounded-xl border border-sky-400/20 bg-[#081C38]/50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-mono-code text-xs uppercase tracking-wider text-[#00A8FF]">
-                Ready to Scan: {queued.length} file
-                {queued.length === 1 ? "" : "s"}
-                {folderCount > 0 ? ` across ${folderCount} folder(s)` : ""} ·{" "}
-                {(totalBytes / 1024).toFixed(1)} KB
-              </p>
+      <form onSubmit={handleCreateAndScan}>
+        <section aria-labelledby="intake-files">
+          <h2 id="intake-files">Files</h2>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (!isDragging) setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              setIsDragging(false);
+              void handleDrop(e);
+            }}
+            className={`in-drop${isDragging ? " over" : ""}`}
+          >
+            <UploadCloud aria-hidden="true" />
+            <p>
+              <strong>Drop files or whole folders here</strong>
+              PDF, Word, email, spreadsheet, text or photo. They don&apos;t need to be in order.
+            </p>
+            <div>
               <button
                 type="button"
-                onClick={() => setQueued([])}
-                className="text-xs text-[#93A6C7] hover:text-rose-300"
+                onClick={() => fileInputRef.current?.click()}
+                className="lot-btn lot-btn-ghost at-btn"
               >
-                Clear All
+                <FileUp className="h-4 w-4" aria-hidden="true" />
+                Choose files
+              </button>
+              <button
+                type="button"
+                onClick={() => folderInputRef.current?.click()}
+                className="lot-btn lot-btn-ghost at-btn"
+              >
+                <FolderUp className="h-4 w-4" aria-hidden="true" />
+                Choose a folder
               </button>
             </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              aria-label="Choose files"
+              onChange={(e) => handleFileList(e.target.files)}
+              className="hidden"
+            />
+            <input
+              ref={folderInputRef}
+              type="file"
+              multiple
+              aria-label="Choose a folder"
+              onChange={(e) => handleFileList(e.target.files)}
+              className="hidden"
+            />
+          </div>
 
-            <ul className="mt-2.5 max-h-48 space-y-1.5 overflow-y-auto text-xs text-slate-200">
-              {queued.map((item, idx) => (
-                <li
-                  key={`${item.relativePath}-${idx}`}
-                  className="flex items-center justify-between gap-2 rounded bg-[#02050B]/70 px-3 py-1.5"
-                >
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <FileUp className="h-3.5 w-3.5 shrink-0 text-[#00A8FF]" />
-                    <span className="ja-wrap font-mono-code text-[11px]">
-                      {item.relativePath}
-                    </span>
-                  </span>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="font-mono-code text-[11px] text-[#93A6C7]">
-                      {(item.file.size / 1024).toFixed(1)} KB
-                    </span>
+          {queued.length > 0 && (
+            <>
+              <p className="in-count">
+                <strong>
+                  {queued.length === 1 ? "1 file" : `${queued.length} files`} ready, {sizeLabel(totalBytes)}
+                </strong>
+                <button type="button" onClick={() => setQueued([])} className="cp-link">
+                  Remove all
+                </button>
+              </p>
+              <ul className="in-files">
+                {queued.map((item, idx) => (
+                  <li key={`${item.relativePath}-${idx}`}>
+                    <span>{item.relativePath}</span>
+                    <small>{sizeLabel(item.file.size)}</small>
                     <button
                       type="button"
+                      aria-label={`Remove ${item.relativePath}`}
                       title="Remove file"
-                      onClick={() =>
-                        setQueued((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="text-[#93A6C7] hover:text-rose-400"
+                      onClick={() => setQueued((prev) => prev.filter((_, i) => i !== idx))}
+                      className="cp-icon-btn"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
 
-        {/* Explicit Client Details */}
-        <div className="space-y-3 rounded-xl border border-sky-400/20 bg-[#081C38]/40 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-white">
-                Client Details
-              </h3>
-              <p className="text-[11px] text-[#93A6C7]">
-                Identify the client this case belongs to.
-              </p>
-            </div>
-            <div
-              role="group"
-              aria-label="Who is this case for?"
-              className="inline-flex rounded-lg border border-sky-400/20 bg-[#02050B] p-0.5 text-[11px]"
-            >
+        <section aria-labelledby="intake-client">
+          <div className="in-head">
+            <h2 id="intake-client">Client</h2>
+            <div role="group" aria-label="Who is this case for?" className="in-switch">
               <button
                 type="button"
+                aria-pressed={intakeTarget === "client"}
                 onClick={() => handleIntakeTargetChange("client")}
-                className={`ja-btn rounded-md px-2.5 py-1 font-semibold ${
-                  intakeTarget === "client"
-                    ? "bg-[#087CFF] text-white"
-                    : "text-[#93A6C7] hover:text-white"
-                }`}
               >
-                For a client
+                {isProviderRole ? "A client" : "Someone else"}
               </button>
               <button
                 type="button"
+                aria-pressed={intakeTarget === "self"}
                 onClick={() => handleIntakeTargetChange("self")}
-                className={`ja-btn rounded-md px-2.5 py-1 font-semibold ${
-                  intakeTarget === "self"
-                    ? "bg-[#087CFF] text-white"
-                    : "text-[#93A6C7] hover:text-white"
-                }`}
               >
-                For myself / my org
+                Me or my company
               </button>
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="intake-client-name"
-                className="block text-xs font-medium text-[#93A6C7]"
-              >
-                Client / Business Name <span className="text-rose-400">*</span>
-              </label>
+          {intakeTarget === "client" && clients && clients.length > 0 && (
+            <IntakeClientPicker
+              clients={clients}
+              choice={usesExistingClient ? "existing" : "new"}
+              selected={selectedClient}
+              // The case already exists: its files must not go to someone else.
+              locked={Boolean(createdMatterId)}
+              onChoiceChange={(choice) => {
+                setClientChoice(choice);
+                setErrorMsg(null);
+              }}
+              onSelect={(client) => {
+                setSelectedClientId(client?.id);
+                setExistingClientCaseName(undefined);
+                setErrorMsg(null);
+              }}
+            />
+          )}
+
+          <div hidden={usesExistingClient && !selectedClient} className="cp-field-grid">
+            <div className="cp-field">
+              <label htmlFor="intake-client-name">Client or business name</label>
               <input
                 ref={clientNameInputRef}
                 id="intake-client-name"
-                value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="e.g. Cascadia Cloud Systems LLC or Jordan Rivera"
-                className="mt-1 w-full rounded-lg border border-sky-400/25 bg-[#02050B] px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-[#00A8FF] focus:outline-none"
+                value={
+                  selectedClient
+                    ? existingClientCaseName ?? selectedClient.fullName
+                    : clientName
+                }
+                onChange={(e) =>
+                  selectedClient
+                    ? setExistingClientCaseName(e.target.value)
+                    : setClientName(e.target.value)
+                }
+                className="lot-input"
               />
             </div>
-            <div>
-              <label
-                htmlFor="intake-client-email"
-                className="block text-xs font-medium text-[#93A6C7]"
-              >
-                Client Email (Optional)
+            <div className="cp-field">
+              <label htmlFor="intake-client-email">
+                {selectedClient ? "Client email" : "Client email (optional)"}
               </label>
               <input
                 ref={clientEmailInputRef}
                 id="intake-client-email"
                 type="email"
-                value={clientEmail}
+                value={selectedClient?.email ?? clientEmail}
+                readOnly={Boolean(selectedClient)}
                 onChange={(e) => setClientEmail(e.target.value)}
-                placeholder="e.g. client@company.com"
-                className="mt-1 w-full rounded-lg border border-sky-400/25 bg-[#02050B] px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-[#00A8FF] focus:outline-none"
+                className="lot-input"
               />
             </div>
           </div>
 
-          <p className="text-[11px] text-[#93A6C7]">
-            {intakeTarget === "client"
-              ? `Case title, AI analysis, and exported packets will identify the client entered above—not your account (${user.fullName}).`
-              : `Pre-filled from your account (${user.fullName}). Switch to “For a client” if you are opening this case for someone else.`}
-          </p>
-        </div>
+          {knownClientForEmail && !createdMatterId && (
+            <p role="status" className="cp-notice warn">
+              <span>{knownClientForEmail.fullName} already has this email and is in your client list.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setClientChoice("existing");
+                  setSelectedClientId(knownClientForEmail.id);
+                  setExistingClientCaseName(undefined);
+                }}
+              >
+                Use this client
+              </button>
+            </p>
+          )}
+          {selectedClient && (
+            <p>
+              {selectedClient.fullName} will see this case as soon as it is created. Your private notes and
+              strategy stay hidden from them.
+            </p>
+          )}
+        </section>
 
-        {/* Minimal Essential Inputs */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="block text-xs font-medium text-[#93A6C7]">
-              Case Name (Optional — auto-named if blank)
-            </label>
-            <input
-              value={caseTitle}
-              onChange={(e) => setCaseTitle(e.target.value)}
-              placeholder="e.g. Unpaid Vendor Invoices — Redwood Retail"
-              className="mt-1 w-full rounded-lg border border-sky-400/20 bg-[#02050B] px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-[#00A8FF] focus:outline-none"
+        {user.role === "admin" && (
+          <section aria-label="People on this case">
+            {preselectFailed && (
+              <p role="alert" className="cp-notice warn">
+                <span>We couldn&apos;t add the user you started from. Search for them below.</span>
+              </p>
+            )}
+            <IntakeParticipantPicker
+              participants={participants}
+              currentUserId={user.id}
+              locked={Boolean(createdMatterId)}
+              onAdd={addParticipant}
+              onChange={changeParticipants}
             />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-[#93A6C7]">
-              Opposing Party (Optional — for instant conflict check)
-            </label>
-            <input
-              value={opposingParty}
-              onChange={(e) => setOpposingParty(e.target.value)}
-              placeholder="e.g. Redwood Retail Group Inc."
-              className="mt-1 w-full rounded-lg border border-sky-400/20 bg-[#02050B] px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-[#00A8FF] focus:outline-none"
-            />
-          </div>
-        </div>
+          </section>
+        )}
 
-        {/* Urgent Deadline Toggle */}
-        <div className="rounded-lg border border-amber-400/20 bg-amber-950/15 p-3.5">
-          <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-amber-200">
+        <section aria-labelledby="intake-case">
+          <h2 id="intake-case">Case</h2>
+          <div className="cp-field-grid">
+            <div className="cp-field">
+              <label htmlFor="intake-opposing">Other side (optional)</label>
+              <input
+                id="intake-opposing"
+                value={opposingParty}
+                onChange={(e) => setOpposingParty(e.target.value)}
+                aria-describedby="intake-opposing-hint"
+                className="lot-input"
+              />
+              <small id="intake-opposing-hint">Lets us check for conflicts of interest right away.</small>
+            </div>
+            <div className="cp-field">
+              <label htmlFor="intake-title">Case name (optional)</label>
+              <input
+                id="intake-title"
+                value={caseTitle}
+                onChange={(e) => setCaseTitle(e.target.value)}
+                aria-describedby="intake-title-hint"
+                className="lot-input"
+              />
+              <small id="intake-title-hint">Leave it blank and we will name it for you.</small>
+            </div>
+          </div>
+
+          <label className="in-check">
             <input
               type="checkbox"
               checked={hasUrgentDeadline}
               onChange={(e) => setHasUrgentDeadline(e.target.checked)}
-              className="h-4 w-4 accent-amber-400"
             />
-            <span>
-              Flag an urgent court, summons, or cure deadline for immediate attorney escalation
-            </span>
+            <span>There is a court date, summons or other urgent deadline</span>
           </label>
           {hasUrgentDeadline && (
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="block text-[11px] text-amber-200/80">
-                  Deadline Date
-                </label>
+            <div className="cp-field-grid">
+              <div className="cp-field">
+                <label htmlFor="intake-deadline">Deadline</label>
                 <input
+                  id="intake-deadline"
                   type="date"
                   value={hardDeadlineDate}
                   onChange={(e) => setHardDeadlineDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-amber-400/25 bg-[#02050B] px-3 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                  className="lot-input"
                 />
               </div>
-              <div>
-                <label className="block text-[11px] text-amber-200/80">
-                  Reason (e.g. Served Summons, Cure Notice)
-                </label>
+              <div className="cp-field">
+                <label htmlFor="intake-deadline-reason">What is due?</label>
                 <input
+                  id="intake-deadline-reason"
                   value={hardDeadlineReason}
                   onChange={(e) => setHardDeadlineReason(e.target.value)}
-                  placeholder="Describe deadline trigger"
-                  className="mt-1 w-full rounded-lg border border-amber-400/25 bg-[#02050B] px-3 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                  placeholder="For example: answer to a summons"
+                  className="lot-input"
                 />
               </div>
             </div>
           )}
-        </div>
 
-        {/* Collapsible Optional Context */}
-        <div>
           <button
             type="button"
+            aria-expanded={showOptional}
             onClick={() => setShowOptional((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#00A8FF] hover:underline"
+            className="cp-link"
           >
-            {showOptional ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-            {showOptional
-              ? "Hide optional case context"
-              : "Add optional context (jurisdiction, claimed amount, summary)"}
+            {showOptional ? "Hide more details" : "Add more details"}
+            <ChevronDown className={`cp-chevron${showOptional ? " open" : ""}`} aria-hidden="true" />
           </button>
-
           {showOptional && (
-            <div className="mt-3 space-y-3 rounded-lg border border-sky-400/15 bg-[#02050B]/50 p-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-[11px] text-[#93A6C7]">
-                    State / Jurisdiction
-                  </label>
-                  <input
-                    value={jurisdiction}
-                    onChange={(e) => setJurisdiction(e.target.value)}
-                    placeholder="e.g. California"
-                    className="mt-1 w-full rounded-lg border border-sky-400/20 bg-[#02050B] px-3 py-1.5 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[#93A6C7]">
-                    Claimed Amount (USD)
-                  </label>
-                  <input
-                    value={claimedAmountDollars}
-                    onChange={(e) => setClaimedAmountDollars(e.target.value)}
-                    placeholder="e.g. 38000"
-                    className="mt-1 w-full rounded-lg border border-sky-400/20 bg-[#02050B] px-3 py-1.5 text-xs text-white"
-                  />
-                </div>
+            <div className="cp-field-grid">
+              <div className="cp-field">
+                <label htmlFor="intake-state">State</label>
+                <input
+                  id="intake-state"
+                  value={jurisdiction}
+                  onChange={(e) => setJurisdiction(e.target.value)}
+                  className="lot-input"
+                />
               </div>
-              <div>
-                <label className="block text-[11px] text-[#93A6C7]">
-                  Short Plain-Language Summary (optional — AI extracts facts from your files)
-                </label>
+              <div className="cp-field">
+                <label htmlFor="intake-amount">Amount in dispute (US dollars)</label>
+                <input
+                  id="intake-amount"
+                  inputMode="decimal"
+                  value={claimedAmountDollars}
+                  onChange={(e) => setClaimedAmountDollars(e.target.value)}
+                  className="lot-input"
+                />
+              </div>
+              <div className="cp-field">
+                <label htmlFor="intake-summary">What happened, in a few sentences</label>
                 <textarea
-                  rows={2}
+                  id="intake-summary"
+                  rows={3}
                   value={clientSummary}
                   onChange={(e) => setClientSummary(e.target.value)}
-                  placeholder="Optional background notes for the reviewing attorney..."
-                  className="mt-1 w-full rounded-lg border border-sky-400/20 bg-[#02050B] px-3 py-1.5 text-xs text-white"
+                  className="lot-input"
                 />
               </div>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Non-representation disclosure */}
-        <label className="flex items-start gap-2.5 rounded-lg border border-sky-400/15 bg-[#081C38]/60 p-3 text-xs text-[#93A6C7]">
+        <label className="in-check">
           <input
             type="checkbox"
             checked={engagementAcknowledged}
             onChange={(e) => setEngagementAcknowledged(e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-[#087CFF]"
           />
           <span>
             {isProviderRole ? (
               <>
                 I confirm I am authorized to upload and organize these client records for{" "}
-                <strong className="text-white">
-                  conflict screening and legal case analysis
-                </strong>
-                .
+                <strong>conflict screening and legal case analysis</strong>.
               </>
             ) : intakeTarget === "client" ? (
               <>
-                I confirm I am authorized to submit these records on behalf of the named client, and that uploading records organizes them for evaluation and{" "}
-                <strong className="text-white">
-                  does not create an attorney-client relationship
-                </strong>{" "}
-                until a licensed attorney confirms engagement.
+                I confirm I am authorized to submit these records on behalf of the named client, and that
+                uploading records organizes them for evaluation and{" "}
+                <strong>does not create an attorney-client relationship</strong> until a licensed attorney
+                confirms engagement.
               </>
             ) : (
               <>
                 I understand that uploading records organizes them for attorney evaluation and{" "}
-                <strong className="text-white">
-                  does not create an attorney-client relationship
-                </strong>{" "}
-                until a licensed attorney confirms engagement.
+                <strong>does not create an attorney-client relationship</strong> until a licensed attorney
+                confirms engagement.
               </>
             )}
           </span>
         </label>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <button
-            type="button"
-            onClick={onBackToDashboard}
-            className="ja-btn rounded-lg px-3 py-1.5 text-xs text-[#93A6C7] hover:bg-[#081C38] hover:text-white"
-          >
+        <div className="ad-dialog-actions">
+          <button type="button" onClick={onBackToDashboard} className="lot-btn lot-btn-ghost at-btn">
             Cancel
           </button>
-
           <button
             type="submit"
             disabled={submitting || queued.length === 0}
-            className="ja-btn inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#087CFF] to-[#00A8FF] px-6 py-3 text-sm font-semibold text-white shadow-lg hover:opacity-95 disabled:opacity-45"
+            className="lot-btn lot-btn-primary at-btn"
           >
-            {submitting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {progressLabel || "Creating Case..."}
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-4 w-4" />
-                Scan Files & Build Attorney Brief
-              </>
-            )}
+            {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            {submitting ? progressLabel || "Creating the case…" : "Create Case"}
           </button>
         </div>
       </form>
     </div>
   );
+}
+
+function sizeLabel(bytes: number): string {
+  return bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }

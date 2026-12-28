@@ -1,6 +1,11 @@
 @import "tailwindcss";
+/* Shared pieces first, then one file per portal. */
 @import "../styles/portal-ui.css";
 @import "../styles/client-portal.css";
+@import "../styles/attorney-portal.css";
+@import "../styles/admin-portal.css";
+@import "../styles/shell.css";
+@import "../styles/motion.css";
 
 :root {
   --ja-bg0: #02050b;

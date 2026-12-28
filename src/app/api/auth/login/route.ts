@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   authenticateCredentials,
   consumeAuthRateLimit,
+  rememberSignIn,
   createSession,
   ensureEnvAdminBootstrapped,
   SESSION_COOKIE_NAME,
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
       token,
       sessionCookieOptions(req, new Date(expiresAt))
     );
+    rememberSignIn(req, res, "email");
     return res;
   } catch (err) {
     return NextResponse.json(

@@ -8,8 +8,66 @@ export interface LoadedPdf {
   numPages: number;
 }
 
-/** Loads one stored PDF with pdf.js. Pass null when there is no PDF to show. */
-export function usePdfDocument(matterId: string, docId: string | null) {
+export interface PageSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * The size of every page in points. The first page stands in for the rest until
+ * they are measured, so a long document can be laid out straight away.
+ */
+export function usePdfPageSizes(pdf: LoadedPdf | null): PageSize[] | null {
+  const [sizes, setSizes] = useState<{ pdf: LoadedPdf; list: PageSize[] } | null>(null);
+
+  useEffect(() => {
+    if (!pdf) return;
+    let cancelled = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const proxy = pdf.proxy as any;
+    const measure = async (n: number): Promise<PageSize> => {
+      const { width, height } = (await proxy.getPage(n)).getViewport({ scale: 1 });
+      return { width, height };
+    };
+    const usual: PageSize = { width: 612, height: 792 };
+
+    async function measureAll() {
+      const first = await measure(1).catch(() => usual);
+      if (cancelled) return;
+      setSizes({ pdf: pdf!, list: Array.from({ length: pdf!.numPages }, () => first) });
+      const list = [first];
+      while (list.length < pdf!.numPages && !cancelled) {
+        const from = list.length + 1;
+        const count = Math.min(40, pdf!.numPages - list.length);
+        list.push(
+          ...(await Promise.all(
+            Array.from({ length: count }, (_, i) => measure(from + i).catch(() => first))
+          ))
+        );
+      }
+      if (!cancelled && list.some((s) => s.width !== first.width || s.height !== first.height)) {
+        setSizes({ pdf: pdf!, list });
+      }
+    }
+
+    void measureAll();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf]);
+
+  return sizes && sizes.pdf === pdf ? sizes.list : null;
+}
+
+/**
+ * Loads one PDF with pdf.js. Pass null when there is no PDF to show, and an
+ * address for PDFs that are made on request, such as the case summary.
+ */
+export function usePdfDocument(
+  matterId: string,
+  docId: string | null,
+  address?: string
+) {
   const [pdf, setPdf] = useState<LoadedPdf | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -29,7 +87,7 @@ export function usePdfDocument(matterId: string, docId: string | null) {
       try {
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        const url = `/api/matters/${matterId}/documents/${docId}`;
+        const url = address ?? `/api/matters/${matterId}/documents/${docId}`;
         loadingTask = pdfjs.getDocument({ url });
         const proxy = await loadingTask.promise;
         if (cancelled) {
@@ -58,7 +116,7 @@ export function usePdfDocument(matterId: string, docId: string | null) {
         // ignore cleanup errors
       }
     };
-  }, [matterId, docId, attempt]);
+  }, [matterId, docId, address, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 

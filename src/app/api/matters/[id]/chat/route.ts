@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { withoutContent } from "@/lib/assistant/chat-files";
 import { requireMatterAccess } from "@/lib/auth/api-guard";
 import {
   clearChatMessages,
@@ -22,7 +23,7 @@ export async function GET(
   if (guard.error) return guard.error;
 
   const messages = await listChatMessages(id, guard.user.id);
-  return NextResponse.json({ messages });
+  return NextResponse.json({ messages: messages.map(withoutContent) });
 }
 
 export async function POST(
@@ -65,6 +66,7 @@ export async function POST(
       history,
       userMessage: text,
       userRole: guard.user.role,
+      userId: guard.user.id,
     });
 
     const assistantMessage: MatterChatMessage = {
@@ -74,12 +76,12 @@ export async function POST(
       role: "assistant",
       content: reply.content,
       citations: reply.citations.length > 0 ? reply.citations : undefined,
+      attachments: reply.attachments?.length ? reply.attachments : undefined,
       createdAt: new Date().toISOString(),
     };
     await insertChatMessage(assistantMessage);
 
-    const messages = [...history, userMessage, assistantMessage];
-    return NextResponse.json({ userMessage, assistantMessage, messages });
+    return NextResponse.json({ userMessage, assistantMessage: withoutContent(assistantMessage) });
   } catch (err) {
     return NextResponse.json(
       {

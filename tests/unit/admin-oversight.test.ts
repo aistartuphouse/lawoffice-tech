@@ -182,7 +182,9 @@ describe("Admin Bootstrap, Oversight View & Strict User Scoping", () => {
     // Security logs & admin endpoints deny non-admins
     mockCurrentUser = attorney1;
     expect((await securityGet()).status).toBe(403);
-    expect((await adminUsersGet()).status).toBe(403);
+    expect(
+      (await adminUsersGet(new Request("https://app.example.com/api/admin/users"))).status
+    ).toBe(403);
 
     // Admin viewing another user's matter logs ADMIN_MATTER_VIEWED (deduped)
     mockCurrentUser = admin;

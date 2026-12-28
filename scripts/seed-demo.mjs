@@ -36,23 +36,101 @@ function hashPassword(password) {
   return `${salt}:${derived}`;
 }
 
-async function buildSamplePdf(lines) {
+async function buildSamplePdf(pages) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const page = doc.addPage([612, 792]);
-  let y = 735;
-  for (const line of lines) {
-    page.drawText(line, {
-      x: 50,
-      y,
-      size: 11,
-      font,
-      color: rgb(0.1, 0.12, 0.16),
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  for (const lines of pages) {
+    const page = doc.addPage([612, 792]);
+    let y = 720;
+    lines.forEach((line, i) => {
+      page.drawText(line, {
+        x: 56,
+        y,
+        size: i === 0 ? 15 : 11.5,
+        font: i === 0 ? bold : font,
+        color: rgb(0.1, 0.12, 0.16),
+      });
+      y -= i === 0 ? 34 : 24;
     });
-    y -= 20;
   }
   return Buffer.from(await doc.save());
 }
+
+/** The case file behind the demo. Everything the case shows can be traced to these pages. */
+const DEMO_FILES = [
+  {
+    id: "demo-doc-001",
+    filename: "SaaS_Agreement.pdf",
+    kind: "contract",
+    pages: [
+      [
+        "SaaS Implementation Agreement",
+        "Effective January 10, 2026",
+        "Between Cascadia Cloud Systems LLC (Provider) and Redwood Retail Group Inc. (Customer).",
+        "Section 3.1 Milestones. Provider will complete Milestone 1 for $20,000 and",
+        "Milestone 2 for $18,000.",
+        "Section 4.2 Payment. Customer will pay each invoice within 30 days of receipt.",
+      ],
+      [
+        "Terms",
+        "Section 8.1 Notice and Cure. Written notice of breach and 15 calendar days to cure",
+        "are required before termination.",
+        "Section 10.1 Governing Law. Governed by the laws of the State of California.",
+        "Signed by Dana Lin for Cascadia Cloud Systems LLC, January 10, 2026.",
+        "Signed by R. Hale for Redwood Retail Group Inc., January 10, 2026.",
+      ],
+    ],
+  },
+  {
+    id: "demo-doc-002",
+    filename: "Milestone_Acceptance_Emails.pdf",
+    kind: "correspondence",
+    pages: [
+      [
+        "Milestone 1 acceptance",
+        "From: R. Hale, Redwood Retail Group Inc.   Date: April 6, 2026",
+        "We tested the store integration and accept Milestone 1. Please send the invoice.",
+      ],
+      [
+        "Milestone 2 acceptance",
+        "From: R. Hale, Redwood Retail Group Inc.   Date: July 13, 2026",
+        "Milestone 2 is approved. The inventory sync is live in all stores.",
+      ],
+    ],
+  },
+  {
+    id: "demo-doc-003",
+    filename: "Invoices_INV-101_and_INV-102.pdf",
+    kind: "invoice_ledger",
+    pages: [
+      [
+        "Invoice INV-101",
+        "Date: April 8, 2026",
+        "Milestone 1, SaaS implementation: $20,000. Due May 8, 2026.",
+      ],
+      [
+        "Invoice INV-102",
+        "Date: July 15, 2026",
+        "Milestone 2, SaaS implementation: $18,000. Due August 14, 2026.",
+      ],
+    ],
+  },
+  {
+    id: "demo-doc-004",
+    filename: "Notice_of_Breach.pdf",
+    kind: "demand_notice",
+    pages: [
+      [
+        "Notice of Breach",
+        "December 3, 2026",
+        "To: Redwood Retail Group Inc.",
+        "Invoices INV-101 and INV-102, totaling $38,000, are past due.",
+        "Under Section 8.1 you have 15 calendar days to pay in full.",
+      ],
+    ],
+  },
+];
 
 function ensureSchema(db) {
   db.exec(`
@@ -261,6 +339,32 @@ function ensureSchema(db) {
       last_scanned_pages INTEGER,
       updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS work_items (
+      id TEXT PRIMARY KEY,
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      due_date TEXT,
+      ref_type TEXT,
+      ref_id TEXT,
+      created_by_user_id TEXT,
+      completed_by_user_id TEXT,
+      completed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS case_messages (
+      id TEXT PRIMARY KEY,
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      sender_user_id TEXT NOT NULL,
+      sender_name TEXT NOT NULL,
+      sender_role TEXT NOT NULL,
+      body TEXT NOT NULL,
+      attachment_ids_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS matter_drafts (
       id TEXT PRIMARY KEY,
       matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
@@ -287,6 +391,8 @@ export async function seedDemoEnvironment(options = {}) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
   const db = new DatabaseSync(dbPath);
+  // The app may be using the same file.
+  db.exec("PRAGMA busy_timeout = 5000");
   try {
     ensureSchema(db);
     const now = new Date().toISOString();
@@ -412,7 +518,7 @@ export async function seedDemoEnvironment(options = {}) {
       3800000,
       "2027-02-01",
       "Contractual response deadline following cure notice",
-      "Unpaid SaaS implementation milestones totaling $38,000 under executed California agreement.",
+      "Cascadia Cloud Systems LLC built and delivered a store software project for Redwood Retail Group Inc. under a signed January 10, 2026 agreement. Redwood approved both milestones in writing and has not paid the two invoices, which total $38,000.",
       "client_clarification",
       "normal",
       "clear",
@@ -451,63 +557,106 @@ export async function seedDemoEnvironment(options = {}) {
       now
     );
 
-    // Real PDF document for SourceViewer
-    const pdfLines = [
-      "SAAS IMPLEMENTATION AGREEMENT",
-      "Effective Date: 2026-01-10 between Cascadia Cloud Systems LLC and Redwood Retail Group Inc.",
-      "Section 8.1 Notice and Cure: Written notice of breach and 15 calendar days to cure is required.",
-      "Section 10.1 Governing Law: Governed by the laws of the State of California.",
-    ];
-    const pdfText = pdfLines.join("\n");
-    const pdfBuffer = await buildSamplePdf(pdfLines);
-    const pdfSha = crypto.createHash("sha256").update(pdfBuffer).digest("hex");
-    const storedName = `${pdfSha.slice(0, 12)}_SaaS_Agreement.pdf`;
-
+    // Real PDFs, so every footnote opens the page it came from
     const origDir = path.join(dataDir, "originals", sharedMatterId);
     const workDir = path.join(dataDir, "working", sharedMatterId);
     fs.mkdirSync(origDir, { recursive: true });
     fs.mkdirSync(workDir, { recursive: true });
-    const origPath = path.join(origDir, storedName);
-    const workPath = path.join(workDir, storedName);
-    fs.writeFileSync(origPath, pdfBuffer);
-    fs.writeFileSync(workPath, pdfBuffer);
+    for (const file of DEMO_FILES) {
+      const buffer = await buildSamplePdf(file.pages);
+      const sha = crypto.createHash("sha256").update(buffer).digest("hex");
+      const storedName = `${sha.slice(0, 12)}_${file.filename}`;
+      const origPath = path.join(origDir, storedName);
+      const workPath = path.join(workDir, storedName);
+      fs.writeFileSync(origPath, buffer);
+      fs.writeFileSync(workPath, buffer);
+      db.prepare(
+        `INSERT INTO documents (
+          id, matter_id, filename, relative_path, mime_type, size_bytes, sha256,
+          doc_kind, ingestion_status, page_count, original_path, storage_path, uploaded_at
+        ) VALUES (?, ?, ?, ?, 'application/pdf', ?, ?, ?, 'parsed_ok', ?, ?, ?, ?)`
+      ).run(
+        file.id, sharedMatterId, file.filename, file.filename, buffer.length, sha,
+        file.kind, file.pages.length, origPath, workPath, now
+      );
+      file.pages.forEach((lines, i) =>
+        db.prepare(
+          `INSERT INTO document_pages (id, document_id, page_number, text_content, readability_status)
+           VALUES (?, ?, ?, ?, 'parsed_ok')`
+        ).run(`${file.id}-page-${i + 1}`, file.id, i + 1, lines.join("\n"))
+      );
+    }
 
-    const docId = "demo-doc-001";
-    db.prepare(
-      `INSERT INTO documents (
-        id, matter_id, filename, relative_path, mime_type, size_bytes, sha256,
-        doc_kind, ingestion_status, page_count, original_path, storage_path, uploaded_at
-      ) VALUES (?, ?, 'SaaS_Agreement.pdf', 'SaaS_Agreement.pdf', 'application/pdf', ?, ?, 'contract', 'parsed_ok', 1, ?, ?, ?)`
-    ).run(docId, sharedMatterId, pdfBuffer.length, pdfSha, origPath, workPath, now);
-
-    db.prepare(
-      `INSERT INTO document_pages (id, document_id, page_number, text_content, readability_status)
-       VALUES (?, ?, 1, ?, 'parsed_ok')`
-    ).run("demo-page-001", docId, pdfText);
-
-    const cureQuote = "Section 8.1 Notice and Cure: Written notice of breach and 15 calendar days to cure is required.";
-    const charStart = pdfText.indexOf(cureQuote);
-    const charEnd = charStart + cureQuote.length;
-
-    const anchor = {
-      documentId: docId,
-      documentName: "SaaS_Agreement.pdf",
-      pageNumber: 1,
-      verbatimQuote: cureQuote,
-      charStart,
-      charEnd,
-      matchConfidence: "exact",
+    /** Finds the quote in its file, so the highlight always lands on real text. */
+    const quote = (documentId, verbatimQuote) => {
+      const file = DEMO_FILES.find((f) => f.id === documentId);
+      const page = file.pages.findIndex((lines) => lines.join("\n").includes(verbatimQuote));
+      if (page < 0) throw new Error(`Demo quote not found: ${verbatimQuote}`);
+      const charStart = file.pages[page].join("\n").indexOf(verbatimQuote);
+      return {
+        documentId,
+        documentName: file.filename,
+        pageNumber: page + 1,
+        verbatimQuote,
+        charStart,
+        charEnd: charStart + verbatimQuote.length,
+        matchConfidence: "exact",
+      };
     };
+    const anchor = quote("demo-doc-001", "Section 8.1 Notice and Cure. Written notice of breach and 15 calendar days to cure");
 
-    db.prepare(
+    const addFact = db.prepare(
       `INSERT INTO facts (id, matter_id, category, title, summary, event_date, source_type, verification_status, anchor_json, attorney_note, created_at)
-       VALUES (?, ?, 'notice', '15-Day Written Cure Window', 'Agreement requires written notice of material breach and a 15-day cure period.', '2026-01-10', 'primary_document', 'verified_quote', ?, 'Internal counsel note: verify certified mail receipt before filing.', ?)`
-    ).run("demo-fact-001", sharedMatterId, JSON.stringify(anchor), now);
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const facts = [
+      ["demo-fact-003", "signature", "Agreement signed", "Both companies signed the implementation agreement on January 10, 2026.", "2026-01-10", quote("demo-doc-001", "Signed by R. Hale for Redwood Retail Group Inc., January 10, 2026.")],
+      ["demo-fact-001", "contract_term", "Notice and time to pay", "The agreement requires written notice of a breach and 15 days to fix it.", null, anchor, "Internal counsel note: verify certified mail receipt before filing."],
+      ["demo-fact-004", "event", "Milestone 1 accepted", "Redwood tested the store integration and accepted Milestone 1 in writing.", "2026-04-06", quote("demo-doc-002", "We tested the store integration and accept Milestone 1.")],
+      ["demo-fact-005", "payment", "Invoice INV-101 sent", "Invoice INV-101 for $20,000 was due on May 8, 2026.", "2026-04-08", quote("demo-doc-003", "Milestone 1, SaaS implementation: $20,000. Due May 8, 2026.")],
+      ["demo-fact-006", "event", "Milestone 2 accepted", "Redwood approved Milestone 2 and confirmed the inventory sync was live in all stores.", "2026-07-13", quote("demo-doc-002", "Milestone 2 is approved. The inventory sync is live in all stores.")],
+      ["demo-fact-007", "payment", "Invoice INV-102 sent", "Invoice INV-102 for $18,000 was due on August 14, 2026.", "2026-07-15", quote("demo-doc-003", "Milestone 2, SaaS implementation: $18,000. Due August 14, 2026.")],
+      ["demo-fact-008", "notice", "Notice of breach sent", "Cascadia sent a written notice that $38,000 was past due and gave 15 days to pay.", "2026-12-03", quote("demo-doc-004", "Invoices INV-101 and INV-102, totaling $38,000, are past due.")],
+    ];
+    for (const [id, category, title, summary, date, source, note] of facts) {
+      addFact.run(id, sharedMatterId, category, title, summary, date, "primary_document", "verified_quote", JSON.stringify(source), note ?? null, now);
+    }
+    addFact.run(
+      "demo-fact-002", sharedMatterId, "damages", "Unpaid invoices",
+      "Invoices INV-101 and INV-102 remain unpaid.", null, "primary_document", "attorney_approved", null, null, now
+    );
+
+    const addElement = db.prepare(
+      `INSERT INTO dispute_elements (id, matter_id, element_key, label, status, summary, supporting_fact_ids_json, missing_details_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const elements = [
+      ["formation", "1. Agreement", "supported", "Both sides signed the agreement.", ["demo-fact-003"], []],
+      ["performance", "2. Work completed", "supported", "Redwood accepted both milestones in writing.", ["demo-fact-004", "demo-fact-006"], []],
+      ["breach", "3. Missed payment", "supported", "Both invoices are past due.", ["demo-fact-005", "demo-fact-007"], []],
+      ["notice_and_cure", "4. Notice of breach", "partial_or_disputed", "The notice was written, and proof that it was delivered is missing.", ["demo-fact-008"], ["Upload proof that the December 3 notice was delivered."]],
+      ["damages_and_caps", "5. Amount owed", "partial_or_disputed", "The invoices show the amount. Bank records would confirm nothing was paid.", ["demo-fact-002"], ["Upload bank statements showing the invoices were not paid."]],
+    ];
+    for (const [key, label, status, summary, factIds, missing] of elements) {
+      addElement.run(`demo-element-${key}`, sharedMatterId, key, label, status, summary, JSON.stringify(factIds), JSON.stringify(missing));
+    }
 
     db.prepare(
-      `INSERT INTO facts (id, matter_id, category, title, summary, source_type, verification_status, created_at)
-       VALUES (?, ?, 'payment', 'Unpaid Implementation Milestones', 'Invoices INV-101 ($20,000) and INV-102 ($18,000) remain unpaid.', 'primary_document', 'attorney_approved', ?)`
-    ).run("demo-fact-002", sharedMatterId, now);
+      `INSERT INTO work_items (id, matter_id, kind, title, detail, status, due_date, created_by_user_id, created_at, updated_at)
+       VALUES (?, ?, 'missing_documents', 'Upload proof the notice was delivered', 'A courier receipt or an email confirmation both work.', 'awaiting_client', '2027-01-08', ?, ?, ?)`
+    ).run("demo-work-001", sharedMatterId, attorney.id, now, now);
+    db.prepare(
+      `INSERT INTO work_items (id, matter_id, kind, title, detail, status, due_date, created_by_user_id, created_at, updated_at)
+       VALUES (?, ?, 'confirm_venue', 'Confirm the court', 'The agreement names California law and no court. Choose where a complaint would be filed.', 'awaiting_attorney', '2027-01-20', ?, ?, ?)`
+    ).run("demo-work-002", sharedMatterId, attorney.id, now, now);
+
+    const hello = db.prepare(
+      `INSERT INTO case_messages (id, matter_id, sender_user_id, sender_name, sender_role, body, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    hello.run("demo-msg-001", sharedMatterId, client.id, client.fullName, "client", "Hello Amanda, I added the invoices and the acceptance emails. Is anything else needed?", ago(26));
+    hello.run("demo-msg-002", sharedMatterId, attorney.id, attorney.fullName, "attorney", "Thank you, Dana. Please look for the delivery receipt for the December 3 notice. That is the main item missing.", ago(3));
 
     db.prepare(
       `INSERT INTO facts (id, matter_id, category, title, summary, source_type, verification_status, created_at)
@@ -516,13 +665,13 @@ export async function seedDemoEnvironment(options = {}) {
 
     db.prepare(
       `INSERT INTO clarification_questions (id, matter_id, question, reason, related_fact_id, status)
-       VALUES (?, ?, 'Did you send the January written notice of breach by email or certified mail?', 'Section 8.1 requires written notice before termination.', 'demo-fact-001', 'pending')`
+       VALUES (?, ?, 'Did you send the December 3 notice of breach by email or certified mail?', 'The agreement counts the 15 days from when the notice was delivered.', 'demo-fact-001', 'pending')`
     ).run("demo-q-001", sharedMatterId);
 
     // Deadlines: 1 official, 1 client personal, 1 pending client suggestion
     db.prepare(
       `INSERT INTO matter_deadlines (id, matter_id, title, due_date, kind, priority, description, completed, source, entry_type, created_by_user_id, created_at)
-       VALUES (?, ?, 'Cure Period Response Cutoff', '2027-02-01', 'cure_window', 'critical', 'Official case deadline tracked by counsel.', 0, 'user', 'official', ?, ?)`
+       VALUES (?, ?, 'Cure Period Response Cutoff', '2027-02-01', 'cure_window', 'critical', 'Last day to respond after the notice of breach.', 0, 'user', 'official', ?, ?)`
     ).run("demo-dl-official", sharedMatterId, attorney.id, now);
 
     db.prepare(

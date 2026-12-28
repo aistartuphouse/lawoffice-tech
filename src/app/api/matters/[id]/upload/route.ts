@@ -3,8 +3,10 @@ import { after, NextResponse } from "next/server";
 import { requireMatterAccess } from "@/lib/auth/api-guard";
 import {
   addAuditEvent,
+  getDocument,
   getMatter,
   getMatterWorkspaceForUser,
+  updateDocumentDetails,
 } from "@/lib/domain/db";
 import {
   deleteGcsPathnames,
@@ -67,9 +69,22 @@ interface StagedFilePayload {
   mimeType?: string;
 }
 
+/** Checks the document a new version is meant to replace. */
+async function readReplacement(id: string, value: unknown) {
+  if (typeof value !== "string" || !value) return { docId: undefined };
+  if (await getDocument(id, value)) return { docId: value };
+  return {
+    error: NextResponse.json(
+      { error: "The file you are replacing is no longer on this case." },
+      { status: 404 }
+    ),
+  };
+}
+
 async function handleStagedGcsUpload(
   id: string,
-  stagedFiles: StagedFilePayload[]
+  stagedFiles: StagedFilePayload[],
+  replacesDocumentId?: string
 ): Promise<{ error: NextResponse } | { ingestedCount: number }> {
   if (!isGcsStorageEnabled()) {
     return {
@@ -138,7 +153,7 @@ async function handleStagedGcsUpload(
         };
       }
 
-      await ingestPreStoredFile({
+      const { document } = await ingestPreStoredFile({
         matterId: id,
         filename: baseName || "uploaded_file",
         relativePath: rawRelPath.replace(/\\/g, "/"),
@@ -148,6 +163,9 @@ async function handleStagedGcsUpload(
         originalPath: promoted.originalPath,
         storagePath: promoted.storagePath,
       });
+      if (ingestedCount === 0 && replacesDocumentId) {
+        await updateDocumentDetails(id, document.id, { replacesDocumentId });
+      }
       ingestedCount++;
     }
   } finally {
@@ -182,10 +200,13 @@ export async function POST(
       stagedFiles?: StagedFilePayload[];
       skipAnalysis?: boolean;
       totalFiles?: number;
+      replaces?: string;
     };
+    const replacement = await readReplacement(id, body.replaces);
+    if (replacement.error) return replacement.error;
     const stagedFiles = Array.isArray(body.stagedFiles) ? body.stagedFiles : [];
     const skipAnalysis = Boolean(body.skipAnalysis);
-    const stagedResult = await handleStagedGcsUpload(id, stagedFiles);
+    const stagedResult = await handleStagedGcsUpload(id, stagedFiles, replacement.docId);
     if ("error" in stagedResult) return stagedResult.error;
 
     if (!skipAnalysis) {
@@ -266,7 +287,9 @@ export async function POST(
     );
   }
 
-  if (!(await ingestMatterUploads(id, files))) {
+  const replacement = await readReplacement(id, formData.get("replaces"));
+  if (replacement.error) return replacement.error;
+  if (!(await ingestMatterUploads(id, files, replacement.docId))) {
     return NextResponse.json({ error: "Matter not found" }, { status: 404 });
   }
 

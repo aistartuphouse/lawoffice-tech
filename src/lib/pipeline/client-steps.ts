@@ -69,7 +69,7 @@ export function resolveClientNextSteps(ws: MatterWorkspace): ClientNextStep[] {
     whyItMatters:
       "Courts and opposing counsel may require native digital files, email headers, or physical originals to authenticate exhibits.",
     checklist: [
-      "Keep all original PDFs, emails, text messages, invoices, and contracts intact—do not edit, rename, or delete originals.",
+      "Keep all original PDFs, emails, text messages, invoices, and contracts intact. Do not edit, rename, or delete originals.",
       "Save screenshots or exports of any portal messages, payment confirmations, or delivery receipts with visible timestamps.",
       ...(problemDocs.length > 0
         ? [
@@ -211,7 +211,7 @@ export function resolveClientNextSteps(ws: MatterWorkspace): ClientNextStep[] {
             `Review the ${openContradictions.length} flagged contradiction(s) with your attorney before sending any settlement proposal.`,
           ]
         : []),
-      "Route substantive settlement offers or admissions through your attorney—or keep communications strictly factual and polite.",
+      "Route substantive settlement offers or admissions through your attorney, or keep communications strictly factual and polite.",
     ],
     completed: false,
   });

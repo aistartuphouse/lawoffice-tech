@@ -4,7 +4,7 @@ import type { AIProviderName, ActiveProviderId } from "./types";
 // There is intentionally no way to change them at runtime from the web app.
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 const DEFAULT_OPENAI_MODEL = "gpt-4.1-mini";
-const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
+const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-6";
 
 export function getEffectiveKeys() {
   return {
@@ -68,8 +68,8 @@ export function resolveEffectiveProvider(): ActiveProviderId {
   if (pref === "openai" && keys.openai) return "openai";
   if (pref === "anthropic" && keys.anthropic) return "anthropic";
 
+  if (keys.anthropic) return "anthropic";
   if (keys.gemini) return "gemini";
   if (keys.openai) return "openai";
-  if (keys.anthropic) return "anthropic";
   return "deterministic";
 }

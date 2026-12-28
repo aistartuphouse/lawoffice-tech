@@ -70,7 +70,7 @@ export async function PATCH(
     "attorney",
     `FACT_${verificationStatus.toUpperCase()}`,
     `Fact "${updated.title}" marked ${verificationStatus}${
-      updated.attorneyNote ? ` — Note: ${updated.attorneyNote}` : ""
+      updated.attorneyNote ? ` Note: ${updated.attorneyNote}` : ""
     }.`
   );
 

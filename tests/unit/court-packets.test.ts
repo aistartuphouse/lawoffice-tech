@@ -164,6 +164,7 @@ function workspace(): MatterWorkspace {
       provenancePassRate: 50,
       unresolvedContradictions: 1,
       pendingClarifications: 0,
+      totalClarifications: 0,
     },
   };
 }

@@ -4,6 +4,7 @@ import {
   consumeAuthRateLimit,
   createSession,
   getCurrentUser,
+  rememberSignIn,
   SESSION_COOKIE_NAME,
   sessionCookieOptions,
 } from "@/lib/auth/auth";
@@ -20,7 +21,10 @@ import {
   isDevOAuthMockEnabled,
   isOAuthProviderId,
 } from "@/lib/auth/oauth-providers";
-import { UserFacingError } from "@/lib/errors";
+import { UserFacingError, publicErrorMessage } from "@/lib/errors";
+
+/** The name Apple sends once, kept for the one step between its answer and ours. */
+const APPLE_NAME_COOKIE = "ja_oauth_name";
 
 function buildErrorRedirect(
   origin: string,
@@ -39,8 +43,6 @@ async function handleOAuthCallback(
     code?: string;
     state?: string;
     error?: string;
-    errorDescription?: string;
-    appleUserName?: string;
   }
 ): Promise<NextResponse> {
   const origin = resolveRequestOrigin(req);
@@ -67,6 +69,7 @@ async function handleOAuthCallback(
       "",
       sessionCookieOptions(req, new Date(0))
     );
+    res.cookies.set(APPLE_NAME_COOKIE, "", sessionCookieOptions(req, new Date(0)));
     return res;
   };
 
@@ -82,7 +85,7 @@ async function handleOAuthCallback(
     const msg =
       payload.error === "access_denied"
         ? "Sign-in was cancelled at the provider."
-        : payload.errorDescription || `Provider sign-in error (${payload.error}).`;
+        : "The other company couldn't finish signing you in. Please try again.";
     return clearTxCookie(buildErrorRedirect(origin, errorTarget, msg));
   }
 
@@ -132,7 +135,8 @@ async function handleOAuthCallback(
           code: payload.code,
           redirectUri: `${origin}/api/auth/oauth/${rawProvider}/callback`,
           codeVerifier: tx.codeVerifier,
-          appleUserName: payload.appleUserName,
+          appleUserName:
+            rawProvider === "apple" ? cookieStore.get(APPLE_NAME_COOKIE)?.value : undefined,
         });
 
     const currentUser =
@@ -163,14 +167,14 @@ async function handleOAuthCallback(
       token,
       sessionCookieOptions(req, new Date(expiresAt))
     );
+    rememberSignIn(req, res, rawProvider);
     return clearTxCookie(res);
   } catch (err) {
-    const msg =
-      err instanceof UserFacingError
-        ? err.message
-        : err instanceof Error
-        ? err.message
-        : "Provider sign-in failed.";
+    const msg = publicErrorMessage(
+      err,
+      "We couldn't finish signing you in. Please try again, or use your email and password.",
+      "oauth.callback"
+    );
     return clearTxCookie(buildErrorRedirect(origin, errorTarget, msg));
   }
 }
@@ -185,11 +189,13 @@ export async function GET(
     code: url.searchParams.get("code") || undefined,
     state: url.searchParams.get("state") || undefined,
     error: url.searchParams.get("error") || undefined,
-    errorDescription: url.searchParams.get("error_description") || undefined,
   });
 }
 
-// Apple Sign In uses response_mode=form_post when requesting name/email scopes.
+/**
+ * Apple answers with a form sent from its own site, and browsers leave our cookies
+ * out of that. Sending the browser on to the normal address brings them back.
+ */
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ provider: string }> }
@@ -212,11 +218,21 @@ export async function POST(
       // ignore malformed Apple user JSON
     }
   }
-  return handleOAuthCallback(req, provider, {
-    code: form?.get("code")?.toString() || undefined,
-    state: form?.get("state")?.toString() || undefined,
-    error: form?.get("error")?.toString() || undefined,
-    errorDescription: form?.get("error_description")?.toString() || undefined,
-    appleUserName,
-  });
+  const dest = new URL(
+    `/api/auth/oauth/${encodeURIComponent(provider)}/callback`,
+    resolveRequestOrigin(req)
+  );
+  for (const key of ["code", "state", "error"]) {
+    const value = form?.get(key);
+    if (typeof value === "string" && value) dest.searchParams.set(key, value);
+  }
+  const res = NextResponse.redirect(dest, 303);
+  if (appleUserName) {
+    res.cookies.set(
+      APPLE_NAME_COOKIE,
+      appleUserName.slice(0, 120),
+      sessionCookieOptions(req, new Date(Date.now() + 5 * 60_000))
+    );
+  }
+  return res;
 }

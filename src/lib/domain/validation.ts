@@ -129,6 +129,8 @@ export const LEGAL_DRAFT_TASK_TYPES: readonly LegalDraftTaskType[] = [
   "draft_causes_of_action",
   "draft_findings_conclusions",
   "draft_interrogatories",
+  "draft_complaint",
+  "attorney_case_memo",
 ];
 
 const LEGAL_DRAFT_FORMAT_STYLES: readonly LegalDraftFormatStyle[] = [

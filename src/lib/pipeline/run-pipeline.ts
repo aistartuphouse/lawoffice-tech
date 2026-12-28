@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { polishDeep } from "@/lib/ai/style";
 import {
   addAuditEvent,
   addStageTiming,
@@ -15,6 +16,7 @@ import {
   setSystemAlert,
   syncDerivedDeadlines,
   touchMatterAnalysisJob,
+  updateDocumentDetails,
   updateMatterFields,
   upsertMatterAnalysisJob,
 } from "@/lib/domain/db";
@@ -111,13 +113,18 @@ async function assessClientRole(
  */
 export async function ingestMatterUploads(
   matterId: string,
-  files: RawUploadFile[]
+  files: RawUploadFile[],
+  /** The document the first file is a newer version of. */
+  replacesDocumentId?: string
 ): Promise<boolean> {
   if (!(await getMatter(matterId))) return false;
 
   if (files.length > 0) {
-    for (const f of files) {
-      await ingestUploadedFile(matterId, f, true);
+    for (const [i, f] of files.entries()) {
+      const { document } = await ingestUploadedFile(matterId, f, true);
+      if (i === 0 && replacesDocumentId) {
+        await updateDocumentDetails(matterId, document.id, { replacesDocumentId });
+      }
     }
 
     await addAuditEvent(
@@ -474,7 +481,9 @@ export async function runMatterAnalysisSlice(params: {
   );
   let analysis;
   try {
-    analysis = await analyzeMatterWithAi(matter, documents, pagesByDocument, provider);
+    analysis = polishDeep(
+      await analyzeMatterWithAi(matter, documents, pagesByDocument, provider)
+    );
   } catch (err) {
     console.error(`[run-pipeline] AI analysis for matter ${matterId} failed:`, err);
     await flagPipelineAlert(
@@ -609,9 +618,11 @@ export async function runMatterAnalysisSlice(params: {
     if (latestWs) {
       try {
         onProgress("Generating AI-recommended next legal steps");
-        const aiSteps = await generateAiClientNextSteps(
-          latestWs,
-          analysis.providerUsed as LiveAiProvider
+        const aiSteps = polishDeep(
+          await generateAiClientNextSteps(
+            latestWs,
+            analysis.providerUsed as LiveAiProvider
+          )
         );
         await updateMatterFields(matterId, {
           clientNextSteps: aiSteps.map((s) => ({

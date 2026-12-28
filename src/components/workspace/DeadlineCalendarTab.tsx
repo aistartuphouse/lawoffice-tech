@@ -14,6 +14,8 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { buildCalendarIcs, sanitizeIcsFilename } from "@/lib/export/ics";
+import { formatDay } from "@/lib/client/case-overview";
+import { CALENDAR_STORAGE_KEY, optionalCookiesAllowed } from "@/lib/cookie-choice";
 import type {
   CalendarDateScope,
   CalendarDensityMode,
@@ -184,7 +186,6 @@ export function DeadlineCalendarTab({
   onInspectAnchor,
 }: DeadlineCalendarTabProps) {
   const isClient = userRole === "client";
-  const prefStorageKey = "ja_calendar_prefs_v1";
   const [prefs, setPrefs] = useState<CalendarPrefs>(() => ({
     ...DEFAULT_PREFS,
     ...prefsFromAccount(accountPrefs),
@@ -194,7 +195,7 @@ export function DeadlineCalendarTab({
   // Hydrate from localStorage fallback on mount when account prefs are unset
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(prefStorageKey);
+      const raw = localStorage.getItem(CALENDAR_STORAGE_KEY);
       const localParsed = raw ? (JSON.parse(raw) as Partial<CalendarPrefs>) : {};
       setPrefs((prev) => ({
         ...prev,
@@ -225,7 +226,9 @@ export function DeadlineCalendarTab({
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
       try {
-        localStorage.setItem(prefStorageKey, JSON.stringify(next));
+        if (optionalCookiesAllowed(document.cookie)) {
+          localStorage.setItem(CALENDAR_STORAGE_KEY, JSON.stringify(next));
+        }
       } catch {
         // ignore storage errors
       }
@@ -311,6 +314,32 @@ export function DeadlineCalendarTab({
       });
     }
 
+    for (const w of workspace.workItems ?? []) {
+      if (!w.dueDate) continue;
+      items.push({
+        id: `work-${w.id}`,
+        date: w.dueDate.slice(0, 10),
+        title: w.title,
+        subtitle: w.detail,
+        kind: "step",
+        priority: "high",
+        completed: w.status === "completed",
+      });
+    }
+
+    for (const e of workspace.timelineEntries ?? []) {
+      if (e.kind !== "event" || e.status === "declined" || !e.eventDate) continue;
+      items.push({
+        id: `entry-${e.id}`,
+        date: e.eventDate.slice(0, 10),
+        title: e.title,
+        subtitle: e.description,
+        kind: "event",
+        priority: "normal",
+        completed: false,
+      });
+    }
+
     return items.sort((a, b) => a.date.localeCompare(b.date));
   }, [workspace]);
 
@@ -337,7 +366,7 @@ export function DeadlineCalendarTab({
     function handleExportIcs() {
     if (visibleItems.length === 0) return;
     const icsContent = buildCalendarIcs({
-      calendarName: `${workspace.matter.title} — Case Calendar`,
+      calendarName: `${workspace.matter.title}, Case Calendar`,
       matterId: workspace.matter.id,
       events: visibleItems.map((item) => ({
         id: item.id,
@@ -458,7 +487,7 @@ export function DeadlineCalendarTab({
     function handleExportIcs() {
     if (visibleItems.length === 0) return;
     const icsContent = buildCalendarIcs({
-      calendarName: `${workspace.matter.title} — Case Calendar`,
+      calendarName: `${workspace.matter.title}, Case Calendar`,
       matterId: workspace.matter.id,
       events: visibleItems.map((item) => ({
         id: item.id,
@@ -545,7 +574,7 @@ export function DeadlineCalendarTab({
   function handleExportIcs() {
     if (visibleItems.length === 0) return;
     const icsContent = buildCalendarIcs({
-      calendarName: `${workspace.matter.title} — Case Calendar`,
+      calendarName: `${workspace.matter.title}, Case Calendar`,
       matterId: workspace.matter.id,
       events: visibleItems.map((item) => ({
         id: item.id,
@@ -610,7 +639,7 @@ export function DeadlineCalendarTab({
           <div
             role="group"
             aria-label="Calendar view mode"
-            className="flex items-center rounded-lg border border-sky-400/20 bg-[#061329] p-0.5 text-[11px]"
+            className="flex items-center rounded-lg border border-sky-400/20 bg-[#061329] p-0.5 text-[13px]"
           >
             {(
               [
@@ -638,7 +667,7 @@ export function DeadlineCalendarTab({
         </div>
 
         {/* Quick actions & View Preferences trigger */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-sky-400/15 pt-2 text-[11px]">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-sky-400/15 pt-2 text-[13px]">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -710,9 +739,9 @@ export function DeadlineCalendarTab({
           className={`lot-accordion${prefsOpen ? " open" : ""}`}
         >
           <div className="lot-accordion-inner">
-            <div className="mt-2.5 grid grid-cols-2 gap-2.5 rounded-lg border border-sky-400/25 bg-[#061329] p-3 text-[11px] sm:grid-cols-4">
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5 rounded-lg border border-sky-400/25 bg-[#061329] p-3 text-[13px] sm:grid-cols-4">
               <div>
-                <span className="block font-mono-code text-[10px] uppercase text-[#93A6C7]">
+                <span className="block font-mono-code text-[13px] uppercase text-[#93A6C7]">
                   Week Starts On
                 </span>
                 <div className="mt-1 flex gap-1">
@@ -740,7 +769,7 @@ export function DeadlineCalendarTab({
               </div>
 
               <div>
-                <span className="block font-mono-code text-[10px] uppercase text-[#93A6C7]">
+                <span className="block font-mono-code text-[13px] uppercase text-[#93A6C7]">
                   Cell Density
                 </span>
                 <div className="mt-1 flex gap-1">
@@ -791,7 +820,7 @@ export function DeadlineCalendarTab({
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[10px] text-[#93A6C7]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[13px] text-[#93A6C7]">
         <span className="inline-flex items-center gap-1">
           <span className="h-2 w-2 rounded-full bg-rose-400" /> Critical Deadline
         </span>
@@ -812,7 +841,7 @@ export function DeadlineCalendarTab({
       {/* VIEW 1: MONTH GRID */}
       {prefs.view === "month" && (
         <div key="view-month" className="ja-fade-in overflow-hidden rounded-lg border border-sky-400/20 bg-[#02050B]/70">
-          <div className="grid grid-cols-7 border-b border-sky-400/15 bg-[#061329] text-center font-mono-code text-[10px] uppercase text-[#93A6C7]">
+          <div className="grid grid-cols-7 border-b border-sky-400/15 bg-[#061329] text-center font-mono-code text-[13px] uppercase text-[#93A6C7]">
             {weekdayHeaders.map((w) => (
               <div key={w} className="py-1.5">
                 {w}
@@ -841,7 +870,7 @@ export function DeadlineCalendarTab({
                 >
                   <div className="flex items-center justify-between">
                     <span
-                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono-code text-[11px] ${
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono-code text-[13px] ${
                         isToday
                           ? "bg-[#00A8FF] font-bold text-[#02050B]"
                           : "text-slate-200"
@@ -850,7 +879,7 @@ export function DeadlineCalendarTab({
                       {cell.day}
                     </span>
                     {dayItems.length > 0 && prefs.density === "compact" && (
-                      <span className="rounded bg-[#081C38] px-1 font-mono-code text-[9px] text-[#00A8FF]">
+                      <span className="rounded bg-[#081C38] px-1 font-mono-code text-[13px] text-[#00A8FF]">
                         {dayItems.length}
                       </span>
                     )}
@@ -870,7 +899,7 @@ export function DeadlineCalendarTab({
                       {dayItems.slice(0, 2).map((it) => (
                         <div
                           key={it.id}
-                          className={`truncate rounded border px-1 py-px text-[9px] font-medium ${itemPillClass(
+                          className={`truncate rounded border px-1 py-px text-[13px] font-medium ${itemPillClass(
                             it
                           )}`}
                         >
@@ -878,7 +907,7 @@ export function DeadlineCalendarTab({
                         </div>
                       ))}
                       {dayItems.length > 2 && (
-                        <div className="px-0.5 font-mono-code text-[9px] text-[#93A6C7]">
+                        <div className="px-0.5 font-mono-code text-[13px] text-[#93A6C7]">
                           +{dayItems.length - 2} more
                         </div>
                       )}
@@ -909,15 +938,15 @@ export function DeadlineCalendarTab({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono-code text-xs font-semibold text-white">
+                  <span className="font-mono-code text-[14px] font-semibold text-white">
                     {wc.label}
                     {isToday && (
-                      <span className="ml-2 rounded bg-[#00A8FF]/20 px-1.5 py-0.5 text-[10px] text-[#00A8FF]">
+                      <span className="ml-2 rounded bg-[#00A8FF]/20 px-1.5 py-0.5 text-[13px] text-[#00A8FF]">
                         Today
                       </span>
                     )}
                   </span>
-                  <span className="font-mono-code text-[10px] text-[#93A6C7]">
+                  <span className="font-mono-code text-[13px] text-[#93A6C7]">
                     {dayItems.length} item(s)
                   </span>
                 </div>
@@ -926,7 +955,7 @@ export function DeadlineCalendarTab({
                     {dayItems.map((it) => (
                       <span
                         key={it.id}
-                        className={`rounded border px-2 py-0.5 text-[11px] ${itemPillClass(
+                        className={`rounded border px-2 py-0.5 text-[13px] ${itemPillClass(
                           it
                         )}`}
                       >
@@ -945,7 +974,7 @@ export function DeadlineCalendarTab({
       {prefs.view === "agenda" && (
         <div key="view-agenda" className="ja-fade-in space-y-2">
           {visibleItems.length === 0 ? (
-            <div className="rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-4 text-xs text-[#93A6C7]">
+            <div className="rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-4 text-[14px] text-[#93A6C7]">
               No dates or deadlines match your current filter.
             </div>
           ) : (
@@ -975,23 +1004,23 @@ export function DeadlineCalendarTab({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#061329] px-2 py-0.5 font-mono-code text-[11px] font-semibold text-[#00A8FF]">
+                    <span className="rounded bg-[#061329] px-2 py-0.5 font-mono-code text-[13px] font-semibold text-[#00A8FF]">
                       {it.date}
                     </span>
-                    <span className={`rounded border px-1.5 py-0.5 text-[10px] uppercase ${itemPillClass(it)}`}>
+                    <span className={`rounded border px-1.5 py-0.5 text-[13px] uppercase ${itemPillClass(it)}`}>
                       {it.kind}
                     </span>
                   </div>
                   {it.anchor && (
-                    <span className="inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-[11px] text-[#00A8FF]">
+                    <span className="inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-[13px] text-[#00A8FF]">
                       <FileSearch className="h-3 w-3" />
                       p.{it.anchor.pageNumber}
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs font-semibold text-white">{it.title}</p>
+                <p className="mt-1 text-[14px] font-semibold text-white">{it.title}</p>
                 {it.subtitle && (
-                  <p className="ja-wrap mt-0.5 text-[11px] text-slate-300">
+                  <p className="ja-wrap mt-0.5 text-[13px] text-slate-300">
                     {it.subtitle}
                   </p>
                 )}
@@ -1024,11 +1053,11 @@ export function DeadlineCalendarTab({
                 className="rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-2 text-left hover:border-[#00A8FF]"
               >
                 <div className="mb-1.5 flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-white">
+                  <span className="text-[13px] font-bold text-white">
                     {SHORT_MONTHS[mIdx]}
                   </span>
                   {monthCount > 0 && (
-                    <span className="rounded bg-[#087CFF]/25 px-1.5 py-px font-mono-code text-[9px] text-[#00A8FF]">
+                    <span className="rounded bg-[#087CFF]/25 px-1.5 py-px font-mono-code text-[13px] text-[#00A8FF]">
                       {monthCount}
                     </span>
                   )}
@@ -1075,17 +1104,17 @@ export function DeadlineCalendarTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <CalendarIcon className="h-3.5 w-3.5 text-[#00A8FF]" />
-            <span className="font-mono-code text-xs font-semibold text-white">
-              {selectedDate}
+            <span className="font-mono-code text-[14px] font-semibold text-white">
+              {formatDay(selectedDate, { alwaysYear: true })}
             </span>
-            <span className="text-[11px] text-[#93A6C7]">
+            <span className="text-[13px] text-[#93A6C7]">
               ({selectedDayItems.length} item{selectedDayItems.length === 1 ? "" : "s"})
             </span>
           </div>
           <button
             type="button"
             onClick={() => setAddingForSelected((v) => !v)}
-            className="inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-1 text-[11px] font-medium text-[#00A8FF] hover:border-[#00A8FF]"
+            className="inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-1 text-[13px] font-medium text-[#00A8FF] hover:border-[#00A8FF]"
           >
             <Plus className="h-3 w-3" />
             Mark Deadline Here
@@ -1098,13 +1127,13 @@ export function DeadlineCalendarTab({
               required
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder={`New deadline on ${selectedDate}...`}
-              className="min-w-0 flex-1 rounded border border-sky-400/30 bg-[#061329] px-2.5 py-1 text-xs text-white focus:border-[#00A8FF] focus:outline-none"
+              placeholder={`New deadline on ${formatDay(selectedDate, { alwaysYear: true })}`}
+              className="min-w-0 flex-1 rounded border border-sky-400/30 bg-[#061329] px-2.5 py-1 text-[14px] text-white focus:border-[#00A8FF] focus:outline-none"
             />
             <button
               type="submit"
               disabled={busy === "quick-add"}
-              className="rounded bg-[#087CFF] px-3 py-1 text-xs font-semibold text-white hover:bg-[#00A8FF] disabled:opacity-50"
+              className="rounded bg-[#087CFF] px-3 py-1 text-[14px] font-semibold text-white hover:bg-[#00A8FF] disabled:opacity-50"
             >
               Save
             </button>
@@ -1112,15 +1141,15 @@ export function DeadlineCalendarTab({
         )}
 
         {selectedDayItems.length === 0 ? (
-          <p className="mt-2 text-xs text-[#93A6C7]">
-            No deadlines or case events marked on {selectedDate}.
+          <p className="mt-2 text-[14px] text-[#93A6C7]">
+            No deadlines or case events on {formatDay(selectedDate, { alwaysYear: true })}.
           </p>
         ) : (
           <div className="mt-2 space-y-2">
             {selectedDayItems.map((it) => (
               <div
                 key={it.id}
-                className="flex items-start justify-between gap-2 rounded border border-sky-400/15 bg-[#061329]/80 px-2.5 py-2 text-xs"
+                className="flex items-start justify-between gap-2 rounded border border-sky-400/15 bg-[#061329]/80 px-2.5 py-2 text-[14px]"
               >
                 <div className="flex min-w-0 flex-1 items-start gap-2">
                   {it.deadlineRecord &&
@@ -1147,7 +1176,7 @@ export function DeadlineCalendarTab({
                       {it.title}
                     </p>
                     {it.subtitle && (
-                      <p className="ja-wrap mt-0.5 text-[11px] text-slate-300">
+                      <p className="ja-wrap mt-0.5 text-[13px] text-slate-300">
                         {it.subtitle}
                       </p>
                     )}
@@ -1157,7 +1186,7 @@ export function DeadlineCalendarTab({
                   <button
                     type="button"
                     onClick={() => onInspectAnchor(it.anchor!)}
-                    className="shrink-0 inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-[11px] text-[#00A8FF] hover:border-[#00A8FF]"
+                    className="shrink-0 inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-[13px] text-[#00A8FF] hover:border-[#00A8FF]"
                   >
                     <FileSearch className="h-3 w-3" />
                     Inspect

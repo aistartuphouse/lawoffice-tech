@@ -11,17 +11,19 @@ export const ATTORNEY_TAB_OPTIONS: ReadonlyArray<{
   id: AttorneyWorkspaceTab;
   label: string;
 }> = [
-  { id: "packet", label: "Overview" },
-  { id: "issues", label: "Issue Spotting" },
-  { id: "timeline", label: "Timeline" },
-  { id: "documents", label: "Documents" },
-  { id: "tasks", label: "Tasks & Deadlines" },
-  { id: "drafts", label: "Drafts" },
-  { id: "ai", label: "AI Workspace" },
-  { id: "messages", label: "Messages" },
+  { id: "packet", label: "Case" },
+  { id: "memo", label: "Attorney Memo" },
+  { id: "evidence", label: "Evidence Review" },
+  { id: "drafts", label: "Drafting" },
 ];
 
 const ATTORNEY_TAB_IDS = new Set<string>(ATTORNEY_TAB_OPTIONS.map((o) => o.id));
+
+/** Sections were merged, so a choice saved earlier opens where its content is now. */
+export function attorneyTab(saved: string | undefined): AttorneyWorkspaceTab {
+  if (saved === "issues") return "memo";
+  return ATTORNEY_TAB_IDS.has(saved ?? "") ? (saved as AttorneyWorkspaceTab) : "packet";
+}
 const CALENDAR_VIEWS = new Set<CalendarViewMode>([
   "month",
   "week",
@@ -45,6 +47,9 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
 
   if (typeof obj.defaultShowTextLayer === "boolean") {
     out.defaultShowTextLayer = obj.defaultShowTextLayer;
+  }
+  if (typeof obj.steveEmailReminders === "boolean") {
+    out.steveEmailReminders = obj.steveEmailReminders;
   }
   if (typeof obj.compactMode === "boolean") {
     out.compactMode = obj.compactMode;
@@ -105,6 +110,11 @@ export function sanitizeUserPreferences(raw: unknown): UserPreferences {
   }
   if (typeof obj.calendarShowWeekends === "boolean") {
     out.calendarShowWeekends = obj.calendarShowWeekends;
+  }
+  if (Array.isArray(obj.seenAlerts)) {
+    out.seenAlerts = obj.seenAlerts
+      .filter((id): id is string => typeof id === "string" && id.length <= 160)
+      .slice(0, 500);
   }
 
   return out;

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OAuth2Client } from "google-auth-library";
+import { getDb } from "@/lib/domain/db";
 import {
   authenticateCredentials,
   createUserAccount,
@@ -23,9 +24,12 @@ import {
   buildProviderAuthorizeUrl,
   exchangeAndFetchOAuthProfile,
   getOAuthProvidersForUI,
+  getProviderCredentials,
   isDevOAuthMockEnabled,
 } from "@/lib/auth/oauth-providers";
 import { resetDbConnectionForTests } from "@/lib/domain/db";
+import crypto from "node:crypto";
+import { POST as appleReturns } from "@/app/api/auth/oauth/[provider]/callback/route";
 
 describe("OAuth Skeleton, Linking & Dev Mock Flow", () => {
   let tmpDir: string;
@@ -133,9 +137,9 @@ describe("OAuth Skeleton, Linking & Dev Mock Flow", () => {
     await expect(
       completeOAuthSignInOrLink({
         intent: "login",
-        provider: "github",
+        provider: "microsoft",
         profile: {
-          providerUserId: "gh-unverified",
+          providerUserId: "ms-unverified",
           email: "unverified@example.com",
           fullName: "No Verify",
           emailVerified: false,
@@ -175,6 +179,42 @@ describe("OAuth Skeleton, Linking & Dev Mock Flow", () => {
       "NewWorkspacePass123!"
     );
     expect(okPw.ok).toBe(true);
+  });
+
+  it("keeps GitHub working for people who already use it, and closes it to everyone else", async () => {
+    const profile = {
+      providerUserId: "gh-1",
+      email: "octo@example.com",
+      fullName: "Octo Client",
+      emailVerified: true,
+    };
+    const signIn = () => completeOAuthSignInOrLink({ intent: "login", provider: "github", profile });
+    await expect(signIn()).rejects.toThrow(/can't be created this way/i);
+
+    const user = await createUserAccount({
+      email: "octo@example.com",
+      fullName: "Octo Client",
+      password: "OctoPass123!",
+      role: "client",
+    });
+    await expect(
+      completeOAuthSignInOrLink({
+        intent: "link",
+        linkUserId: user.id,
+        currentSessionUserId: user.id,
+        provider: "github",
+        profile,
+      })
+    ).rejects.toThrow(/no longer be connected/i);
+
+    // A connection made before the change.
+    const db = await getDb();
+    await db.run(
+      `INSERT INTO oauth_accounts (id, user_id, provider, provider_user_id, provider_email, created_at)
+       VALUES ('old-link', ?, 'github', 'gh-1', 'octo@example.com', '2026-01-01T00:00:00.000Z')`,
+      user.id
+    );
+    expect((await signIn()).user.id).toBe(user.id);
   });
 
   it("protects privileged roles from silent auto-link while allowing explicit link-later & safe unlink", async () => {
@@ -268,6 +308,98 @@ describe("OAuth Skeleton, Linking & Dev Mock Flow", () => {
     await expect(
       unlinkOAuthAccount(oauthOnly.user.id, "microsoft")
     ).rejects.toThrow(/only sign-in method/i);
+  });
+
+  it("trusts a Microsoft email only when Microsoft vouches for it", async () => {
+    vi.stubEnv("MICROSOFT_CLIENT_ID", "ms-id");
+    vi.stubEnv("MICROSOFT_CLIENT_SECRET", "ms-secret");
+    const verified = async (claims: object, tenant = "common") => {
+      vi.stubEnv("MICROSOFT_TENANT_ID", tenant);
+      const token = `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.x`;
+      vi.stubGlobal("fetch", async (url: string) =>
+        Response.json(
+          String(url).includes("/token")
+            ? { access_token: "a", id_token: token }
+            : { sub: "ms-1", email: "victim@example.com" }
+        )
+      );
+      return (
+        await exchangeAndFetchOAuthProfile({
+          providerId: "microsoft", code: "c", redirectUri: "https://x.example/cb", codeVerifier: "v",
+        })
+      ).emailVerified;
+    };
+    try {
+      expect(await verified({ tid: "11111111-2222-3333-4444-555555555555" })).toBe(false);
+      expect(await verified({ tid: "11111111-2222-3333-4444-555555555555", xms_edov: false })).toBe(false);
+      expect(await verified({ tid: "11111111-2222-3333-4444-555555555555", xms_edov: true })).toBe(true);
+      expect(await verified({ tid: "9188040d-6c67-4c5b-b112-36a304b66dad" })).toBe(true);
+      expect(await verified({}, "11111111-2222-3333-4444-555555555555")).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("signs Apple's secret from the key, and brings the browser back with its cookies", async () => {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    vi.stubEnv("APPLE_CLIENT_ID", "tech.example.web");
+    vi.stubEnv("APPLE_CLIENT_SECRET", "");
+    vi.stubEnv("APPLE_TEAM_ID", "TEAM123");
+    vi.stubEnv("APPLE_KEY_ID", "KEY123");
+    vi.stubEnv(
+      "APPLE_PRIVATE_KEY",
+      privateKey.export({ type: "pkcs8", format: "pem" }).toString().replace(/\n/g, "\\n")
+    );
+    try {
+      const { clientSecret, configured } = getProviderCredentials("apple");
+      expect(configured).toBe(true);
+      const [head, body, signature] = clientSecret.split(".");
+      expect(
+        crypto.verify(
+          "sha256",
+          Buffer.from(`${head}.${body}`),
+          { key: publicKey, dsaEncoding: "ieee-p1363" },
+          Buffer.from(signature, "base64url")
+        )
+      ).toBe(true);
+      expect(JSON.parse(Buffer.from(body, "base64url").toString())).toMatchObject({
+        iss: "TEAM123", sub: "tech.example.web", aud: "https://appleid.apple.com",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    const res = await appleReturns(
+      new Request("https://app.example.com/api/auth/oauth/apple/callback", {
+        method: "POST",
+        headers: { host: "app.example.com", "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          code: "abc", state: "xyz", user: JSON.stringify({ name: { firstName: "Dana", lastName: "Lin" } }),
+        }),
+      }),
+      { params: Promise.resolve({ provider: "apple" }) }
+    );
+    // 303 turns it into an ordinary visit, which carries the sign-in cookie.
+    expect(res.status).toBe(303);
+    const to = new URL(res.headers.get("location")!);
+    expect(to.pathname + to.search).toBe("/api/auth/oauth/apple/callback?code=abc&state=xyz");
+    expect(res.headers.get("set-cookie")).toContain("ja_oauth_name=Dana%20Lin");
+  });
+
+  it("shows unfinished sign-ins while developing, and never to visitors", () => {
+    vi.stubEnv("ENABLE_DEV_OAUTH_MOCK", "false");
+    for (const id of ["GOOGLE", "APPLE", "MICROSOFT", "LINKEDIN"]) vi.stubEnv(`${id}_CLIENT_ID`, "");
+    try {
+      vi.stubEnv("NODE_ENV", "development");
+      expect(getOAuthProvidersForUI().filter((p) => p.setupHint).map((p) => p.name)).toEqual([
+        "Google", "Apple", "Microsoft", "LinkedIn",
+      ]);
+      vi.stubEnv("NODE_ENV", "production");
+      expect(getOAuthProvidersForUI().some((p) => p.setupHint || p.enabled)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("builds Google OAuth PKCE authorize URL and verifies Google ID tokens via google-auth-library", async () => {

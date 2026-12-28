@@ -5,13 +5,13 @@ async function signIn(page: Page, email: string) {
   await page.goto("/login", { waitUntil: "networkidle" });
   await page.locator("#auth-email").fill(email);
   await page.locator("#auth-password").fill(DEMO_PASSWORD);
-  await page.getByRole("button", { name: /Sign In to Workspace/i }).click();
+  await page.getByRole("button", { name: /Sign In to My Account/i }).click();
   await expect(page).toHaveURL(/\/portal/);
 }
 
-async function signOut(page: Page) {
+async function signOutAdmin(page: Page) {
   await page.getByTestId("account-portal-trigger").click();
-  await page.getByRole("button", { name: /Sign Out/i }).click();
+  await page.getByRole("menuitem", { name: "Sign Out" }).click();
   await expect(page).toHaveURL(/\/login/);
 }
 
@@ -28,55 +28,167 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 960 });
 
-    // 1. ADMIN VIEW (unchanged)
+    // 1. ADMIN VIEW: the people first, every other tool in one menu
     await signIn(page, "admin@demo.local");
-    await expect(page.getByText("Platform Admin Oversight")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Admin Dashboard" })).toBeVisible();
+    await page.getByRole("searchbox").fill("attorney@demo.local");
+    await expect(page.getByText("1–1 of 1 user")).toBeVisible();
+
+    const openTool = async (name: string) => {
+      await page.getByRole("button", { name: "Admin Tools" }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await openTool("Security Audit Log");
+    await expect(page.getByRole("heading", { name: "Security Audit Log" })).toBeVisible();
+    for (const name of [
+      "Pilot Telemetry",
+      "Purchases",
+      "Sales Pipeline",
+      "Support",
+      "Attorney Network",
+    ]) {
+      await openTool(name);
+      await expect(page.getByRole("heading", { name }).first()).toBeVisible();
+    }
+    await openTool("My Workspace");
     await expect(
-      page.getByRole("heading", { name: /All Cases & Account Administration/i })
+      page.getByRole("heading", { name: "Your clients arrive prepared." })
     ).toBeVisible();
-    await page.getByRole("button", { name: /Users & Roles/i }).click();
-    await expect(page.getByText("attorney@demo.local")).toBeVisible();
-    await page.getByRole("button", { name: /Security Audit Log/i }).click();
-    await expect(page.getByText(/Security & Oversight Audit Log/i)).toBeVisible();
-    await page.getByRole("button", { name: /Pilot Telemetry/i }).click();
-    await page.getByRole("button", { name: /My Workspace/i }).click();
-    await expect(
-      page.getByRole("heading", { name: "Welcome back, Demo Admin" })
-    ).toBeVisible();
-    await page.getByRole("button", { name: /Admin View/i }).click();
-    await expect(page.getByText("Platform Admin Oversight")).toBeVisible();
-    await signOut(page);
+
+    // A case opens in the workspace counsel uses
+    await openTool("All Cases");
+    // Other tests open cases between the same parties.
+    await page
+      .getByRole("link", { name: /^View case: Cascadia Cloud Systems LLC v\. Redwood/ })
+      .and(page.locator('[href*="demo-matter-shared-001"]'))
+      .click();
+    await expect(page.getByTestId("document-preview")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Timeline, tasks and deadlines" })).toBeVisible();
+    await signOutAdmin(page);
 
     // 2. ATTORNEY VIEW
     await signIn(page, "attorney@demo.local");
+    await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
+    await page.getByRole("button", { name: /^Messages/ }).click();
     await expect(
-      page.getByRole("heading", { name: "Welcome back, Amanda Todd" })
+      page.getByRole("dialog", { name: "Messages" }).getByRole("button", { name: /Potential conflict/ })
     ).toBeVisible();
-    await expect(page.getByText("Supervising Attorney")).toBeVisible();
-    await expect(page.getByText("1 date suggestion")).toBeVisible();
+    await page.keyboard.press("Escape");
 
     // Visiting /attorney while signed in as attorney redirects to /portal
     await page.goto("/attorney");
     await expect(page).toHaveURL(/\/portal/);
 
-    // Open shared matter and inspect attorney-only capabilities
+    // Client, then their case, then the attorney-only parts of the workspace
+    await page.getByRole("link", { name: "Dana Lin" }).click();
     await page
-      .locator(".ja-card")
-      .filter({ hasText: "Cascadia Cloud Systems LLC v. Redwood Retail Group Inc." })
-      .getByRole("button", { name: /Open Case Packet/i })
+      .getByRole("link", {
+        name: "View case: Cascadia Cloud Systems LLC v. Redwood Retail Group Inc.",
+      })
       .click();
+    // A source opens beside the case, on the page and passage it came from
+    await expect(page.getByRole("heading", { name: "Reviews and requests" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Hire Attorney" })).toHaveCount(0);
+    await page.getByRole("button", { name: /^Source 1:/ }).click();
+    await expect(page.locator(".cp-pdf-highlight").first()).toBeVisible();
 
-    await expect(page.getByRole("button", { name: /Action Plan \(1\)/i })).toBeVisible();
-    await page.getByRole("button", { name: /Dates & Deadlines/i }).click();
-    await expect(page.getByText(/Client Deadline Suggestions \(1\)/i)).toBeVisible();
-    await page.getByRole("button", { name: /Approve to Calendar/i }).click();
-    await expect(page.getByText(/Client Deadline Suggestions/i)).toHaveCount(0);
+    // Attorneys have no row of tabs: the rest of the work is under More.
+    await expect(page.getByRole("navigation", { name: "Case sections" })).toHaveCount(0);
+    const openSection = async (name: string) => {
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await openSection("Evidence Review");
+    await page.getByRole("button", { name: "Approve", exact: true }).first().click();
+    await page.getByRole("button", { name: "Approved", exact: true }).click();
+    await expect(page.locator(".ev-list > li").first()).toBeVisible();
 
-    await page.getByRole("button", { name: /Drafts \(2\)/i }).click();
-    await page.getByRole("button", { name: /Objective Memo Attorney only/i }).click();
-    await expect(
-      page.getByRole("button", { name: "Attorney Only", exact: true })
-    ).toBeVisible();
+    // The memo is prepared from the record and stays a draft until approved
+    await openSection("Attorney Memo");
+    await page.getByRole("button", { name: "Prepare Attorney Memo" }).click();
+    await expect(page.getByText("Draft, not approved")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: /Statement of Facts/i })).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Approve" }).click();
+    await expect(page.getByText(/^Approved /)).toBeVisible();
+
+    await openSection("Drafting");
+    await expect(page.getByRole("button", { name: /Demand Letter to Redwood/ })).toBeVisible();
+    await page.getByRole("button", { name: "Back to the case" }).click();
+    await expect(page.getByRole("heading", { name: "Reviews and requests" })).toBeVisible();
+  });
+
+  test("moves along the timeline with arrows and clicks, and lists its events and what is left to do", async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await signIn(page, "client@demo.local");
+    await page.goto("/portal?matter=demo-matter-shared-001");
+    const path = page.getByRole("region", { name: "Timeline path" });
+    await path.scrollIntoViewIfNeeded();
+    const stops = path.getByRole("listitem");
+
+    // Every event is the same distance from the next.
+    const places = await stops.evaluateAll((all) => all.map((el) => (el as HTMLElement).offsetLeft));
+    const gaps = places.slice(1).map((x, i) => x - places[i]);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(1);
+
+    // The arrows reach the start, where the first of them switches off.
+    const earlier = page.getByRole("button", { name: "Earlier events" });
+    await expect(async () => {
+      if ((await earlier.getAttribute("aria-disabled")) !== "true") await earlier.click();
+      await expect(earlier).toHaveAttribute("aria-disabled", "true", { timeout: 700 });
+    }).toPass();
+
+    // From there, each click shows the next event, all the way to the end.
+    const count = await stops.count();
+    expect(count).toBeGreaterThan(5);
+    for (let i = 0; i < count; i++) {
+      await expect(stops.nth(i)).toBeInViewport({ ratio: 0.95 });
+      await stops.nth(i).locator(".jr-node").click();
+    }
+    await expect(page.getByRole("button", { name: "Later events" })).toHaveAttribute("aria-disabled", "true");
+
+    // The list under it has every event, three at a time, and follows the path.
+    const events = page.getByRole("list", { name: /^Events/ });
+    const rows = events.getByRole("button");
+    await expect(rows).toHaveCount(count);
+    await expect(rows.last()).toHaveAttribute("aria-pressed", "true");
+    await expect(rows.last()).toBeInViewport({ ratio: 0.9 });
+    const short = (await events.boundingBox())!.height;
+    expect(Math.round(short / (await rows.first().boundingBox())!.height)).toBe(3);
+    await page.getByRole("button", { name: "Expand", exact: true }).click();
+    await expect.poll(async () => (await events.boundingBox())!.height).toBeGreaterThan(short + 100);
+    await rows.first().click();
+    await expect(stops.first()).toBeInViewport({ ratio: 0.95 });
+
+    // What is left to do sits above the facts, three at most until it is opened.
+    const todo = page.getByRole("list", { name: /^To do/ });
+    const facts = page.getByRole("region", { name: "Key Facts" });
+    expect((await todo.boundingBox())!.y).toBeLessThan((await facts.boundingBox())!.y);
+    await expect(todo.getByRole("listitem")).toHaveCount(3);
+    await expect(facts.getByRole("listitem")).toHaveCount(3);
+    await page.getByRole("button", { name: /^Show all \d+$/ }).click();
+    expect(await todo.getByRole("listitem").count()).toBeGreaterThan(3);
+
+    // Closing a list leaves its button where it was pressed.
+    await page.getByRole("button", { name: /^Show all \d+ facts$/ }).click();
+    const fewer = facts.getByRole("button", { name: /^Show (fewer|all \d+) facts$/ });
+    await expect(facts.locator("ol").getByRole("listitem").last()).toBeVisible();
+    await expect.poll(() => facts.locator("ol").evaluate((el) => el.getAnimations().length)).toBe(0);
+    await fewer.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().top - 400, behavior: "instant" }));
+    await fewer.click();
+    await expect(facts.getByRole("listitem")).toHaveCount(3);
+    expect(Math.abs((await fewer.boundingBox())!.y - 400)).toBeLessThanOrEqual(2);
+
+    // Picking one shows its details at the timeline, and lights them up.
+    const task = todo.getByRole("button").last();
+    const title = await task.locator("span").innerText();
+    await task.click();
+    await expect(page.locator(".jr-detail h3")).toHaveText(title);
+    await expect(page.locator(".jr-detail")).toBeInViewport({ ratio: 0.9 });
+    await expect(page.locator(".jr-detail")).toHaveAttribute("data-called");
+    await expect(stops.locator("[data-called]")).toBeInViewport();
+    await rows.first().click();
+    await expect(page.locator("[data-called]")).toHaveCount(0);
   });
 
   test("walks through Client View using the demo account", async ({ page }) => {
@@ -88,72 +200,67 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
       page.getByText("Apex Logistics Inc. v. Meridian Supply Co.")
     ).toHaveCount(0);
 
+    // What waits for the client is an alert in Messages, which opens the question.
+    const questions = page.getByTestId("steve-panel");
+    await expect(page.getByTestId("case-card").first()).toBeVisible();
+    await expect(page.getByTestId("case-card").getByText(/question|Reply|Legal Team/)).toHaveCount(0);
+    await page.getByRole("button", { name: /^Messages/ }).click();
     await page
-      .getByRole("button", {
+      .getByRole("dialog", { name: "Messages" })
+      .getByRole("button", { name: /Waiting for Your Reply|questions? for you/ })
+      .first()
+      .click();
+    await expect(page.getByTestId("document-preview")).toBeVisible();
+    await expect(questions.getByText(/Did you send the December 3 notice/)).toBeVisible();
+    await page.goto("/portal");
+
+    await page
+      .getByRole("link", {
         name: "Cascadia Cloud Systems LLC v. Redwood Retail Group Inc.",
       })
       .click();
     await expect(page.getByTestId("document-preview")).toBeVisible();
 
-    // Read-only party/role panels + redacted attorney work product
-    await expect(page.getByRole("button", { name: /Ask AI/i })).toHaveCount(0);
-    await expect(page.getByText(/Action Plan/i)).toHaveCount(0);
+    // Nothing of counsel's own work reaches the page
     await expect(page.getByText("Rejected Speculative Inference")).toHaveCount(0);
-    await expect(page.getByText(/Internal counsel strategy/i)).toHaveCount(0);
-    await expect(page.getByText(/Internal counsel note/i)).toHaveCount(0);
+    await expect(page.getByText(/Internal counsel/i)).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Case sections" })).toHaveCount(0);
 
     // A quoted passage is highlighted on the real PDF page
-    await page.getByRole("button", { name: /View (evidence|passage)/i }).first().click();
+    await page.getByRole("button", { name: /^Source 1:/ }).click();
     await expect(page.locator(".cp-pdf-highlight").first()).toBeVisible();
 
-    // Answer pending question
-    await page.getByRole("button", { name: "Contact Attorney" }).click();
-    await page
-      .getByPlaceholder("Type your reply...")
-      .fill("Sent via certified mail and email on January 10.");
-    await page.getByRole("button", { name: /^Reply$/i }).click();
-    await expect(
-      page.getByText(/Sent via certified mail and email on January 10\./i)
-    ).toBeVisible();
+    // Steve asks the pending question and keeps the answer
+    await page.getByTestId("open-steve").click();
+    const steve = page.getByTestId("steve-panel");
+    await expect(steve.getByText("Did you send the December 3 notice of breach by email or certified mail?")).toBeVisible();
+    await steve.getByLabel("Your answer").fill("Sent via certified mail and email on December 3.");
+    await steve.getByRole("button", { name: "Save answer" }).click();
+    await expect(steve.getByText("Did you send the December 3 notice of breach by email or certified mail?")).toHaveCount(0);
+    await steve.getByRole("button", { name: "Close Steve" }).click();
 
-    // Add personal deadline and suggest a deadline to counsel
-    await page.getByRole("button", { name: "Back to case" }).click();
-    await page.getByRole("button", { name: /^(Open tasks and calendar|View all \d+ tasks)/ }).click();
-    const dates = page.getByRole("region", { name: "Dates and deadlines" });
-    await dates.getByRole("button", { name: /Add Personal Deadline/i }).click();
-    await page
-      .getByPlaceholder(/Response to Demand Letter Due/i)
-      .fill("Client prep checklist reminder");
-    await dates.locator('input[type="date"]').fill("2027-01-20");
-    await dates.getByRole("button", { name: /Save Deadline/i }).click();
-    await expect(dates.getByText("Client prep checklist reminder").first()).toBeVisible();
-
-    await dates.getByRole("button", { name: /Suggest to Attorney/i }).click();
-    await page
-      .getByPlaceholder(/Mediation date or response deadline/i)
-      .fill("Client proposed status call");
-    await dates.locator('input[type="date"]').fill("2027-02-10");
-    await dates.getByRole("button", { name: /Send Suggestion/i }).click();
-    await expect(dates.getByText("Client proposed status call").first()).toBeVisible();
+    // A reminder of their own, and a date for the legal team to check
+    const add = async (kind: string, title: string, date: string) => {
+      await page.getByRole("button", { name: "Add to timeline" }).click();
+      const dialog = page.getByRole("dialog", { name: "Add to timeline" });
+      await dialog.getByLabel("What are you adding?").selectOption({ label: kind });
+      await dialog.getByLabel("Title").fill(title);
+      await dialog.getByLabel("Date", { exact: true }).fill(date);
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByText(title).first()).toBeAttached();
+    };
+    await add("A reminder for me", "Client prep checklist reminder", "2027-01-20");
+    await add("A date my legal team should check", "Client proposed status call", "2027-02-10");
 
     // Counsel's private memo is never sent to the client
     const caseRes = await page.request.get("/api/matters/demo-matter-shared-001");
     expect(caseRes.ok()).toBe(true);
     expect(await caseRes.text()).not.toContain("Confidential Case Assessment Memo");
-
-    // Completing one of their own dates from the overview is saved
-    await page.getByRole("button", { name: "Back to case" }).click();
-    await page
-      .getByRole("checkbox", { name: 'Mark "Upload signed delivery receipt" done' })
-      .click();
-    await expect
-      .poll(async () => {
-        const res = await page.request.get("/api/matters/demo-matter-shared-001");
-        const { workspace } = await res.json();
-        return workspace.deadlines.find(
-          (d: { id: string }) => d.id === "demo-dl-personal"
-        )?.completed;
-      })
-      .toBe(true);
+    const { workspace } = JSON.parse(await caseRes.text());
+    expect(workspace.clientStatements.at(-1)).toMatchObject({
+      response: "Sent via certified mail and email on December 3.",
+      status: "unverified",
+    });
   });
 });

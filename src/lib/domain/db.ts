@@ -26,6 +26,7 @@ import type {
   AuditEvent,
   ClarificationQuestion,
   ClientNextStep,
+  ClientProfile,
   ClientRoleAssessment,
   ContradictionFlag,
   CoverageSummary,
@@ -38,6 +39,7 @@ import type {
   LegalDraft,
   LegalDraftFormatStyle,
   LegalDraftTaskType,
+  LinkedClient,
   Matter,
   MatterChatMessage,
   MatterDeadline,
@@ -55,6 +57,14 @@ import type {
   VerificationStatus,
 } from "./types";
 
+import {
+  CLIENT_WORK_KINDS,
+  listClientStatements,
+  listTimelineEntries,
+  listWorkItems,
+} from "./case-activity";
+import { caseTitle, isPlaceholderTitle } from "./case-title";
+
 export { getDataDir, getOriginalsDir, getUploadsDir, getWorkingDir };
 
 const globalForDb = globalThis as unknown as {
@@ -69,7 +79,7 @@ const globalForDb = globalThis as unknown as {
  * on globalThis and survives dev hot reloads, so without this a running server
  * would keep using the old schema until restarted.
  */
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 15;
 
 async function ensureColumns(
   db: DbClient,
@@ -102,6 +112,68 @@ async function ensureColumns(
       }
     }
   }
+}
+
+/** Case numbers read MAT-26084: the two digit year, then a running number. */
+async function nextCaseNumber(db: DbClient, createdAt: string): Promise<string> {
+  const year = /^\d{2}(\d{2})/.exec(createdAt)?.[1] ?? "00";
+  const prefix = `MAT-${year}`;
+  const rows = await db.all(
+    "SELECT case_number FROM matters WHERE case_number LIKE ?",
+    `${prefix}%`
+  );
+  const highest = rows.reduce((max, r) => {
+    const n = Number(String(r.case_number).slice(prefix.length));
+    return Number.isInteger(n) && n > max ? n : max;
+  }, 0);
+  return `${prefix}${String(highest + 1).padStart(3, "0")}`;
+}
+
+/** Gives cases from before case numbers existed one each, oldest first. */
+async function assignMissingCaseNumbers(db: DbClient) {
+  const rows = await db.all(
+    "SELECT * FROM matters WHERE case_number IS NULL ORDER BY created_at ASC, id ASC"
+  );
+  for (const r of rows) {
+    const matter = mapMatterRow(r);
+    const isPlaceholder = isPlaceholderTitle(matter.title);
+    await db.run(
+      "UPDATE matters SET case_number = ?, title = ?, title_source = ? WHERE id = ? AND case_number IS NULL",
+      await nextCaseNumber(db, matter.createdAt),
+      isPlaceholder ? caseTitle(matter) : matter.title,
+      isPlaceholder ? "auto" : "user",
+      matter.id
+    );
+  }
+}
+
+/** Audit entries can be added but never changed or removed, whoever asks. */
+async function protectAuditLog(db: DbClient) {
+  if (db.dialect === "sqlite") {
+    await db.exec(`
+      CREATE TRIGGER IF NOT EXISTS security_audit_no_update
+      BEFORE UPDATE ON security_audit_logs
+      BEGIN SELECT RAISE(ABORT, 'The audit log is append-only'); END;
+      CREATE TRIGGER IF NOT EXISTS security_audit_no_delete
+      BEFORE DELETE ON security_audit_logs
+      BEGIN SELECT RAISE(ABORT, 'The audit log is append-only'); END;
+    `);
+    return;
+  }
+  const existing = await db.get(
+    `SELECT 1 FROM pg_trigger
+     WHERE tgname = 'security_audit_append_only'
+       AND tgrelid = 'security_audit_logs'::regclass LIMIT 1`
+  );
+  if (existing) return;
+  await db.exec(`
+    CREATE OR REPLACE FUNCTION security_audit_append_only() RETURNS trigger AS $$
+    BEGIN RAISE EXCEPTION 'The audit log is append-only'; END;
+    $$ LANGUAGE plpgsql;
+    CREATE TRIGGER security_audit_append_only
+    BEFORE UPDATE OR DELETE ON security_audit_logs
+    FOR EACH ROW EXECUTE FUNCTION security_audit_append_only();
+  `);
 }
 
 async function initSchema(db: DbClient) {
@@ -315,6 +387,7 @@ async function initSchema(db: DbClient) {
       role TEXT NOT NULL,
       content TEXT NOT NULL,
       citations_json TEXT,
+      attachments_json TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -372,6 +445,146 @@ async function initSchema(db: DbClient) {
       expires_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS timeline_entries (
+      id TEXT PRIMARY KEY,
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL DEFAULT 'event',
+      target_fact_id TEXT,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      event_date TEXT,
+      status TEXT NOT NULL DEFAULT 'pending_review',
+      created_by_user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      reviewed_by_user_id TEXT,
+      reviewed_at TEXT,
+      response_note TEXT,
+      previous_json TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS client_statements (
+      id TEXT PRIMARY KEY,
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      question_key TEXT NOT NULL,
+      question TEXT NOT NULL,
+      response TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'unverified',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS work_items (
+      id TEXT PRIMARY KEY,
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      due_date TEXT,
+      ref_type TEXT,
+      ref_id TEXT,
+      created_by_user_id TEXT,
+      completed_by_user_id TEXT,
+      completed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS case_messages (
+      id TEXT PRIMARY KEY,
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      sender_user_id TEXT NOT NULL,
+      sender_name TEXT NOT NULL,
+      sender_role TEXT NOT NULL,
+      body TEXT NOT NULL,
+      attachment_ids_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS case_message_reads (
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      last_read_at TEXT NOT NULL,
+      PRIMARY KEY (matter_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS assistant_state (
+      user_id TEXT NOT NULL,
+      matter_id TEXT NOT NULL,
+      state_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, matter_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS support_requests (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      topic TEXT NOT NULL,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL,
+      handled_by_user_id TEXT,
+      handled_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS service_requests (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      matter_id TEXT,
+      plan_id TEXT NOT NULL,
+      price_cents BIGINT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'requested',
+      checkout_session_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS subscriptions (
+      user_id TEXT PRIMARY KEY,
+      plan_id TEXT,
+      status TEXT NOT NULL,
+      stripe_customer_id TEXT,
+      stripe_subscription_id TEXT,
+      current_period_end TEXT,
+      cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+      last_event_at BIGINT NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS billing_events (
+      id TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS reminder_log (
+      dedupe_key TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      matter_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS share_requests (
+      id TEXT PRIMARY KEY,
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      requested_by_user_id TEXT NOT NULL,
+      attorney_email TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      decided_by_user_id TEXT,
+      decided_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_share_requests_matter ON share_requests(matter_id, status);
+    CREATE INDEX IF NOT EXISTS idx_timeline_entries_matter ON timeline_entries(matter_id, event_date);
+    CREATE INDEX IF NOT EXISTS idx_client_statements_matter ON client_statements(matter_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_work_items_matter ON work_items(matter_id, status);
+    CREATE INDEX IF NOT EXISTS idx_case_messages_matter ON case_messages(matter_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_support_requests_status ON support_requests(status, created_at);
     CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash);
     CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user_id ON oauth_accounts(user_id);
     CREATE INDEX IF NOT EXISTS idx_deadlines_matter_date ON matter_deadlines(matter_id, due_date);
@@ -400,7 +613,15 @@ async function initSchema(db: DbClient) {
     { column: "client_next_steps_json", definition: "TEXT" },
     { column: "client_role_json", definition: "TEXT" },
     { column: "opposing_party_json", definition: "TEXT" },
+    { column: "case_number", definition: "TEXT" },
+    { column: "docket_number", definition: "TEXT" },
+    { column: "court_name", definition: "TEXT" },
+    { column: "title_source", definition: "TEXT NOT NULL DEFAULT 'auto'" },
   ]);
+  await assignMissingCaseNumbers(db);
+  await db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_matters_case_number ON matters(case_number)"
+  );
 
   // Must run after the owner_user_id migration: older databases lack the column.
   await db.exec(
@@ -412,6 +633,8 @@ async function initSchema(db: DbClient) {
     { column: "unreadable_pages_json", definition: "TEXT" },
     { column: "ocr_pages_json", definition: "TEXT" },
     { column: "original_path", definition: "TEXT" },
+    { column: "description", definition: "TEXT" },
+    { column: "replaces_document_id", definition: "TEXT" },
   ]);
 
   await ensureColumns(db, "document_pages", [
@@ -424,7 +647,25 @@ async function initSchema(db: DbClient) {
     { column: "address", definition: "TEXT" },
     { column: "avatar_data_url", definition: "TEXT" },
     { column: "preferences_json", definition: "TEXT" },
+    { column: "is_super_admin", definition: "INTEGER NOT NULL DEFAULT 0" },
   ]);
+
+  await ensureColumns(db, "matter_drafts", [
+    { column: "approved_by_user_id", definition: "TEXT" },
+    { column: "approved_at", definition: "TEXT" },
+  ]);
+
+  await ensureColumns(db, "matter_chat_messages", [
+    { column: "attachments_json", definition: "TEXT" },
+  ]);
+
+  await ensureColumns(db, "security_audit_logs", [
+    { column: "target_user_id", definition: "TEXT" },
+    { column: "previous_value", definition: "TEXT" },
+    { column: "new_value", definition: "TEXT" },
+    { column: "result", definition: "TEXT NOT NULL DEFAULT 'success'" },
+  ]);
+  await protectAuditLog(db);
 
   await ensureColumns(db, "analysis_jobs", [
     { column: "needs_continuation", definition: "INTEGER NOT NULL DEFAULT 0" },
@@ -618,7 +859,13 @@ export async function setClientRoleAssessment(
     new Date().toISOString(),
     id
   );
-  return res.changes ? getMatter(id) : null;
+  const matter = res.changes ? await getMatter(id) : null;
+  if (!matter || matter.titleSource !== "auto") return matter;
+  // A name the app gave the case lists the side bringing it first.
+  const title = caseTitle(matter);
+  if (title === matter.title) return matter;
+  await db.run("UPDATE matters SET title = ? WHERE id = ?", title, id);
+  return { ...matter, title };
 }
 
 /** Stores (or clears, with null) the assessment of who the opposing party is. */
@@ -640,6 +887,10 @@ function mapMatterRow(r: Record<string, unknown>): Matter {
   return {
     id: String(r.id),
     title: String(r.title),
+    titleSource: r.title_source === "user" ? "user" : "auto",
+    caseNumber: r.case_number ? String(r.case_number) : undefined,
+    docketNumber: r.docket_number ? String(r.docket_number) : undefined,
+    courtName: r.court_name ? String(r.court_name) : undefined,
     clientName: String(r.client_name),
     clientEmail: String(r.client_email),
     opposingParty: String(r.opposing_party),
@@ -707,6 +958,10 @@ function mapDocumentRow(r: Record<string, unknown>): UploadedDocument {
     originalPath: r.original_path ? String(r.original_path) : undefined,
     storagePath: String(r.storage_path),
     uploadedAt: String(r.uploaded_at),
+    description: r.description ? String(r.description) : undefined,
+    replacesDocumentId: r.replaces_document_id
+      ? String(r.replaces_document_id)
+      : undefined,
   };
 }
 
@@ -810,11 +1065,19 @@ export function computeTrustMetrics(
     provenancePassRate,
     unresolvedContradictions: contradictions.filter((c) => !c.resolved).length,
     pendingClarifications: questions.filter((q) => q.status === "pending").length,
+    totalClarifications: questions.length,
   };
 }
 
-export async function createMatter(matter: Matter): Promise<Matter> {
+export async function createMatter(input: Matter): Promise<Matter> {
   const db = await getDb();
+  const titleSource =
+    input.titleSource ?? (isPlaceholderTitle(input.title) ? "auto" : "user");
+  const matter: Matter = {
+    ...input,
+    titleSource,
+    title: titleSource === "auto" ? caseTitle(input) : input.title,
+  };
   await db.run(
     `INSERT INTO matters (
       id, title, client_name, client_email, opposing_party, opposing_aliases_json,
@@ -852,10 +1115,28 @@ export async function createMatter(matter: Matter): Promise<Matter> {
     matter.createdAt,
     matter.updatedAt
   );
+  // Two cases opened at once can pick the same number; the index refuses one.
+  let caseNumber: string | undefined;
+  for (let attempt = 0; !caseNumber; attempt++) {
+    const candidate = await nextCaseNumber(db, matter.createdAt);
+    try {
+      await db.run(
+        "UPDATE matters SET case_number = ?, title_source = ?, docket_number = ?, court_name = ? WHERE id = ?",
+        candidate,
+        titleSource,
+        matter.docketNumber ?? null,
+        matter.courtName ?? null,
+        matter.id
+      );
+      caseNumber = candidate;
+    } catch (err) {
+      if (attempt >= 5) throw err;
+    }
+  }
   if (matter.ownerUserId) {
     await grantMatterAccess(matter.id, matter.ownerUserId, "owner");
   }
-  return matter;
+  return { ...matter, caseNumber };
 }
 
 export async function getMatter(id: string): Promise<Matter | null> {
@@ -876,6 +1157,10 @@ export async function updateMatterFields(
     Pick<
       Matter,
       | "title"
+      | "titleSource"
+      | "docketNumber"
+      | "courtName"
+      | "clientSummary"
       | "opposingParty"
       | "opposingAliases"
       | "opposingPartyAssessment"
@@ -900,15 +1185,22 @@ export async function updateMatterFields(
     ...patch,
     updatedAt: new Date().toISOString(),
   };
+  // A name someone chose stays; a generated one follows what is known.
+  if (next.titleSource !== "user") next.title = caseTitle(next);
   const db = await getDb();
   await db.run(
     `UPDATE matters SET
-      title = ?, opposing_party = ?, opposing_aliases_json = ?, opposing_party_json = ?,
+      title = ?, title_source = ?, docket_number = ?, court_name = ?, client_summary = ?,
+      opposing_party = ?, opposing_aliases_json = ?, opposing_party_json = ?,
       stage = ?, urgency = ?, conflict_status = ?, conflict_notes = ?,
       extraction_provider = ?, governing_law = ?, venue_or_arbitration = ?,
       cure_period_days = ?, liability_cap_cents = ?, legal_plan_json = ?, client_next_steps_json = ?, updated_at = ?
      WHERE id = ?`,
     next.title,
+    next.titleSource ?? "auto",
+    next.docketNumber ?? null,
+    next.courtName ?? null,
+    next.clientSummary,
     next.opposingParty,
     JSON.stringify(next.opposingAliases || []),
     next.opposingPartyAssessment ? JSON.stringify(next.opposingPartyAssessment) : null,
@@ -1080,6 +1372,31 @@ export async function updateDocumentScanResult(
  * Updates document metadata/status while leaving previously checkpointed
  * `document_pages` rows intact (used for mid-PDF resume checkpoints or partial failures).
  */
+/** Notes people write about a file. The file itself is never changed. */
+export async function updateDocumentDetails(
+  matterId: string,
+  docId: string,
+  details: { description?: string; replacesDocumentId?: string }
+): Promise<void> {
+  const db = await getDb();
+  if (details.description !== undefined) {
+    await db.run(
+      "UPDATE documents SET description = ? WHERE id = ? AND matter_id = ?",
+      details.description || null,
+      docId,
+      matterId
+    );
+  }
+  if (details.replacesDocumentId) {
+    await db.run(
+      "UPDATE documents SET replaces_document_id = ? WHERE id = ? AND matter_id = ?",
+      details.replacesDocumentId,
+      docId,
+      matterId
+    );
+  }
+}
+
 export async function updateDocumentStatusOnly(
   docId: string,
   updates: {
@@ -1577,6 +1894,17 @@ const CLIENT_HIDDEN_AUDIT_ACTIONS = new Set([
   "CONFLICT_CLEARED_BY_ATTORNEY",
 ]);
 
+/**
+ * Clients see a document once counsel has approved it and shared it. Drafts a
+ * client made before drafting moved to the legal team stay theirs to open.
+ */
+export function isDeliveredToClient(draft: LegalDraft, clientId: string): boolean {
+  return (
+    draft.visibility !== "attorney_only" &&
+    (draft.status === "ready_for_submission" || draft.createdByUserId === clientId)
+  );
+}
+
 /** The workspace as the given user may see it (clients get redacted work product). */
 export async function getMatterWorkspaceForUser(
   matterId: string,
@@ -1605,7 +1933,8 @@ export async function getMatterWorkspaceForUser(
     auditEvents: ws.auditEvents.filter(
       (ev) => !CLIENT_HIDDEN_AUDIT_ACTIONS.has(ev.action)
     ),
-    drafts: (ws.drafts || []).filter((d) => d.visibility !== "attorney_only"),
+    drafts: (ws.drafts || []).filter((d) => isDeliveredToClient(d, user.id)),
+    workItems: (ws.workItems || []).filter((w) => CLIENT_WORK_KINDS.includes(w.kind)),
   };
 }
 
@@ -1791,7 +2120,7 @@ function mapAnalysisJobRow(
     }
     return {
       running: true,
-      phase: "Scan stalled — resuming remaining files...",
+      phase: "Reading the remaining files...",
       startedAt: String(r.started_at || new Date().toISOString()),
       queuedRuns: Number(r.queued_runs || 0),
       needsContinuation: true,
@@ -1853,6 +2182,9 @@ export async function getMatterWorkspace(
     deadlines,
     drafts,
     analysisJob,
+    timelineEntries,
+    clientStatements,
+    workItems,
   ] = await Promise.all([
     listDocumentsByMatter(matterId),
     listPagesByMatter(matterId),
@@ -1868,6 +2200,9 @@ export async function getMatterWorkspace(
     listDeadlinesByMatter(matterId),
     listDraftsByMatter(matterId),
     getEffectiveMatterAnalysisStatus(matterId),
+    listTimelineEntries(matterId),
+    listClientStatements(matterId),
+    listWorkItems(matterId),
   ]);
 
   const elements: DisputeElementAssessment[] = elementRows.map((r) => ({
@@ -1904,6 +2239,9 @@ export async function getMatterWorkspace(
     timings,
     deadlines,
     drafts,
+    timelineEntries,
+    clientStatements,
+    workItems,
     metrics,
     analysisJob,
   };
@@ -2188,6 +2526,9 @@ export async function listChatMessages(
     citations: r.citations_json
       ? (JSON.parse(String(r.citations_json)) as SourceQuoteAnchor[])
       : undefined,
+    attachments: r.attachments_json
+      ? (JSON.parse(String(r.attachments_json)) as MatterChatMessage["attachments"])
+      : undefined,
     createdAt: String(r.created_at),
   }));
 }
@@ -2197,14 +2538,16 @@ export async function insertChatMessage(
 ): Promise<MatterChatMessage> {
   const db = await getDb();
   await db.run(
-    `INSERT INTO matter_chat_messages (id, matter_id, user_id, role, content, citations_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO matter_chat_messages (
+       id, matter_id, user_id, role, content, citations_json, attachments_json, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     msg.id,
     msg.matterId,
     msg.userId,
     msg.role,
     msg.content,
     msg.citations && msg.citations.length > 0 ? JSON.stringify(msg.citations) : null,
+    msg.attachments?.length ? JSON.stringify(msg.attachments) : null,
     msg.createdAt
   );
   return msg;
@@ -2222,12 +2565,88 @@ export async function clearChatMessages(
   );
 }
 
+/**
+ * Client accounts linked to each matter. The link is the account itself (as
+ * matter owner, or through matter_access), never a matching name or email.
+ */
+async function listLinkedClientsByMatter(): Promise<Map<string, LinkedClient[]>> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT links.matter_id, u.id, u.full_name, u.email
+     FROM (
+       SELECT id AS matter_id, owner_user_id AS user_id
+       FROM matters WHERE owner_user_id IS NOT NULL
+       UNION
+       SELECT matter_id, user_id
+       FROM matter_access WHERE access_role IN ('owner', 'viewer')
+     ) links
+     JOIN users u ON u.id = links.user_id
+     WHERE u.role = 'client'
+     ORDER BY u.full_name ASC, u.id ASC`
+  );
+  const byMatter = new Map<string, LinkedClient[]>();
+  for (const r of rows) {
+    const matterId = String(r.matter_id);
+    const list = byMatter.get(matterId) ?? [];
+    list.push({
+      id: String(r.id),
+      fullName: String(r.full_name),
+      email: String(r.email),
+    });
+    byMatter.set(matterId, list);
+  }
+  return byMatter;
+}
+
+/**
+ * A client's account details, or null unless the user and the client share at
+ * least one matter. Callers can't tell an unknown client from someone else's.
+ */
+export async function getClientProfileForUser(
+  user: UserAccount,
+  clientId: string
+): Promise<ClientProfile | null> {
+  if (user.role !== "attorney" && user.role !== "staff") return null;
+  const db = await getDb();
+  const row = await db.get(
+    `SELECT u.id, u.full_name, u.email, u.avatar_data_url, u.is_active,
+            u.created_at, u.last_login_at
+     FROM users u
+     WHERE u.id = ? AND u.role = 'client' AND EXISTS (
+       SELECT 1 FROM matters m
+       WHERE (m.owner_user_id = u.id OR EXISTS (
+           SELECT 1 FROM matter_access c
+           WHERE c.matter_id = m.id AND c.user_id = u.id
+             AND c.access_role IN ('owner', 'viewer')))
+         AND (m.owner_user_id = ? OR EXISTS (
+           SELECT 1 FROM matter_access a
+           WHERE a.matter_id = m.id AND a.user_id = ?))
+     )
+     LIMIT 1`,
+    clientId,
+    user.id,
+    user.id
+  );
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    fullName: String(row.full_name),
+    email: String(row.email),
+    avatarDataUrl: row.avatar_data_url ? String(row.avatar_data_url) : undefined,
+    isActive: Number(row.is_active) === 1,
+    createdAt: String(row.created_at),
+    lastLoginAt: row.last_login_at ? String(row.last_login_at) : undefined,
+  };
+}
+
 export async function listMatterQueue(
   user?: UserAccount | null
 ): Promise<MatterQueueItem[]> {
-  const [matters, activeJobs] = await Promise.all([
+  const seesClients = user?.role === "attorney" || user?.role === "staff";
+  const [matters, activeJobs, linkedClients] = await Promise.all([
     listMatters(),
     listActiveAnalysisJobsMap(),
+    seesClients ? listLinkedClientsByMatter() : null,
   ]);
   const isAdmin = user?.role === "admin";
   const ownerMap = new Map<string, MatterOwnerSummary>();
@@ -2285,6 +2704,7 @@ export async function listMatterQueue(
       nextDeadlineDate,
       analysisJob: getMatterAnalysisStatus(m.id) ?? activeJobs.get(m.id),
       ...(isAdmin && m.ownerUserId ? { owner: ownerMap.get(m.ownerUserId) } : {}),
+      ...(linkedClients ? { clients: linkedClients.get(m.id) ?? [] } : {}),
     });
   }
   return items;
@@ -2398,21 +2818,6 @@ export async function hasRecentSecurityEvent(params: {
   return Boolean(row);
 }
 
-export async function listAllUsersWithMatterCounts(): Promise<
-  Array<UserAccount & { ownedMatterCount: number }>
-> {
-  const db = await getDb();
-  const rows = await db.all(
-    `SELECT u.*, (SELECT COUNT(*) FROM matters m WHERE m.owner_user_id = u.id) AS owned_matter_count
-     FROM users u
-     ORDER BY u.created_at DESC`
-  );
-  return rows.map((r) => ({
-    ...mapUserRow(r),
-    ownedMatterCount: Number(r.owned_matter_count || 0),
-  }));
-}
-
 export async function updateUserAdminFields(
   userId: string,
   patch: { role?: UserRole; isActive?: boolean }
@@ -2443,7 +2848,11 @@ export async function logSecurityEvent(params: {
   userId?: string;
   eventType: string;
   targetMatterId?: string;
+  targetUserId?: string;
   detail: string;
+  previousValue?: string;
+  newValue?: string;
+  result?: "success" | "denied" | "failed";
 }): Promise<SecurityAuditLog> {
   const db = await getDb();
   const entry: SecurityAuditLog = {
@@ -2451,18 +2860,28 @@ export async function logSecurityEvent(params: {
     userId: params.userId,
     eventType: params.eventType,
     targetMatterId: params.targetMatterId,
+    targetUserId: params.targetUserId,
     detail: params.detail,
+    previousValue: params.previousValue,
+    newValue: params.newValue,
+    result: params.result ?? (/DENIED/.test(params.eventType) ? "denied" : "success"),
     createdAt: new Date().toISOString(),
   };
   await db.run(
-    `INSERT INTO security_audit_logs (id, user_id, event_type, target_matter_id, detail, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO security_audit_logs (
+       id, user_id, event_type, target_matter_id, detail, created_at,
+       target_user_id, previous_value, new_value, result
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     entry.id,
     entry.userId ?? null,
     entry.eventType,
     entry.targetMatterId ?? null,
     entry.detail,
-    entry.createdAt
+    entry.createdAt,
+    entry.targetUserId ?? null,
+    entry.previousValue ?? null,
+    entry.newValue ?? null,
+    entry.result ?? "success"
   );
   return entry;
 }
@@ -2470,7 +2889,12 @@ export async function logSecurityEvent(params: {
 export async function listSecurityLogs(limit = 50): Promise<SecurityAuditLog[]> {
   const db = await getDb();
   const rows = await db.all(
-    "SELECT * FROM security_audit_logs ORDER BY created_at DESC LIMIT ?",
+    `SELECT l.*, a.email AS actor_email, t.email AS target_email, m.title AS matter_title
+     FROM security_audit_logs l
+     LEFT JOIN users a ON a.id = l.user_id
+     LEFT JOIN users t ON t.id = l.target_user_id
+     LEFT JOIN matters m ON m.id = l.target_matter_id
+     ORDER BY l.created_at DESC LIMIT ?`,
     limit
   );
   return rows.map((r) => ({
@@ -2478,7 +2902,14 @@ export async function listSecurityLogs(limit = 50): Promise<SecurityAuditLog[]> 
     userId: r.user_id ? String(r.user_id) : undefined,
     eventType: String(r.event_type),
     targetMatterId: r.target_matter_id ? String(r.target_matter_id) : undefined,
+    targetUserId: r.target_user_id ? String(r.target_user_id) : undefined,
     detail: String(r.detail),
+    previousValue: r.previous_value ? String(r.previous_value) : undefined,
+    newValue: r.new_value ? String(r.new_value) : undefined,
+    result: String(r.result || "success") as SecurityAuditLog["result"],
+    actorEmail: r.actor_email ? String(r.actor_email) : undefined,
+    targetEmail: r.target_email ? String(r.target_email) : undefined,
+    matterTitle: r.matter_title ? String(r.matter_title) : undefined,
     createdAt: String(r.created_at),
   }));
 }
@@ -2499,6 +2930,7 @@ export function mapUserRow(r: Record<string, unknown>): UserAccount {
     hasPassword:
       Boolean(r.password_hash) && String(r.password_algo || "") !== "oauth-only",
     isActive: Boolean(r.is_active),
+    isSuperAdmin: String(r.role) === "admin" && Boolean(r.is_super_admin),
     createdAt: String(r.created_at),
     lastLoginAt: r.last_login_at ? String(r.last_login_at) : undefined,
   };
@@ -2520,6 +2952,8 @@ function mapDraftRow(r: Record<string, unknown>): LegalDraft {
     visibility: String(r.visibility || "shared") as LegalDraft["visibility"],
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
+    approvedByUserId: r.approved_by_user_id ? String(r.approved_by_user_id) : undefined,
+    approvedAt: r.approved_at ? String(r.approved_at) : undefined,
   };
 }
 
@@ -2553,8 +2987,9 @@ export async function upsertDraft(draft: LegalDraft): Promise<LegalDraft> {
     `INSERT INTO matter_drafts (
       id, matter_id, task_type, title, format_style, metadata_json,
       sections_json, citations_json, provider_used, status,
-      created_by_user_id, visibility, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      created_by_user_id, visibility, created_at, updated_at,
+      approved_by_user_id, approved_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       title = excluded.title,
       format_style = excluded.format_style,
@@ -2563,6 +2998,8 @@ export async function upsertDraft(draft: LegalDraft): Promise<LegalDraft> {
       citations_json = excluded.citations_json,
       status = excluded.status,
       visibility = excluded.visibility,
+      approved_by_user_id = excluded.approved_by_user_id,
+      approved_at = excluded.approved_at,
       updated_at = excluded.updated_at`,
     draft.id,
     draft.matterId,
@@ -2577,7 +3014,9 @@ export async function upsertDraft(draft: LegalDraft): Promise<LegalDraft> {
     draft.createdByUserId ?? null,
     draft.visibility,
     draft.createdAt,
-    draft.updatedAt
+    draft.updatedAt,
+    draft.approvedByUserId ?? null,
+    draft.approvedAt ?? null
   );
   return draft;
 }

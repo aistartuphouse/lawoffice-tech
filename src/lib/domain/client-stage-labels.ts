@@ -6,7 +6,8 @@ export interface ClientStageDisplay {
   badgeClass: string;
 }
 
-const CLIENT_STAGE_DISPLAY: Record<MatterStage, ClientStageDisplay> = {
+/** Null: nothing to tell the client while an attorney is simply reviewing. */
+const CLIENT_STAGE_DISPLAY: Record<MatterStage, ClientStageDisplay | null> = {
   triage: {
     label: "Submitted for Review",
     description: "Your case details have been received and queued for review.",
@@ -27,11 +28,7 @@ const CLIENT_STAGE_DISPLAY: Record<MatterStage, ClientStageDisplay> = {
     description: "Your legal team is completing standard initial checks.",
     badgeClass: "bg-sky-500/20 text-[#00A8FF] border-sky-400/35",
   },
-  attorney_review: {
-    label: "With Legal Team",
-    description: "An attorney is reviewing your records and prepared timeline.",
-    badgeClass: "bg-sky-500/20 text-[#00A8FF] border-sky-400/35",
-  },
+  attorney_review: null,
   client_clarification: {
     label: "Waiting for Your Reply",
     description: "Your legal team has follow-up questions for you to answer.",
@@ -49,14 +46,8 @@ const CLIENT_STAGE_DISPLAY: Record<MatterStage, ClientStageDisplay> = {
   },
 };
 
-export function getClientStageDisplay(stage: MatterStage): ClientStageDisplay {
-  return (
-    CLIENT_STAGE_DISPLAY[stage] ?? {
-      label: stage.replace(/_/g, " "),
-      description: "Case status update.",
-      badgeClass: "bg-sky-500/20 text-[#00A8FF] border-sky-400/35",
-    }
-  );
+export function getClientStageDisplay(stage: MatterStage): ClientStageDisplay | null {
+  return CLIENT_STAGE_DISPLAY[stage] ?? null;
 }
 
 /** Status colour for client-facing badges; matches the `.lot-chip` tones. */

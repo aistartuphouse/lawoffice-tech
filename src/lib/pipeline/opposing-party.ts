@@ -5,6 +5,7 @@ import type {
   SourceQuoteAnchor,
   UploadedDocument,
 } from "@/lib/domain/types";
+import { caseTitle, isPlaceholderTitle } from "@/lib/domain/case-title";
 import { resolveEffectiveProvider } from "@/lib/domain/runtime-config";
 import { callAiForJson, neutralizeBlockMarkers, type LiveAiProvider } from "./extractor";
 import { verifyQuoteAnchor } from "./provenance";
@@ -178,14 +179,10 @@ export function buildMatterUpdateForOpposingParty(
     clientSummary: matter.clientSummary,
   });
 
-  const shouldUpdateTitle =
-    matter.title.includes(PENDING_OPPOSING_PARTY) ||
-    matter.title.endsWith("— New Case Matter") ||
-    matter.title.endsWith("— Case Matter");
-
-  const nextTitle = shouldUpdateTitle
-    ? `${matter.clientName} v. ${assessment.name}`
-    : matter.title;
+  const nextTitle =
+    matter.titleSource === "auto" || isPlaceholderTitle(matter.title)
+      ? caseTitle({ ...matter, opposingParty: assessment.name })
+      : matter.title;
 
   const conflictStatus =
     matter.conflictStatus === "conflict_confirmed"

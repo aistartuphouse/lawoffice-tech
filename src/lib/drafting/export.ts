@@ -19,6 +19,7 @@ import {
   sanitizeText,
   wrapText,
 } from "@/lib/export/pdf-layout";
+import type { TextRun } from "@/lib/text/markdown";
 import { LEGAL_TASK_CATALOG, type LegalTaskSpec } from "./task-catalog";
 
 function slug(text: string): string {
@@ -478,7 +479,7 @@ export async function buildDraftPdf(draft: LegalDraft): Promise<Uint8Array> {
   const pages = doc.getPages();
   const total = pages.length;
   pages.forEach((page, i) => {
-    const label = sanitizeText(fonts.body, `${draft.title}  —  Page ${i + 1} of ${total}`);
+    const label = sanitizeText(fonts.body, `${draft.title}  |  Page ${i + 1} of ${total}`);
     const labelW = fonts.body.widthOfTextAtSize(label, 9);
     page.drawLine({
       start: { x: MARGIN_X, y: 40 },
@@ -502,6 +503,7 @@ export async function buildDraftPdf(draft: LegalDraft): Promise<Uint8Array> {
 
 function xmlEsc(s: string): string {
   return s
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -509,32 +511,55 @@ function xmlEsc(s: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function wPara(
-  text: string,
-  opts: {
-    bold?: boolean;
-    center?: boolean;
-    sizeHalfPt?: number;
-    spaceAfter?: number;
-    spaceBefore?: number;
-    bottomBorder?: boolean;
-  } = {}
-): string {
-  const sz = opts.sizeHalfPt ?? 24; // 12pt
-  const jc = opts.center ? `<w:jc w:val="center"/>` : "";
-  const spacing = `<w:spacing w:before="${opts.spaceBefore ?? 0}" w:after="${
-    opts.spaceAfter ?? 120
-  }" w:line="276" w:lineRule="auto"/>`;
-  const border = opts.bottomBorder
-    ? `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="111111"/></w:pBdr>`
-    : "";
-  const rPr = `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>${
-    opts.bold ? "<w:b/>" : ""
-  }</w:rPr>`;
-  return `<w:p><w:pPr>${jc}${spacing}${border}</w:pPr><w:r>${rPr}<w:t xml:space="preserve">${xmlEsc(
-    text
-  )}</w:t></w:r></w:p>`;
+interface ParagraphOptions {
+  center?: boolean;
+  sizeHalfPt?: number;
+  spaceAfter?: number;
+  spaceBefore?: number;
+  bottomBorder?: boolean;
+  indent?: number;
+  hanging?: number;
+  /** Keeps a heading on the same page as what follows it. */
+  keepNext?: boolean;
 }
+
+export function docxParagraph(runs: TextRun[], opts: ParagraphOptions = {}): string {
+  const sz = opts.sizeHalfPt ?? 24; // 12pt
+  // Word wants these in this order.
+  const pPr = [
+    opts.keepNext && "<w:keepNext/>",
+    opts.bottomBorder &&
+      `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="4" w:color="111111"/></w:pBdr>`,
+    `<w:spacing w:before="${opts.spaceBefore ?? 0}" w:after="${opts.spaceAfter ?? 120}" w:line="276" w:lineRule="auto"/>`,
+    opts.indent !== undefined &&
+      `<w:ind w:left="${opts.indent}" w:hanging="${opts.hanging ?? 0}"/>`,
+    opts.center && `<w:jc w:val="center"/>`,
+  ]
+    .filter(Boolean)
+    .join("");
+  const body = runs
+    .map((r) => {
+      const rPr = `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${
+        r.bold ? "<w:b/>" : ""
+      }${r.italic ? "<w:i/>" : ""}<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr>`;
+      const text = r.text
+        .split(/(\n|\t)/)
+        .map((part) =>
+          part === "\n"
+            ? "<w:br/>"
+            : part === "\t"
+              ? "<w:tab/>"
+              : part && `<w:t xml:space="preserve">${xmlEsc(part)}</w:t>`
+        )
+        .join("");
+      return `<w:r>${rPr}${text}</w:r>`;
+    })
+    .join("");
+  return `<w:p><w:pPr>${pPr}</w:pPr>${body}</w:p>`;
+}
+
+const wPara = (text: string, { bold, ...opts }: ParagraphOptions & { bold?: boolean } = {}) =>
+  docxParagraph([{ text, bold }], opts);
 
 function buildCaptionTableXml(draft: LegalDraft): string {
   const m = draft.metadata;
@@ -762,6 +787,11 @@ export function buildDraftDocx(draft: LegalDraft): Uint8Array {
     }
   }
 
+  return buildDocxPackage(bodyParts.join("\n"));
+}
+
+/** Wraps paragraphs and tables into a complete Word file. */
+export function buildDocxPackage(bodyXml: string): Uint8Array {
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -795,7 +825,7 @@ export function buildDraftDocx(draft: LegalDraft): Uint8Array {
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
-    ${bodyParts.join("\n")}
+    ${bodyXml}
     <w:sectPr>
       <w:pgSz w:w="12240" w:h="15840"/>
       <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>

@@ -1,11 +1,17 @@
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { logAdminCrossAccess, requireMatterAccess } from "@/lib/auth/api-guard";
-import { getDocument } from "@/lib/domain/db";
+import {
+  addAuditEvent,
+  getDocument,
+  getMatterWorkspaceForUser,
+  updateDocumentDetails,
+} from "@/lib/domain/db";
 import {
   isStoredPathAllowed,
   readStoredDocumentBytes,
 } from "@/lib/domain/storage";
+import { contentDisposition } from "@/lib/http";
 
 /**
  * File types that are safe to display in the browser. The type is chosen by us
@@ -28,17 +34,42 @@ const INLINE_SAFE_TYPES: Record<string, string> = {
   ".log": "text/plain; charset=utf-8",
 };
 
-function contentDisposition(
-  disposition: "inline" | "attachment",
-  filename: string
-): string {
-  const asciiFallback =
-    filename.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "") || "document";
-  const encoded = encodeURIComponent(filename).replace(
-    /['()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+/** Corrects the explanation of a file. The file and its history stay as they are. */
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string; docId: string }> }
+) {
+  const { id, docId } = await context.params;
+  const guard = await requireMatterAccess(id);
+  if (guard.error) return guard.error;
+  const doc = await getDocument(id, docId);
+  if (!doc) return NextResponse.json({ error: "Document not found" }, { status: 404 });
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (typeof body.description !== "string") {
+    return NextResponse.json({ error: "Write a description first." }, { status: 400 });
+  }
+  const description = body.description.trim();
+  if (description.length > 1000) {
+    return NextResponse.json(
+      { error: "Keep the description under 1,000 characters." },
+      { status: 400 }
+    );
+  }
+  await updateDocumentDetails(id, docId, { description });
+  await addAuditEvent(
+    id,
+    guard.user.role === "client" ? "client" : "attorney",
+    "DOCUMENT_DESCRIPTION_CHANGED",
+    `${guard.user.fullName} changed the description of "${doc.filename}" from "${doc.description ?? "none"}" to "${description || "none"}".`
   );
-  return `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+  await logAdminCrossAccess({
+    user: guard.user,
+    matter: guard.matter,
+    eventType: "ADMIN_MATTER_MODIFIED",
+    detail: `Changed a file description on "${guard.matter.title}".`,
+  });
+  return NextResponse.json({ workspace: await getMatterWorkspaceForUser(id, guard.user) });
 }
 
 export async function GET(

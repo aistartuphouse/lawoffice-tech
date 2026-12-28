@@ -16,54 +16,63 @@ interface HighlightBox {
 interface PdfPreviewPageProps {
   pdfProxy: unknown;
   pageNumber: number;
-  /** Page width on screen in CSS pixels. Null until the natural size is known. */
+  /** Page width on screen in CSS pixels. Null until the viewer has been measured. */
   width: number | null;
+  /** Height divided by width. */
+  aspect: number;
+  /** The scrolling element. A page is drawn only while it is near its view. */
+  stage: HTMLElement;
   /** Quote to highlight on this page, if any. */
   quote?: string;
-  onNaturalWidth: (widthPt: number) => void;
+  /** Changes each time the quote should be brought into view. */
+  request: string;
+  /** Called with how far down the page the quote starts, from 0 to 1. */
+  onQuoteFound: (pageNumber: number, part: number) => void;
 }
+
+/** The most pixels one page may use. Some phones refuse larger canvases. */
+const MAX_PIXELS = 16_000_000;
 
 /** One PDF page drawn at full screen resolution, with the cited passage marked. */
 export function PdfPreviewPage({
   pdfProxy,
   pageNumber,
   width,
+  aspect,
+  stage,
   quote,
-  onNaturalWidth,
+  request,
+  onQuoteFound,
 }: PdfPreviewPageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const firstBoxRef = useRef<HTMLElement>(null);
-  const [aspect, setAspect] = useState(792 / 612);
+  const paperRef = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
   const [rendered, setRendered] = useState(false);
   const [error, setError] = useState(false);
   const [boxes, setBoxes] = useState<HighlightBox[]>([]);
-  const onNaturalWidthRef = useRef(onNaturalWidth);
-  onNaturalWidthRef.current = onNaturalWidth;
+  const onQuoteFoundRef = useRef(onQuoteFound);
+  onQuoteFoundRef.current = onQuoteFound;
+
+  // One screen ahead and behind stays drawn. Pages further away give their memory back.
+  useEffect(() => {
+    if (!paperRef.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries[entries.length - 1].isIntersecting;
+        setNear(visible);
+        if (!visible) {
+          setRendered(false);
+          setError(false);
+        }
+      },
+      { root: stage, rootMargin: "100% 0px" }
+    );
+    observer.observe(paperRef.current);
+    return () => observer.disconnect();
+  }, [stage]);
 
   useEffect(() => {
-    let cancelled = false;
-    setRendered(false);
-    setError(false);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (pdfProxy as any)
-      .getPage(pageNumber)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .then((page: any) => {
-        if (cancelled) return;
-        const view = page.getViewport({ scale: 1 });
-        setAspect(view.height / view.width);
-        onNaturalWidthRef.current(view.width);
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [pdfProxy, pageNumber]);
-
-  useEffect(() => {
-    if (!width) return;
+    if (!width || !near) return;
     let cancelled = false;
     let task: { cancel: () => void; promise: Promise<void> } | null = null;
 
@@ -73,7 +82,11 @@ export function PdfPreviewPage({
         const page = await (pdfProxy as any).getPage(pageNumber);
         const canvas = canvasRef.current;
         if (cancelled || !canvas) return;
-        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        const ratio = Math.min(
+          window.devicePixelRatio || 1,
+          2,
+          Math.sqrt(MAX_PIXELS / (width! * width! * aspect))
+        );
         const natural = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({
           scale: (width! * ratio) / natural.width,
@@ -103,7 +116,7 @@ export function PdfPreviewPage({
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [pdfProxy, pageNumber, width]);
+  }, [pdfProxy, pageNumber, width, aspect, near]);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,42 +162,35 @@ export function PdfPreviewPage({
   }, [pdfProxy, pageNumber, quote]);
 
   useEffect(() => {
-    if (!rendered || boxes.length === 0) return;
-    const scroller = firstBoxRef.current?.closest<HTMLElement>(".cp-viewer-stage");
-    if (!scroller || !firstBoxRef.current) return;
-    // Scroll only the viewer: scrollIntoView would also move the page behind it.
-    const delta =
-      firstBoxRef.current.getBoundingClientRect().top -
-      scroller.getBoundingClientRect().top;
-    scroller.scrollBy({ top: delta - scroller.clientHeight / 3 });
-  }, [rendered, boxes]);
-
-  if (error) {
-    return (
-      <p role="alert" className="cp-viewer-note bad">
-        This page could not be displayed. You can still download the document.
-      </p>
-    );
-  }
+    if (boxes.length > 0) onQuoteFoundRef.current(pageNumber, boxes[0].top / 100);
+  }, [boxes, request, pageNumber]);
 
   return (
     <div
+      ref={paperRef}
       className="cp-paper cp-paper-pdf"
       data-preview-page={pageNumber}
       style={{ width: width ?? "100%", aspectRatio: `1 / ${aspect}` }}
     >
-      <canvas
-        ref={canvasRef}
-        role="img"
-        aria-label={`Page ${pageNumber}`}
-        className={rendered ? "ready" : undefined}
-      />
-      {!rendered && <span className="cp-paper-loading">Loading page {pageNumber}...</span>}
+      {near && !error && (
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label={`Page ${pageNumber}`}
+          className={rendered ? "ready" : undefined}
+        />
+      )}
+      {error ? (
+        <p role="alert" className="cp-paper-loading">
+          This page could not be displayed. You can still download the document.
+        </p>
+      ) : (
+        !rendered && <span className="cp-paper-loading">Loading page {pageNumber}...</span>
+      )}
       {rendered &&
         boxes.map((box, i) => (
           <mark
             key={i}
-            ref={i === 0 ? firstBoxRef : undefined}
             className="cp-pdf-highlight"
             style={{
               left: `${box.left}%`,

@@ -6,6 +6,7 @@ import {
   formatUpdated,
   getCaseStrength,
   getClientTasks,
+  getCounselTasks,
   getLeverage,
   getRequiredAction,
   getVulnerabilities,
@@ -120,8 +121,9 @@ describe("dates", () => {
     expect(formatUpdated("not a date", NOW)).toBe("Update date unavailable");
   });
 
-  it("derives a short reference from the record id", () => {
-    expect(caseReference("3f2a-77c1-9be0")).toBe("77C19BE0");
+  it("uses the case number, or a short form of the record id before one is assigned", () => {
+    expect(caseReference({ id: "3f2a-77c1-9be0", caseNumber: "MAT-26084" })).toBe("MAT-26084");
+    expect(caseReference({ id: "3f2a-77c1-9be0" })).toBe("77C19BE0");
   });
 });
 
@@ -255,6 +257,79 @@ describe("tasks", () => {
       tone: "bad",
       message: "Send the receipt was due Jun 8.",
     });
+  });
+});
+
+describe("counsel's dashboard", () => {
+  const question = {
+    id: "q1",
+    matterId: "m1",
+    question: "Did you send the notice?",
+    reason: "",
+    status: "pending",
+  } as ClarificationQuestion;
+
+  it("lists the legal team's work, not the client's own reminders", () => {
+    const ws = workspace({
+      questions: [question],
+      facts: [fact({}), fact({ id: "f2", verificationStatus: "attorney_approved" })],
+      deadlines: [
+        deadline({ id: "personal" }),
+        deadline({ id: "official", entryType: "official", dueDate: "2026-08-01" }),
+        deadline({
+          id: "suggested",
+          title: "Mediation",
+          entryType: "client_suggestion",
+          suggestionStatus: "pending_review",
+          dueDate: "2026-07-20",
+        }),
+        deadline({
+          id: "declined",
+          entryType: "client_suggestion",
+          suggestionStatus: "declined",
+        }),
+      ],
+    });
+    const tasks = getCounselTasks(ws, NOW);
+    expect(tasks.map((t) => [t.sourceId, t.canComplete])).toEqual([
+      ["suggested", false],
+      ["official", true],
+      ["review-findings", false],
+      ["questions", false],
+    ]);
+    expect(getRequiredAction(tasks, NOW)).toMatchObject({
+      tone: "warn",
+      message: "Client suggested a date: Mediation, Jul 20.",
+      moreCount: 0,
+    });
+  });
+
+  it("does not press counsel about a question only the client can answer", () => {
+    const tasks = getCounselTasks(workspace({ questions: [question] }), NOW);
+    expect(tasks).toHaveLength(1);
+    expect(getRequiredAction(tasks, NOW)).toBeNull();
+  });
+
+  it("shows the reported hard deadline until it is on the calendar", () => {
+    const matter = { hardDeadlineDate: "2026-06-12", hardDeadlineReason: "Answer due" };
+    expect(getCounselTasks(workspace({ matter }), NOW)[0]).toMatchObject({
+      title: "Answer due",
+      canComplete: false,
+    });
+    const onCalendar = getCounselTasks(
+      workspace({
+        matter,
+        deadlines: [deadline({ entryType: "official", dueDate: "2026-06-12" })],
+      }),
+      NOW
+    );
+    expect(onCalendar.map((t) => t.sourceId)).toEqual(["dl1"]);
+  });
+
+  it("flags unconfirmed AI findings to counsel only", () => {
+    const ws = workspace({ facts: [fact({ verificationStatus: "unverified_inference" })] });
+    expect(getVulnerabilities(ws)).toEqual([]);
+    expect(getVulnerabilities(ws, "counsel")).toMatchObject([{ needsReview: true }]);
   });
 });
 

@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ensureEnvAdminBootstrapped, getCurrentUser } from "@/lib/auth/auth";
 import { safeInternalPath } from "@/lib/auth/oauth";
 import { getOAuthProvidersForUI } from "@/lib/auth/oauth-providers";
+import { LAST_SIGN_IN_COOKIE } from "@/lib/cookie-choice";
 import { AuthScreen } from "@/components/auth/AuthScreen";
 
 export default async function LoginPage({
@@ -24,6 +26,7 @@ export default async function LoginPage({
       nextPath={nextPath}
       providers={providers}
       initialError={params.oauthError}
+      lastUsed={(await cookies()).get(LAST_SIGN_IN_COOKIE)?.value}
     />
   );
 }

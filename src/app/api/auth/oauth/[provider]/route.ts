@@ -42,7 +42,7 @@ export async function GET(
     const dest = new URL(intent === "link" ? nextPath : "/login", origin);
     dest.searchParams.set(
       "oauthError",
-      `${def.name} login is not configured yet. Set ${def.envClientId} and ${def.envClientSecret} (or ENABLE_DEV_OAUTH_MOCK=true locally to test without credentials).`
+      `${def.name} sign-in isn't available right now. Please use your email and password.`
     );
     return NextResponse.redirect(dest);
   }

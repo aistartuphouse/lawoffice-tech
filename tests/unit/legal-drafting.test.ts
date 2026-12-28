@@ -206,6 +206,7 @@ function makeWorkspace(): MatterWorkspace {
       provenancePassRate: 100,
       unresolvedContradictions: 1,
       pendingClarifications: 1,
+      totalClarifications: 1,
     },
   };
 }
@@ -230,10 +231,11 @@ describe("Submittable Legal Drafting Suite (all 11 tasks)", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("exposes all 11 MPT / legal work-product task types", () => {
-    expect(LEGAL_TASK_LIST).toHaveLength(11);
+  it("lists every legal work-product type, with the attorney memo on its own page", () => {
+    expect(LEGAL_TASK_LIST).toHaveLength(12);
+    expect(LEGAL_TASK_LIST.some((t) => t.taskType === "attorney_case_memo")).toBe(false);
     expect(new Set(LEGAL_TASK_LIST.map((t) => t.taskType))).toEqual(
-      new Set(LEGAL_DRAFT_TASK_TYPES)
+      new Set(LEGAL_DRAFT_TASK_TYPES.filter((t) => t !== "attorney_case_memo"))
     );
   });
 
@@ -364,8 +366,13 @@ describe("Submittable Legal Drafting Suite (all 11 tasks)", () => {
     const clientWs = await getMatterWorkspaceForUser(ws.matter.id, clientUser);
     const attorneyWs = await getMatterWorkspaceForUser(ws.matter.id, attorneyUser);
 
-    expect(clientWs?.drafts?.map((d) => d.id)).toEqual([sharedDraft.id]);
+    // Sharing alone isn't enough: an attorney has to approve a document first.
+    expect(clientWs?.drafts).toEqual([]);
     expect(attorneyWs?.drafts).toHaveLength(2);
+
+    await upsertDraft({ ...sharedDraft, status: "ready_for_submission" });
+    const afterApproval = await getMatterWorkspaceForUser(ws.matter.id, clientUser);
+    expect(afterApproval?.drafts?.map((d) => d.id)).toEqual([sharedDraft.id]);
 
     expect(await deleteDraft(ws.matter.id, sharedDraft.id)).toBe(true);
     expect(await listDraftsByMatter(ws.matter.id)).toHaveLength(1);

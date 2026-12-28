@@ -15,7 +15,10 @@ export function useDismissableMenu<T extends HTMLElement = HTMLDivElement>() {
     if (!open) return;
     const items = () =>
       Array.from(
-        rootRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []
+        // Not the picture of a menu that has just closed.
+        rootRef.current?.querySelectorAll<HTMLElement>(
+          '[role^="menuitem"]:not([data-leaving] *)'
+        ) ?? []
       );
     items()[0]?.focus({ preventScroll: true });
 

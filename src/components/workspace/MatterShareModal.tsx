@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { AlertTriangle, Loader2, Trash2, UserPlus, X } from "lucide-react";
-import type { UserRole } from "@/lib/domain/types";
+import React, { useCallback, useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Dialog } from "@/components/ui/Dialog";
+import { relationshipLabel, type AssignableAccess, type CaseRelationship } from "@/lib/admin/directory";
+import type { ShareRequest, UserRole } from "@/lib/domain/types";
 
 interface ShareMember {
   userId: string;
@@ -10,224 +12,239 @@ interface ShareMember {
   fullName: string;
   role: UserRole;
   accessRole: string;
-  grantedAt: string;
 }
 
 interface MatterShareModalProps {
   matterId: string;
   matterTitle: string;
+  /** Filled in for the person who usually comes next, unless they are already on the case. */
   defaultEmail?: string;
+  /** A client's request was approved or declined. */
+  onRequestsChanged?: () => void;
   onClose: () => void;
 }
 
+/** Without a name, no attorney account uses that address yet. */
+type WaitingRequest = ShareRequest & { attorneyName?: string };
+
+const ACCESS: Record<AssignableAccess, [string, string]> = {
+  viewer: ["Client", "They see the client's view, without strategy, internal notes or private drafts."],
+  attorney: ["Attorney", "They see everything on this case and can add or remove people."],
+  staff: ["Staff", "They see everything on this case, including internal notes."],
+};
+
+/** Who can open this case, who a client asked to add, and adding someone. */
 export function MatterShareModal({
   matterId,
   matterTitle,
   defaultEmail = "",
+  onRequestsChanged,
   onClose,
 }: MatterShareModalProps) {
-  const [members, setMembers] = useState<ShareMember[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [members, setMembers] = useState<ShareMember[]>();
+  const [requests, setRequests] = useState<WaitingRequest[]>([]);
   const [busy, setBusy] = useState(false);
-  const [email, setEmail] = useState(defaultEmail);
-  const [accessRole, setAccessRole] = useState<"viewer" | "attorney" | "staff">(
-    "viewer"
-  );
+  const [email, setEmail] = useState("");
+  const [accessRole, setAccessRole] = useState<AssignableAccess>("viewer");
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetch(`/api/matters/${matterId}/access`, {
-          cache: "no-store",
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!cancelled) {
-          if (!res.ok) {
-            setError(data.error || "Unable to load shared members.");
-          } else {
-            setMembers(Array.isArray(data.members) ? data.members : []);
-          }
-        }
-      } catch {
-        if (!cancelled) setError("Could not reach server.");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [matterId]);
-
-  async function handleGrant(e: React.FormEvent) {
-    e.preventDefault();
-    if (!email.trim()) return;
-    setBusy(true);
+  const load = useCallback(async () => {
     setError(null);
     try {
-      const res = await fetch(`/api/matters/${matterId}/access`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), accessRole }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Could not grant access.");
+      const [access, waiting] = await Promise.all(
+        ["access", "share-requests"].map((path) =>
+          fetch(`/api/matters/${matterId}/${path}`, { cache: "no-store" })
+        )
+      );
+      const data = await access.json().catch(() => ({}));
+      if (!access.ok) {
+        setError(data.error || "We couldn't load who is on this case.");
         return;
       }
-      setMembers(Array.isArray(data.members) ? data.members : []);
-      setEmail("");
+      const people = (data.members ?? []) as ShareMember[];
+      setMembers(people);
+      if (!people.some((m) => m.email.toLowerCase() === defaultEmail.toLowerCase())) {
+        setEmail((typed) => typed || defaultEmail);
+      }
+      if (waiting.ok) setRequests((await waiting.json()).requests);
     } catch {
-      setError("Could not reach server.");
-    } finally {
-      setBusy(false);
+      setError("We couldn't reach the server. Please try again.");
     }
+  }, [matterId, defaultEmail]);
+
+  useEffect(() => void load(), [load]);
+
+  async function change(
+    path: "access" | "share-requests",
+    method: "POST" | "PATCH" | "DELETE",
+    body: Record<string, unknown>
+  ): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    let ok = false;
+    try {
+      const res = await fetch(`/api/matters/${matterId}/${path}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      ok = res.ok;
+      if (!ok) setError(data.error || "That wasn't saved. Please try again.");
+      else {
+        if (Array.isArray(data.members)) setMembers(data.members);
+        if (Array.isArray(data.requests)) setRequests(data.requests);
+      }
+    } catch {
+      setError("We couldn't reach the server. Please try again.");
+    }
+    setBusy(false);
+    return ok;
   }
 
-  async function handleRevoke(userId: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/matters/${matterId}/access`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Could not revoke access.");
-        return;
-      }
-      setMembers(Array.isArray(data.members) ? data.members : []);
-    } catch {
-      setError("Could not reach server.");
-    } finally {
-      setBusy(false);
-    }
+  async function decide(requestId: string, decision: "approved" | "declined") {
+    if (await change("share-requests", "PATCH", { requestId, decision })) onRequestsChanged?.();
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Share Case Access"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="ja-backdrop-in lot-modal-wrap z-50"
-    >
-      <div className="ja-modal-in lot-modal max-w-md p-5 text-[#F2F6FF]">
-        <div className="flex items-start justify-between gap-3 border-b border-sky-400/15 pb-3">
-          <div className="min-w-0">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-              <UserPlus className="h-4 w-4 text-[#00A8FF]" />
-              Share Case with Client or Team
-            </h3>
-            <p className="ja-wrap mt-0.5 text-[11px] text-[#93A6C7]">
-              {matterTitle}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close share dialog"
-            className="rounded p-1 text-[#93A6C7] hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <p className="mt-3 text-[11px] leading-relaxed text-[#93A6C7]">
-          Clients invited as <strong className="text-white">Client (viewer)</strong> see the Client View (no attorney strategy, internal notes, or private drafts).
+    <Dialog title="People on this case" subtitle={matterTitle} busy={busy} onClose={onClose}>
+      {error && (
+        <p role="alert" className="ad-inline-error">
+          {error}{" "}
+          {!members && (
+            <button type="button" onClick={() => void load()} className="at-link">
+              Try again
+            </button>
+          )}
         </p>
+      )}
 
-        {error && (
-          <div
-            role="alert"
-            className="mt-3 flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200"
-          >
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleGrant} className="mt-3 flex flex-wrap gap-2">
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Registered account email..."
-            className="min-w-[180px] flex-1 rounded-lg border border-sky-400/25 bg-[#02050B] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-[#00A8FF] focus:outline-none"
-          />
-          <select
-            aria-label="Access role"
-            value={accessRole}
-            onChange={(e) =>
-              setAccessRole(e.target.value as "viewer" | "attorney" | "staff")
-            }
-            className="rounded-lg border border-sky-400/25 bg-[#02050B] px-2 py-1.5 text-xs text-white"
-          >
-            <option value="viewer">Client (viewer)</option>
-            <option value="attorney">Co-counsel (attorney)</option>
-            <option value="staff">Staff</option>
-          </select>
-          <button
-            type="submit"
-            disabled={busy}
-            className="ja-btn rounded-lg bg-[#087CFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00A8FF] disabled:opacity-50"
-          >
-            {busy ? "Saving..." : "Invite"}
-          </button>
-        </form>
-
-        <div className="mt-4 max-h-56 space-y-2 overflow-y-auto">
-          {loading ? (
-            <div className="flex items-center gap-2 py-4 text-xs text-[#93A6C7]">
-              <Loader2 className="h-4 w-4 animate-spin text-[#00A8FF]" />
-              Loading shared access...
-            </div>
-          ) : members.length === 0 ? (
-            <p className="text-xs text-[#93A6C7]">
-              Only the case owner currently has access.
-            </p>
-          ) : (
-            members.map((m) => (
-              <div
-                key={m.userId}
-                className="flex items-center justify-between gap-2 rounded-lg border border-sky-400/15 bg-[#02050B]/70 px-3 py-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-white">
-                    {m.fullName}{" "}
-                    <span className="ml-1 rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-code text-[10px] text-[#00A8FF]">
-                      {m.accessRole === "viewer" ? "client" : m.accessRole}
+      {requests.length > 0 && (
+        <section className="shr-list" aria-labelledby="shr-waiting">
+          <h3 id="shr-waiting">Waiting for your approval</h3>
+          <ul>
+            {requests.map((r) => (
+              <li key={r.id}>
+                <div>
+                  <strong>{r.attorneyName ?? r.attorneyEmail}</strong>
+                  {r.attorneyName && <span>{r.attorneyEmail}</span>}
+                  <span>Requested by {r.requestedByName}</span>
+                  {r.note && <q>{r.note}</q>}
+                  {!r.attorneyName && (
+                    <span className="shr-warn">
+                      No attorney account uses this email. They need one before you can approve.
                     </span>
-                  </p>
-                  <p className="truncate text-[11px] text-[#93A6C7]">{m.email}</p>
+                  )}
+                </div>
+                <div className="shr-actions">
+                  <button
+                    type="button"
+                    disabled={busy || !r.attorneyName}
+                    onClick={() => void decide(r.id, "approved")}
+                    className="lot-btn lot-btn-primary at-btn"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void decide(r.id, "declined")}
+                    className="lot-btn lot-btn-ghost at-btn"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p>
+            Once approved, the attorney can see everything on this case, including internal notes,
+            and can add or remove people.
+          </p>
+        </section>
+      )}
+
+      <section className="shr-list" aria-labelledby="shr-people">
+        <h3 id="shr-people">Who can open it</h3>
+        {!members ? (
+          !error && (
+            <p role="status">
+              <Loader2 className="inline h-4 w-4 animate-spin" aria-hidden="true" /> Loading…
+            </p>
+          )
+        ) : members.length === 0 ? (
+          <p>Nobody has been added to this case yet.</p>
+        ) : (
+          <ul>
+            {members.map((m) => (
+              <li key={m.userId}>
+                <div>
+                  <strong>{m.fullName}</strong>
+                  <span>
+                    {m.email} · {relationshipLabel(m.accessRole as CaseRelationship, m.role)}
+                  </span>
                 </div>
                 {m.accessRole !== "owner" && (
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleRevoke(m.userId)}
-                    title="Revoke access"
-                    className="inline-flex items-center gap-1 rounded border border-rose-400/30 px-2 py-1 text-[11px] text-rose-300 hover:bg-rose-500/15 disabled:opacity-50"
+                    onClick={() => void change("access", "DELETE", { userId: m.userId })}
+                    className="cp-link"
+                    aria-label={`Remove ${m.fullName}`}
                   >
-                    <Trash2 className="h-3 w-3" />
-                    Revoke
+                    Remove
                   </button>
                 )}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="shr-list" aria-labelledby="shr-add">
+        <h3 id="shr-add">Add someone</h3>
+        <form
+          className="sh-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await change("access", "POST", { email: email.trim(), accessRole })) setEmail("");
+          }}
+        >
+          <div className="sh-form-row">
+            <label>
+              Email of their account
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="off"
+                className="lot-input"
+              />
+            </label>
+            <label>
+              Add them as
+              <select
+                value={accessRole}
+                onChange={(e) => setAccessRole(e.target.value as AssignableAccess)}
+                className="lot-input"
+              >
+                {Object.entries(ACCESS).map(([id, [label]]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <small>{ACCESS[accessRole][1]}</small>
+          <div className="ad-dialog-actions">
+            <button type="submit" disabled={busy} className="lot-btn lot-btn-primary at-btn">
+              {busy ? "Saving…" : "Add to case"}
+            </button>
+          </div>
+        </form>
+      </section>
+    </Dialog>
   );
 }

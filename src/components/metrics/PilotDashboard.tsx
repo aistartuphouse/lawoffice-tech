@@ -45,7 +45,7 @@ export function PilotDashboard({ queue, onSelectMatter }: PilotDashboardProps) {
         <div>
           <h2 className="lot-view-title">Pilot telemetry.</h2>
           <p className="lot-view-sub">
-            Human review time, quote-grounding verification rates, and caught AI issues — never speed alone.
+            Human review time, quote-grounding verification rates, and caught AI issues.
           </p>
         </div>
         <span className="lot-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5F7398]">

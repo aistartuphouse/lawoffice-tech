@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -12,21 +11,26 @@ import {
   Highlighter,
   Loader2,
   Maximize,
+  Maximize2,
   Minimize,
+  Minimize2,
   Minus,
+  PanelRightClose,
   Plus,
   RefreshCw,
   Search,
   Upload,
 } from "lucide-react";
+import { Leaves } from "@/components/ui/Leaves";
 import type {
   DocumentPage,
   SourceQuoteAnchor,
   UploadedDocument,
 } from "@/lib/domain/types";
-import { usePdfDocument } from "@/components/workspace/usePdfDocument";
+import { usePdfDocument, usePdfPageSizes } from "@/components/workspace/usePdfDocument";
 import { CSS_PX_PER_PT, PdfPreviewPage } from "./PdfPreviewPage";
 import { useDismissableMenu } from "./useDismissableMenu";
+import { usePageScroll } from "./usePageScroll";
 
 interface DocumentPreviewPanelProps {
   matterId: string;
@@ -40,8 +44,17 @@ interface DocumentPreviewPanelProps {
   onSelectDocument: (docId: string) => void;
   onPageChange: (page: number) => void;
   onUpload: () => void;
-  onViewAll: () => void;
+  /** Addresses of PDFs made on request, by document id. */
+  addresses?: Record<string, string>;
+  /** Changes each time evidence is opened, so small screens can show it at once. */
+  openRequest?: number;
+  enlarged?: boolean;
+  onEnlargedChange?: (enlarged: boolean) => void;
+  onCollapse?: () => void;
 }
+
+/** Below this width the viewer is under the text, so evidence opens over it. */
+const STACKED = "(max-width: 1023px)";
 
 const ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 300];
 
@@ -61,17 +74,27 @@ export function DocumentPreviewPanel({
   onSelectDocument,
   onPageChange,
   onUpload,
-  onViewAll,
+  addresses,
+  openRequest = 0,
+  enlarged = false,
+  onEnlargedChange,
+  onCollapse,
 }: DocumentPreviewPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const textMarkRef = useRef<HTMLElement>(null);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const [stageWidth, setStageWidth] = useState(0);
-  const [pageWidthPt, setPageWidthPt] = useState<number | null>(null);
+  const [imageWidth, setImageWidth] = useState<number | null>(null);
+  /** Counts the times someone asked to go back to the cited passage. */
+  const [passageRequest, setPassageRequest] = useState(0);
   /** Percent of actual size, or "fit" to follow the panel's width. */
   const [zoom, setZoom] = useState<number | "fit">("fit");
   const [fullscreen, setFullscreen] = useState(false);
   const [docSearch, setDocSearch] = useState("");
+  const [showText, setShowText] = useState(false);
+  /** What is being typed into the page box, until it is a real page. */
+  const [pageDraft, setPageDraft] = useState<string | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const picker = useDismissableMenu();
 
   const doc = documents.find((d) => d.id === selectedDocId) ?? documents[0] ?? null;
@@ -87,10 +110,13 @@ export function DocumentPreviewPanel({
       (hasExtension(doc, /\.(png|jpe?g|webp|gif)$/i) || doc.mimeType.startsWith("image/"))
   );
 
+  const address = doc ? addresses?.[doc.id] : undefined;
   const { pdf, error: pdfError, retry } = usePdfDocument(
     matterId,
-    doc && isPdf ? doc.id : null
+    doc && isPdf ? doc.id : null,
+    address
   );
+  const sizes = usePdfPageSizes(pdf);
 
   const pages = useMemo(
     () =>
@@ -108,10 +134,23 @@ export function DocumentPreviewPanel({
     1
   );
   const page = Math.min(Math.max(selectedPage || 1, 1), totalPages);
-  const pageText = pages.find((p) => p.pageNumber === page);
+  const textOf = (n: number) => pages.find((p) => p.pageNumber === n);
+  const hasText = pages.some((p) => p.textContent.trim());
   const anchor =
     doc && activeAnchor?.documentId === doc.id ? activeAnchor : null;
-  const anchorHere = anchor?.pageNumber === page ? anchor : null;
+  // Scans have words only because we read them, so the reading can be checked.
+  const scanned =
+    !address && Boolean(doc?.ocrPages?.length || (isImage && hasText));
+  const textOnly = scanned && showText;
+  const request = `${openRequest}.${passageRequest}`;
+  const showPassage = usePageScroll({
+    stage,
+    docId: doc?.id,
+    page,
+    request,
+    layout: [stageWidth, zoom, textOnly, totalPages, sizes?.map((s) => s.height / s.width).join()].join("|"),
+    onPageChange,
+  });
 
   useEffect(() => {
     if (!stage) return;
@@ -131,22 +170,35 @@ export function DocumentPreviewPanel({
     return () => observer.disconnect();
   }, [stage]);
 
-  // A new page or document starts at its top (a highlight then scrolls to itself).
   useEffect(() => {
-    stage?.scrollTo({ top: 0, left: 0 });
-  }, [stage, doc?.id, page]);
-
-  useEffect(() => {
-    setPageWidthPt(null);
+    setImageWidth(null);
+    setShowText(false);
+    setPageDraft(null);
   }, [doc?.id]);
 
   useEffect(() => {
-    if (!anchorHere || !stage || !textMarkRef.current) return;
-    const delta =
-      textMarkRef.current.getBoundingClientRect().top -
-      stage.getBoundingClientRect().top;
-    stage.scrollBy({ top: delta - stage.clientHeight / 3 });
-  }, [anchorHere, stage]);
+    if (!openRequest) return;
+    if (window.matchMedia(STACKED).matches) {
+      returnFocusRef.current = document.activeElement as HTMLElement | null;
+      setFullscreen(true);
+    }
+    panelRef.current?.focus({ preventScroll: true });
+  }, [openRequest]);
+
+  // Closing brings people back to the exact line they came from.
+  useEffect(() => {
+    if (fullscreen || !returnFocusRef.current) return;
+    returnFocusRef.current.focus({ preventScroll: true });
+    returnFocusRef.current = null;
+  }, [fullscreen]);
+
+  useEffect(() => {
+    const mark = textMarkRef.current;
+    const paper = mark?.closest<HTMLElement>("[data-preview-page]");
+    if (!anchor || !mark || !paper) return;
+    const box = paper.getBoundingClientRect();
+    showPassage(anchor.pageNumber, (mark.getBoundingClientRect().top - box.top) / box.height);
+  }, [anchor, request, textOnly, showPassage]);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -196,10 +248,14 @@ export function DocumentPreviewPanel({
     );
   }
 
+  const goToPage = (typed: string) => {
+    const next = Number.parseInt(typed, 10);
+    if (next >= 1 && next <= totalPages) onPageChange(next);
+    setPageDraft(null);
+  };
+
   // Images have no print size, so their "actual size" is one image pixel per CSS pixel.
-  const naturalWidth = pageWidthPt
-    ? pageWidthPt * (isPdf ? CSS_PX_PER_PT : 1)
-    : null;
+  const naturalWidth = isPdf ? (sizes ? sizes[0].width * CSS_PX_PER_PT : null) : imageWidth;
   const scalable = (isPdf && !pdfError) || isImage;
   const zoomPercent =
     zoom !== "fit"
@@ -207,12 +263,9 @@ export function DocumentPreviewPanel({
       : scalable && naturalWidth && stageWidth
       ? Math.max(1, Math.round((stageWidth / naturalWidth) * 100))
       : 100;
-  const displayWidth =
-    zoom === "fit"
-      ? stageWidth || null
-      : naturalWidth
-      ? Math.round((naturalWidth * zoom) / 100)
-      : null;
+  const widthOf = (natural: number | null) =>
+    zoom === "fit" ? stageWidth || null : natural ? Math.round((natural * zoom) / 100) : null;
+  const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
   const zoomOut = [...ZOOM_STEPS].reverse().find((z) => z < zoomPercent);
   const zoomIn = ZOOM_STEPS.find((z) => z > zoomPercent);
 
@@ -223,19 +276,30 @@ export function DocumentPreviewPanel({
       )
     : documents;
 
-  function renderTextPage() {
+  function renderText() {
+    if (hasText) return pageNumbers.map(renderTextPage);
+    return (
+      <p className="cp-viewer-note">
+        {doc!.ingestionStatus === "pending_ai_scan"
+          ? analysisRunning
+            ? "We're reading this document now. Its text will appear here shortly."
+            : "This document is waiting to be read."
+          : "There is no readable text in this document. Download it to see the original."}
+      </p>
+    );
+  }
+
+  function renderTextPage(n: number) {
+    const pageText = textOf(n);
     const text = pageText?.textContent ?? "";
     if (!text.trim()) {
       return (
-        <p className="cp-viewer-note">
-          {doc!.ingestionStatus === "pending_ai_scan"
-            ? analysisRunning
-              ? "We're reading this document now. Its text will appear here shortly."
-              : "This document is waiting to be read."
-            : "There is no readable text on this page. Download the document to see the original."}
+        <p key={n} data-preview-page={n} className="cp-viewer-note">
+          There is no readable text on page {n}. Download the document to see the original.
         </p>
       );
     }
+    const anchorHere = anchor?.pageNumber === n ? anchor : null;
     const inRange =
       anchorHere &&
       anchorHere.charStart >= 0 &&
@@ -245,8 +309,9 @@ export function DocumentPreviewPanel({
     const isCsv = hasExtension(doc!, /\.csv$/i);
     return (
       <article
+        key={n}
         className="cp-paper cp-paper-text"
-        data-preview-page={page}
+        data-preview-page={n}
         style={{ fontSize: `${(14 * zoomPercent) / 100}px` }}
       >
         {meta && (
@@ -304,7 +369,7 @@ export function DocumentPreviewPanel({
       tabIndex={-1}
       aria-label={`Document viewer: ${doc.filename}`}
       {...(fullscreen ? { role: "dialog", "aria-modal": true } : {})}
-      className={`cp-viewer${fullscreen ? " fullscreen" : ""}`}
+      className={`cp-viewer${fullscreen ? " fullscreen" : ""}${enlarged ? " enlarged" : ""}`}
       data-testid="document-preview"
     >
       <div className="cp-viewer-head">
@@ -327,6 +392,7 @@ export function DocumentPreviewPanel({
           </button>
           {picker.open && (
             <div className="cp-menu cp-menu-docs ja-dropdown-in">
+              <Leaves like="menu" />
               {documents.length > 6 && (
                 <div className="cp-search">
                   <Search className="h-4 w-4" aria-hidden="true" />
@@ -373,19 +439,47 @@ export function DocumentPreviewPanel({
             </div>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setFullscreen((v) => !v)}
-          aria-label={fullscreen ? "Exit full screen" : "View full screen"}
-          title={fullscreen ? "Exit full screen" : "Full screen"}
-          className="cp-icon-btn"
-        >
-          {fullscreen ? (
-            <Minimize className="h-5 w-5" aria-hidden="true" />
-          ) : (
-            <Maximize className="h-5 w-5" aria-hidden="true" />
+        <div className="cp-viewer-size">
+          {onEnlargedChange && !fullscreen && (
+            <button
+              type="button"
+              aria-pressed={enlarged}
+              onClick={() => onEnlargedChange(!enlarged)}
+              className="cp-viewer-act cp-viewer-enlarge"
+            >
+              {enlarged ? (
+                <Minimize2 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-4 w-4" aria-hidden="true" />
+              )}
+              {enlarged ? "Restore" : "Enlarge"}
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={() => setFullscreen((v) => !v)}
+            className="cp-viewer-act"
+          >
+            {fullscreen ? (
+              <Minimize className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Maximize className="h-4 w-4" aria-hidden="true" />
+            )}
+            {fullscreen ? "Close full screen" : "Full screen"}
+          </button>
+          {onCollapse && !fullscreen && !enlarged && (
+            <button
+              type="button"
+              aria-expanded="true"
+              onClick={onCollapse}
+              title="Collapse the document viewer"
+              className="cp-viewer-act cp-viewer-collapse"
+            >
+              <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+              Collapse
+            </button>
+          )}
+        </div>
       </div>
 
       <div role="toolbar" aria-label="Document controls" className="cp-viewer-tools">
@@ -399,9 +493,24 @@ export function DocumentPreviewPanel({
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
-          <span aria-live="polite" aria-label={`Page ${page} of ${totalPages}`}>
-            {page} / {totalPages}
-          </span>
+          <label className="cp-page-box">
+            <span className="sr-only">Page number</span>
+            <input
+              inputMode="numeric"
+              value={pageDraft ?? String(page)}
+              onChange={(e) => setPageDraft(e.target.value.replace(/\D/g, "").slice(0, 5))}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={(e) => goToPage(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") goToPage(e.currentTarget.value);
+              }}
+            />
+            <span aria-hidden="true">/</span>
+            <span>
+              <span className="sr-only">of </span>
+              {totalPages}
+            </span>
+          </label>
           <button
             type="button"
             disabled={page >= totalPages}
@@ -442,10 +551,25 @@ export function DocumentPreviewPanel({
           >
             Fit width
           </button>
+          {scanned && (
+            <button
+              type="button"
+              aria-pressed={showText}
+              onClick={() => setShowText((v) => !v)}
+              title="Show the words we read from this scan"
+              className="cp-fit"
+            >
+              Text layer
+            </button>
+          )}
         </div>
         <div>
           <a
-            href={`/api/matters/${matterId}/documents/${doc.id}?version=original`}
+            href={
+              address
+                ? address.replace(/[?&]inline=1/, "")
+                : `/api/matters/${matterId}/documents/${doc.id}?version=original`
+            }
             download={doc.filename}
             aria-label={`Download ${doc.filename}`}
             title="Download original"
@@ -462,8 +586,14 @@ export function DocumentPreviewPanel({
           <p title={anchor.verbatimQuote}>
             <strong>Page {anchor.pageNumber}</strong> “{anchor.verbatimQuote}”
           </p>
-          {!anchorHere && (
-            <button type="button" onClick={() => onPageChange(anchor.pageNumber)}>
+          {anchor.pageNumber !== page && (
+            <button
+              type="button"
+              onClick={() => {
+                onPageChange(anchor.pageNumber);
+                setPassageRequest((v) => v + 1);
+              }}
+            >
               Go to passage
             </button>
           )}
@@ -475,7 +605,7 @@ export function DocumentPreviewPanel({
         className="cp-viewer-stage"
         tabIndex={0}
         role="region"
-        aria-label="Document page"
+        aria-label="Document pages"
       >
         {doc.ingestionStatus === "duplicate" && (
           <p className="cp-viewer-note">
@@ -487,15 +617,23 @@ export function DocumentPreviewPanel({
             We couldn&rsquo;t read this file{doc.statusNote ? `: ${doc.statusNote}` : "."} Your
             original is saved and you can still download it.
           </p>
+        ) : textOnly ? (
+          renderText()
         ) : isPdf && !pdfError ? (
-          pdf ? (
-            <PdfPreviewPage
-              pdfProxy={pdf.proxy}
-              pageNumber={page}
-              width={displayWidth}
-              quote={anchorHere?.verbatimQuote}
-              onNaturalWidth={setPageWidthPt}
-            />
+          pdf && sizes && stage ? (
+            sizes.map((size, i) => (
+              <PdfPreviewPage
+                key={`${doc.id}-${i}`}
+                pdfProxy={pdf.proxy}
+                pageNumber={i + 1}
+                width={widthOf(size.width * CSS_PX_PER_PT)}
+                aspect={size.height / size.width}
+                stage={stage}
+                quote={anchor?.pageNumber === i + 1 ? anchor.verbatimQuote : undefined}
+                request={request}
+                onQuoteFound={showPassage}
+              />
+            ))
           ) : (
             <p role="status" className="cp-viewer-note">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -507,32 +645,25 @@ export function DocumentPreviewPanel({
           <img
             src={`/api/matters/${matterId}/documents/${doc.id}`}
             alt={doc.filename}
-            onLoad={(e) => setPageWidthPt(e.currentTarget.naturalWidth)}
+            onLoad={(e) => setImageWidth(e.currentTarget.naturalWidth)}
             className="cp-paper"
-            style={{ width: displayWidth ?? "100%", maxWidth: "none" }}
+            style={{ width: widthOf(imageWidth) ?? "100%", maxWidth: "none" }}
           />
         ) : (
           <>
             {isPdf && pdfError && (
               <p role="alert" className="cp-viewer-note bad">
                 {pdfError}
-                {pageText?.textContent.trim() ? " Showing its text instead." : ""}
+                {hasText ? " Showing its text instead." : ""}
                 <button type="button" onClick={retry}>
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   Try again
                 </button>
               </p>
             )}
-            {(!isPdf || pageText?.textContent.trim()) && renderTextPage()}
+            {(!isPdf || hasText) && renderText()}
           </>
         )}
-      </div>
-
-      <div className="cp-viewer-foot">
-        <button type="button" onClick={onViewAll} className="cp-link">
-          View All Documents ({documents.length})
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </button>
       </div>
     </section>
   );

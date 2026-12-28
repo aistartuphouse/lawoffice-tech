@@ -5,24 +5,25 @@ import {
   deleteDraft,
   getDraft,
   getMatterWorkspaceForUser,
+  isDeliveredToClient,
   upsertDraft,
 } from "@/lib/domain/db";
-import type { LegalDraft, LegalDraftSection } from "@/lib/domain/types";
+import { listWorkItems, setWorkItemStatus } from "@/lib/domain/case-activity";
+import type { LegalDraft, LegalDraftSection, UserAccount } from "@/lib/domain/types";
 import { isLegalDraftFormatStyle } from "@/lib/domain/validation";
-import { isClientSelfHelpTask } from "@/lib/drafting/task-catalog";
+import { renumberFootnotes } from "@/lib/drafting/case-documents";
+import { generateLegalDraft } from "@/lib/drafting/generator";
+import { publicErrorMessage } from "@/lib/errors";
 
-function canAccessDraft(draft: LegalDraft, role: string): boolean {
-  if (role === "attorney" || role === "staff" || role === "admin") return true;
-  return draft.visibility !== "attorney_only";
+export const maxDuration = 300;
+
+function canAccessDraft(draft: LegalDraft, user: UserAccount): boolean {
+  return user.role !== "client" || isDeliveredToClient(draft, user.id);
 }
 
-function canMutateDraft(draft: LegalDraft, userId: string, role: string): boolean {
-  if (role === "attorney" || role === "staff" || role === "admin") return true;
-  return (
-    draft.visibility !== "attorney_only" &&
-    draft.createdByUserId === userId &&
-    isClientSelfHelpTask(draft.taskType)
-  );
+/** Clients read what is delivered to them; only counsel writes. */
+function canMutateDraft(user: UserAccount): boolean {
+  return user.role !== "client";
 }
 
 export async function PATCH(
@@ -34,10 +35,10 @@ export async function PATCH(
   if (guard.error) return guard.error;
 
   const existing = await getDraft(id, draftId);
-  if (!existing || !canAccessDraft(existing, guard.user.role)) {
+  if (!existing || !canAccessDraft(existing, guard.user)) {
     return NextResponse.json({ error: "Draft not found." }, { status: 404 });
   }
-  if (!canMutateDraft(existing, guard.user.id, guard.user.role)) {
+  if (!canMutateDraft(guard.user)) {
     return NextResponse.json(
       { error: "Only counsel can edit attorney-created documents." },
       { status: 403 }
@@ -54,21 +55,15 @@ export async function PATCH(
     ? body.formatStyle
     : existing.formatStyle;
 
-  const status =
-    body.status === "ready_for_submission" || body.status === "draft"
-      ? body.status
-      : existing.status;
 
-  const isStaff =
-    guard.user.role === "attorney" ||
-    guard.user.role === "staff" ||
-    guard.user.role === "admin";
   const visibility =
-    isStaff && (body.visibility === "attorney_only" || body.visibility === "shared")
+    existing.taskType !== "attorney_case_memo" &&
+    (body.visibility === "attorney_only" || body.visibility === "shared")
       ? body.visibility
       : existing.visibility;
 
   let sections: LegalDraftSection[] = existing.sections;
+  let citations = existing.citations;
   if (Array.isArray(body.sections)) {
     const parsed = body.sections
       .map((s: unknown, idx: number): LegalDraftSection | null => {
@@ -87,28 +82,112 @@ export async function PATCH(
     if (parsed.length > 0) sections = parsed;
   }
 
+  // Writes one section again from the record as it is now, and leaves the rest.
+  if (typeof body.regenerateSectionId === "string") {
+    const at = sections.findIndex((s) => s.id === body.regenerateSectionId);
+    const workspace = at >= 0 ? await getMatterWorkspaceForUser(id, guard.user) : null;
+    if (!workspace) {
+      return NextResponse.json({ error: "That section no longer exists." }, { status: 404 });
+    }
+    try {
+      const fresh = await generateLegalDraft({
+        workspace,
+        taskType: existing.taskType,
+        userRole: guard.user.role,
+        userId: guard.user.id,
+        authorName: guard.user.fullName,
+        title: existing.title,
+        formatStyle: existing.formatStyle,
+        metadata: existing.metadata,
+        visibility: existing.visibility,
+      });
+      const next =
+        fresh.sections.find((s) => s.heading === sections[at].heading) ?? fresh.sections[at];
+      if (!next) throw new Error("The new draft has no matching section");
+      const offset = citations.length;
+      const merged = sections.map((s, i) =>
+        i === at
+          ? { ...s, body: next.body.replace(/\[(\d{1,3})\]/g, (_m, n) => `[${Number(n) + offset}]`) }
+          : s
+      );
+      const all = [...citations, ...fresh.citations];
+      const used = new Set(
+        merged.flatMap((s) => [...s.body.matchAll(/\[(\d{1,3})\]/g)].map((m) => Number(m[1])))
+      );
+      ({ sections, citations } = renumberFootnotes(
+        merged,
+        all.map((c, i) => (used.has(i + 1) ? c : null))
+      ));
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error: publicErrorMessage(
+            err,
+            "The section wasn't rewritten. Your draft is unchanged. Please try again.",
+            "matters/drafts/regenerate"
+          ),
+        },
+        { status: 500 }
+      );
+    }
+  }
+
   const metadata =
     body.metadata && typeof body.metadata === "object"
       ? { ...existing.metadata, ...(body.metadata as Record<string, string>) }
       : existing.metadata;
 
+  const approving = body.status === "ready_for_submission";
+  if (approving && guard.user.role !== "attorney") {
+    return NextResponse.json(
+      { error: "An attorney has to approve this document." },
+      { status: 403 }
+    );
+  }
+  // An approval covers the words that were approved, so any later change to
+  // them puts the document back to draft.
+  const contentChanged =
+    title !== existing.title ||
+    JSON.stringify(sections) !== JSON.stringify(existing.sections) ||
+    JSON.stringify(metadata) !== JSON.stringify(existing.metadata);
+  const status: LegalDraft["status"] = approving
+    ? "ready_for_submission"
+    : body.status === "draft" || contentChanged
+      ? "draft"
+      : existing.status;
+  const now = new Date().toISOString();
+
   const updated: LegalDraft = {
     ...existing,
+    approvedByUserId: approving
+      ? guard.user.id
+      : status === "draft"
+        ? undefined
+        : existing.approvedByUserId,
+    approvedAt: approving ? now : status === "draft" ? undefined : existing.approvedAt,
     title,
     formatStyle,
     status,
     visibility,
     metadata,
     sections,
-    updatedAt: new Date().toISOString(),
+    citations,
+    updatedAt: now,
   };
 
   await upsertDraft(updated);
+  if (approving) {
+    for (const w of await listWorkItems(id)) {
+      if (w.refId === draftId && w.status !== "completed") {
+        await setWorkItemStatus(id, w.id, "completed", guard.user.id);
+      }
+    }
+  }
   await addAuditEvent(
     id,
     guard.user.role === "client" ? "client" : "attorney",
-    "LEGAL_DRAFT_UPDATED",
-    `${guard.user.fullName} updated draft "${updated.title}" (${updated.status}).`
+    approving ? "LEGAL_DRAFT_APPROVED" : "LEGAL_DRAFT_UPDATED",
+    `${guard.user.fullName} ${approving ? "approved" : "updated"} "${updated.title}".`
   );
 
   return NextResponse.json({
@@ -126,10 +205,10 @@ export async function DELETE(
   if (guard.error) return guard.error;
 
   const existing = await getDraft(id, draftId);
-  if (!existing || !canAccessDraft(existing, guard.user.role)) {
+  if (!existing || !canAccessDraft(existing, guard.user)) {
     return NextResponse.json({ error: "Draft not found." }, { status: 404 });
   }
-  if (!canMutateDraft(existing, guard.user.id, guard.user.role)) {
+  if (!canMutateDraft(guard.user)) {
     return NextResponse.json(
       { error: "Only counsel can delete attorney-created documents." },
       { status: 403 }

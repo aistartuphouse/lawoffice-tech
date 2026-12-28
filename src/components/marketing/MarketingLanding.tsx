@@ -2,7 +2,21 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { PLANS, PRICING_NOTE, formatPlanPrice } from "@/lib/billing/plans";
 import "./marketing.css";
+
+/** The disclosures used to be on this page. Old links go to where each one is now. */
+const MOVED_LEGAL: Record<string, string> = {
+  "#legal": "",
+  "#legal-terms": "#terms",
+  "#legal-privacy": "#privacy",
+  "#legal-ai": "#ai",
+  "#legal-attorney": "#services",
+  "#legal-disclaimer": "#services",
+  "#legal-jurisdictions": "#services",
+  "#legal-accessibility": "#services",
+  "#legal-security": "#security-measures",
+};
 
 interface MarketingLandingProps {
   isSignedIn: boolean;
@@ -66,13 +80,8 @@ export function MarketingLanding({
     }
 
     const openLegalTarget = () => {
-      const hash = window.location.hash;
-      if (hash && hash.startsWith("#legal-")) {
-        const item = document.querySelector(hash);
-        if (item && item.tagName === "DETAILS") {
-          (item as HTMLDetailsElement).open = true;
-        }
-      }
+      const moved = MOVED_LEGAL[window.location.hash];
+      if (moved !== undefined) window.location.replace(`/legal${moved}`);
     };
     window.addEventListener("hashchange", openLegalTarget);
     openLegalTarget();
@@ -83,13 +92,6 @@ export function MarketingLanding({
       window.removeEventListener("hashchange", openLegalTarget);
     };
   }, []);
-
-  function openLegalHash(hash: string) {
-    const item = document.querySelector(hash);
-    if (item && item.tagName === "DETAILS") {
-      (item as HTMLDetailsElement).open = true;
-    }
-  }
 
   return (
     <div className="ja-marketing">
@@ -344,10 +346,10 @@ export function MarketingLanding({
             </div>
           </div>
           <div className="stat-cell reveal">
-            <div className="stat-num">4 levels</div>
+            <div className="stat-num">{PLANS.length} levels</div>
             <div className="stat-lab">
-              Of help, from AI self-help to attorney representation where
-              available
+              Of attorney help, from guided review to full representation
+              where available
             </div>
           </div>
         </div>
@@ -388,85 +390,17 @@ export function MarketingLanding({
             Another path <span className="hl">exists.</span>
           </h2>
           <p className="lede reveal" style={{ marginTop: 24 }}>
-            Begin with affordable AI-powered tools. Escalate to increasingly
-            sophisticated human assistance when necessary.{" "}
+            Organize your case with Steve, our AI case assistant. Bring in an
+            independent licensed attorney when you need one.{" "}
             <strong>
               AI creates leverage. Humans provide judgment. Justice becomes more
               accessible.
             </strong>
           </p>
 
-          <div className="ladder">
-            <div className="rung reveal">
-              <div className="rung-level">Level 1</div>
-              <h3>AI Self-Help</h3>
-              <div className="rung-price">Free / low cost</div>
-              <ul>
-                <li>Understand legal terminology</li>
-                <li>Organize facts and documents</li>
-                <li>Build timelines</li>
-                <li>Summarize evidence</li>
-                <li>Identify questions to investigate</li>
-                <li>Generate working drafts</li>
-                <li>Attorney-ready case summaries</li>
-              </ul>
-              <p className="rung-note">
-                Legal information and self-help tools, not individualized legal
-                advice.
-              </p>
-            </div>
-            <div className="rung reveal">
-              <div className="rung-level">Level 2</div>
-              <h3>Guided Support</h3>
-              <div className="rung-price">$295</div>
-              <ul>
-                <li>Case organization</li>
-                <li>Document preparation assistance</li>
-                <li>Litigation checklists</li>
-                <li>Evidence organization</li>
-                <li>AI workflow assistance</li>
-                <li>Attorney-ready case packets</li>
-              </ul>
-              <p className="rung-note">Offered only where legally permissible.</p>
-              <p className="rung-note">Billed monthly.</p>
-            </div>
-            <div className="rung reveal">
-              <div className="rung-level">Level 3</div>
-              <h3>Attorney Review</h3>
-              <div className="rung-price">$395</div>
-              <ul>
-                <li>Document review</li>
-                <li>Strategy consultation</li>
-                <li>Legal advice</li>
-                <li>Filing review</li>
-                <li>Risk analysis</li>
-                <li>Limited-scope representation</li>
-              </ul>
-              <p className="rung-note">
-                Independent licensed attorneys, subject to jurisdiction,
-                conflicts checks, engagement agreements, availability,
-                professional rules, and attorney approval.
-              </p>
-              <p className="rung-note">Billed monthly.</p>
-            </div>
-            <div className="rung premium reveal">
-              <div className="rung-level">Level 4</div>
-              <h3>Premium Representation</h3>
-              <div className="rung-price">$495</div>
-              <ul>
-                <li>Business litigation</li>
-                <li>Contract disputes</li>
-                <li>Civil litigation</li>
-                <li>Negotiation</li>
-                <li>Strategic counsel</li>
-                <li>Limited or full representation where offered</li>
-              </ul>
-              <p className="rung-note">
-                For matters requiring substantially greater attorney involvement.
-              </p>
-              <p className="rung-note">Billed monthly.</p>
-            </div>
-          </div>
+          <a className="btn btn-primary reveal" href="#pricing" style={{ marginTop: 32 }}>
+            See Attorney Plans <span className="arrow">&rarr;</span>
+          </a>
         </div>
       </section>
 
@@ -977,7 +911,7 @@ export function MarketingLanding({
                 Join the Attorney Network <span className="arrow">&rarr;</span>
               </a>
               <Link className="btn btn-text" href="/attorney">
-                Preview the Pro dashboard <span className="arrow">&rarr;</span>
+                Attorney sign in <span className="arrow">&rarr;</span>
               </Link>
             </div>
           </div>
@@ -1035,70 +969,35 @@ export function MarketingLanding({
         <div className="wrap">
           <div className="eyebrow reveal">Pricing</div>
           <h2 className="display section-title reveal">
-            Start small. <span className="hl">Get help when you need it.</span>
+            Real attorneys. <span className="hl">Clear monthly prices.</span>
           </h2>
 
           <div className="price-grid">
-            <div className="price-card reveal">
-              <div className="price-tier">Level 1</div>
-              <h3>Access</h3>
-              <div className="price-amount">
-                Free<small>/ low cost</small>
-              </div>
-              <p className="desc">
-                AI-powered self-help and legal-information tools. Organize your
-                situation, your documents, and your questions.
-              </p>
-              <Link className="btn btn-ghost" href="/start">
-                Start Free
-              </Link>
-            </div>
-            <div className="price-card hot reveal">
-              <div className="price-tier">Level 2</div>
-              <h3>Guided</h3>
-              <div className="price-amount">$295</div>
-              <p className="desc">
-                Structured support and case preparation where legally
-                permissible, with attorney-ready packets at the end.
-              </p>
-              <a
-                className="btn btn-primary"
-                href="mailto:hello@lawoffice.tech?subject=Guided%20Support%20%C2%B7%20lawoffice.tech"
+            {PLANS.map((plan) => (
+              <div
+                key={plan.id}
+                className={`price-card reveal${plan.id === "representation" ? " hot" : ""}${
+                  plan.id === "premier" ? " gold" : ""
+                }`}
               >
-                Get Guided Help
-              </a>
-            </div>
-            <div className="price-card reveal">
-              <div className="price-tier">Level 3</div>
-              <h3>Attorney Review</h3>
-              <div className="price-amount">$395</div>
-              <p className="desc">
-                Independent attorney review where available: documents,
-                strategy, filings, and risk.
-              </p>
-              <a className="btn btn-ghost" href="#network">
-                Request Attorney Review
-              </a>
-            </div>
-            <div className="price-card gold reveal">
-              <div className="price-tier">Level 4</div>
-              <h3>Representation</h3>
-              <div className="price-amount">$495</div>
-              <p className="desc">
-                Limited-scope or full representation where available, for
-                matters that need substantially more attorney involvement.
-              </p>
-              <a className="btn btn-ghost" href="#network">
-                Find an Attorney
-              </a>
-            </div>
+                <h3>{plan.name}</h3>
+                <div className="price-amount">{formatPlanPrice(plan)}</div>
+                <p className="desc">{plan.summary}</p>
+                <ul className="price-list">
+                  {plan.included.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+                <Link
+                  className={`btn ${plan.id === "representation" ? "btn-primary" : "btn-ghost"}`}
+                  href={`/portal?hire=${plan.id}`}
+                >
+                  Hire an Attorney
+                </Link>
+              </div>
+            ))}
           </div>
-          <p className="price-fine reveal">
-            Prices shown are illustrative and may vary by matter, jurisdiction,
-            provider, scope, and complexity. Legal services, where offered, are
-            provided only by appropriately licensed attorneys under separate
-            engagement terms.
-          </p>
+          <p className="price-fine reveal">{PRICING_NOTE}</p>
         </div>
       </section>
 
@@ -1171,125 +1070,6 @@ export function MarketingLanding({
         </div>
       </section>
 
-      {/* ================= LEGAL DISCLOSURES ================= */}
-      <section className="section panel" id="legal">
-        <div className="wrap">
-          <div className="eyebrow reveal">Legal and Disclosures</div>
-          <h2
-            className="display section-title reveal"
-            style={{ fontSize: "clamp(32px,4.5vw,56px)" }}
-          >
-            Clear terms. <span className="hl">No fine-print games.</span>
-          </h2>
-          <p className="lede reveal" style={{ marginTop: 22 }}>
-            Summaries of each disclosure appear below. Read our full{" "}
-            <Link
-              href="/terms"
-              style={{ color: "var(--cyan)", textDecoration: "underline" }}
-            >
-              Terms and Conditions
-            </Link>{" "}
-            and{" "}
-            <Link
-              href="/privacy"
-              style={{ color: "var(--cyan)", textDecoration: "underline" }}
-            >
-              Privacy Policy
-            </Link>
-            ; additional jurisdiction-specific notices remain subject to review
-            by qualified regulatory and professional-responsibility counsel.
-          </p>
-
-          <div className="legal-list reveal">
-            <details className="legal-item" id="legal-terms">
-              <summary>Terms of Service</summary>
-              <div className="legal-body">
-                The agreement governing your use of lawoffice.tech technology
-                and legal-information tools, including acceptable use, account
-                terms, AI verification requirements, and limitations of
-                liability.{" "}
-                <Link
-                  href="/terms"
-                  style={{ color: "var(--cyan)", fontWeight: 600 }}
-                >
-                  Read full Terms &amp; Conditions &rarr;
-                </Link>
-              </div>
-            </details>
-            <details className="legal-item" id="legal-privacy">
-              <summary>Privacy Policy</summary>
-              <div className="legal-body">
-                How your account details, matter intake records, and uploaded
-                documents are collected, processed, stored, and protected, and
-                the privacy rights and choices you have.{" "}
-                <Link
-                  href="/privacy"
-                  style={{ color: "var(--cyan)", fontWeight: 600 }}
-                >
-                  Read full Privacy Policy &rarr;
-                </Link>
-              </div>
-            </details>
-            <details className="legal-item" id="legal-ai">
-              <summary>AI Disclosure</summary>
-              <div className="legal-body">
-                When you are interacting with AI versus a human professional,
-                what AI-generated material is, and why it may contain errors and
-                should be independently verified before reliance or filing.{" "}
-                <b>Full text pending counsel review.</b>
-              </div>
-            </details>
-            <details className="legal-item" id="legal-attorney">
-              <summary>Attorney Relationship Disclosure</summary>
-              <div className="legal-body">
-                Use of the technology alone does not create an attorney-client
-                relationship. Legal services, where offered, are provided only
-                through appropriately licensed, independent attorneys under
-                separate engagement terms, subject to jurisdiction, conflicts
-                checks, availability, professional rules, and attorney approval.{" "}
-                <b>Full text pending counsel review.</b>
-              </div>
-            </details>
-            <details className="legal-item" id="legal-disclaimer">
-              <summary>Legal Disclaimer</summary>
-              <div className="legal-body">
-                lawoffice.tech provides legal information and self-help
-                technology, not individualized legal advice. The AI is not a
-                lawyer and does not practice law. Nothing on this site is a
-                guarantee of any outcome.{" "}
-                <b>Full text pending counsel review.</b>
-              </div>
-            </details>
-            <details className="legal-item" id="legal-jurisdictions">
-              <summary>Jurisdictional Availability</summary>
-              <div className="legal-body">
-                Features and services vary by jurisdiction. Some services,
-                including guided support and attorney services, are offered only
-                where legally permissible.{" "}
-                <b>Full text pending counsel review.</b>
-              </div>
-            </details>
-            <details className="legal-item" id="legal-accessibility">
-              <summary>Accessibility</summary>
-              <div className="legal-body">
-                Our commitment to an accessible experience across devices and
-                assistive technologies, and how to reach us if something
-                isn&apos;t working for you.{" "}
-                <b>Full text pending counsel review.</b>
-              </div>
-            </details>
-            <details className="legal-item" id="legal-security">
-              <summary>Security</summary>
-              <div className="legal-body">
-                How the platform is designed to protect confidential matter
-                information, including encryption, access controls, and secure
-                document handling. <b>Full text pending counsel review.</b>
-              </div>
-            </details>
-          </div>
-        </div>
-      </section>
-
       {/* ================= FOOTER ================= */}
       <footer>
         <div className="wrap">
@@ -1332,7 +1112,6 @@ export function MarketingLanding({
               <a href="#pricing">Pricing</a>
               <Link href="/portal">Client Portal</Link>
               <Link href="/attorney">Attorney Portal</Link>
-              <Link href="/admin">Admin Console (preview)</Link>
             </div>
             <div className="foot-col">
               <h5>Resources</h5>
@@ -1341,78 +1120,16 @@ export function MarketingLanding({
               <a href="#story">The ALG Story</a>
               <a href="#network">Attorney Network</a>
             </div>
-            <div className="foot-col">
-              <h5>Company</h5>
-              <a href="#story">About</a>
-              <a href="#attorneys">lawoffice.tech Pro</a>
-              <a href="mailto:hello@lawoffice.tech">Contact</a>
-            </div>
-            <div className="foot-col">
-              <h5>Legal</h5>
-              <Link href="/terms">Terms &amp; Conditions</Link>
-              <Link href="/privacy">Privacy Policy</Link>
-              <a href="#legal-ai" onClick={() => openLegalHash("#legal-ai")}>
-                AI Disclosure
-              </a>
-              <a
-                href="#legal-attorney"
-                onClick={() => openLegalHash("#legal-attorney")}
-              >
-                Attorney Relationship Disclosure
-              </a>
-              <a
-                href="#legal-disclaimer"
-                onClick={() => openLegalHash("#legal-disclaimer")}
-              >
-                Legal Disclaimer
-              </a>
-              <a
-                href="#legal-jurisdictions"
-                onClick={() => openLegalHash("#legal-jurisdictions")}
-              >
-                Jurisdictional Availability
-              </a>
-              <a
-                href="#legal-accessibility"
-                onClick={() => openLegalHash("#legal-accessibility")}
-              >
-                Accessibility
-              </a>
-              <a
-                href="#legal-security"
-                onClick={() => openLegalHash("#legal-security")}
-              >
-                Security
-              </a>
-            </div>
           </div>
 
           <div className="foot-disclaimer">
-            lawoffice.tech provides technology and legal-information tools.
-            Use of the technology alone does not create an attorney-client
-            relationship. Legal services, where offered, are provided only
-            through appropriately licensed attorneys pursuant to separate
-            engagement terms. Availability varies by jurisdiction. AI-generated
-            information may contain errors and should be independently verified
-            before reliance or filing. Nothing on this site is a guarantee of
-            any outcome.
+            lawoffice.tech is not a law firm, and using it does not create an
+            attorney-client relationship. Attorneys on the network are
+            independent and work under separate engagement terms.
           </div>
 
           <div className="foot-base">
             <div>&copy; 2026 lawoffice.tech. All rights reserved.</div>
-            <div className="links">
-              <Link href="/terms">Terms</Link>
-              <Link href="/privacy">Privacy</Link>
-              <a href="#legal-ai" onClick={() => openLegalHash("#legal-ai")}>
-                AI Disclosure
-              </a>
-              <a
-                href="#legal-accessibility"
-                onClick={() => openLegalHash("#legal-accessibility")}
-              >
-                Accessibility
-              </a>
-            </div>
           </div>
         </div>
       </footer>

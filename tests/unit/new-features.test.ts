@@ -232,10 +232,11 @@ describe("Next Steps, Deadlines Sync & Grounded Case Chat Bot", () => {
       history: [],
       userMessage: "What are my upcoming deadlines?",
       userRole: "client",
+      userId: clientUser.id,
     });
 
-    expect(deadlineReply.content).toContain("2026-06-15");
-    expect(deadlineReply.content).toContain("2026-05-11");
+    expect(deadlineReply.content).toContain("Jun 15, 2026");
+    expect(deadlineReply.content).toContain("May 11, 2026");
     expect(deadlineReply.citations.length).toBeGreaterThan(0);
     expect(deadlineReply.citations[0].documentName).toBe("MSA.pdf");
 
@@ -253,5 +254,47 @@ describe("Next Steps, Deadlines Sync & Grounded Case Chat Bot", () => {
 
     await clearChatMessages(matter.id, clientUser.id);
     expect(await listChatMessages(matter.id, clientUser.id)).toHaveLength(0);
+  });
+
+  it("sends files into the chat and keeps them with that person's conversation", async () => {
+    const { matter, clientUser, attorneyUser } = await seedMatter();
+    await syncDerivedDeadlines(matter, (await getMatterWorkspace(matter.id))!.facts);
+    const ask = async (user: UserAccount, userMessage: string) =>
+      generateMatterChatReply({
+        workspace: (await getMatterWorkspaceForUser(matter.id, user))!,
+        history: [],
+        userMessage,
+        userRole: user.role,
+        userId: user.id,
+      });
+
+    const summary = await ask(clientUser, "Please give me a sample PDF I can download");
+    expect(summary.attachments).toHaveLength(1);
+    expect(summary.attachments![0]).toMatchObject({ format: "pdf", name: "Cascadia v. Redwood - Case Summary.pdf" });
+    expect(summary.attachments![0].content).not.toContain("ATTORNEY-ONLY");
+
+    const calendar = await ask(clientUser, "Send me a calendar file");
+    expect(calendar.attachments![0].content).toContain("20260615");
+
+    const existing = await ask(clientUser, "Send me the contract");
+    expect(existing.attachments).toEqual([{ id: expect.any(String), name: "MSA.pdf", documentId: "doc-msa-1" }]);
+
+    // Papers for a court come from the legal team.
+    const paper = await ask(clientUser, "Draft a complaint for me");
+    expect(paper.attachments ?? []).toHaveLength(0);
+    expect(paper.content).toMatch(/legal team/);
+    expect((await ask(attorneyUser, "Draft a complaint for me")).attachments).toHaveLength(1);
+
+    await insertChatMessage({
+      id: crypto.randomUUID(),
+      matterId: matter.id,
+      userId: clientUser.id,
+      role: "assistant",
+      content: summary.content,
+      attachments: summary.attachments,
+      createdAt: new Date().toISOString(),
+    });
+    expect((await listChatMessages(matter.id, clientUser.id))[0].attachments).toEqual(summary.attachments);
+    expect(await listChatMessages(matter.id, attorneyUser.id)).toHaveLength(0);
   });
 });

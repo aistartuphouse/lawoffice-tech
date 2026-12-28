@@ -10,7 +10,8 @@ import {
   type ThinkingLevel,
 } from "@google/genai";
 import OpenAI from "openai";
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { askClaude } from "@/lib/ai/claude";
 import {
   getEffectiveKeys,
   getThinkingSettings,
@@ -202,6 +203,8 @@ function parseJsonResponse<T>(raw: string): T {
 
 const AI_REQUEST_TIMEOUT_MS = 90_000;
 const AI_ANALYSIS_TIMEOUT_MS = 180_000;
+/** Claude thinks before a long answer. Kept inside the 300 seconds a route may run. */
+const CLAUDE_ANALYSIS_TIMEOUT_MS = 240_000;
 
 // Retries are handled once, in runAiRequest (ai-throttle.ts). The SDKs' own
 // retries are switched off so attempts don't multiply.
@@ -240,11 +243,6 @@ function geminiConfig(): GenerateContentConfig {
 function openAiReasoning() {
   const effort = getThinkingSettings().openaiReasoningEffort;
   return effort ? { reasoning: { effort } } : {};
-}
-
-function anthropicOutputConfig() {
-  const effort = getThinkingSettings().anthropicEffort;
-  return effort ? { output_config: { effort } } : {};
 }
 
 async function callAiWithAttachment(params: {
@@ -409,63 +407,34 @@ async function callAiWithAttachmentOnce(params: {
 
   if (provider === "anthropic") {
     if (!keys.anthropic) throw new Error("ANTHROPIC_API_KEY is not set in .env");
-    const client = new Anthropic({
-      apiKey: keys.anthropic,
-      maxRetries: 0,
-      timeout: timeoutMs,
-    });
-
-    if (!attachment) {
-      const res = await client.messages.create({
+    const ask = (content: string | Anthropic.Beta.BetaContentBlockParam[], limitMs: number) =>
+      askClaude({
+        apiKey: keys.anthropic,
         model: keys.models.anthropic,
-        ...anthropicOutputConfig(),
-        max_tokens: 8192,
-        system:
-          "You output ONLY valid JSON matching the requested schema.",
-        messages: [{ role: "user", content: prompt }],
+        effort: getThinkingSettings().anthropicEffort,
+        content,
+        timeoutMs: limitMs,
       });
-      const block = res.content.find((b) => b.type === "text");
-      return block && "text" in block ? block.text : "{}";
+    if (!attachment) {
+      return ask(prompt, timeoutMs === AI_ANALYSIS_TIMEOUT_MS ? CLAUDE_ANALYSIS_TIMEOUT_MS : timeoutMs);
     }
 
-    const b64 = attachment.buffer.toString("base64");
-    const mediaBlock = attachment.isImage
-      ? {
-          type: "image" as const,
-          source: {
-            type: "base64" as const,
-            media_type: (attachment.mimeType === "image/png" ||
-            attachment.mimeType === "image/webp" ||
-            attachment.mimeType === "image/gif" ||
-            attachment.mimeType === "image/jpeg"
-              ? attachment.mimeType
-              : "image/jpeg") as "image/png" | "image/jpeg" | "image/webp" | "image/gif",
-            data: b64,
-          },
-        }
-      : {
-          type: "document" as const,
-          source: {
-            type: "base64" as const,
-            media_type: "application/pdf" as const,
-            data: b64,
-          },
-        };
-
-    const res = await client.messages.create({
-      model: keys.models.anthropic,
-        ...anthropicOutputConfig(),
-      max_tokens: 16000,
-      system: "You output ONLY valid JSON matching the requested schema.",
-      messages: [
-        {
-          role: "user",
-          content: [mediaBlock, { type: "text", text: prompt }],
-        },
+    const data = attachment.buffer.toString("base64");
+    const imageType = (["image/png", "image/jpeg", "image/webp", "image/gif"] as const).find(
+      (type) => type === attachment.mimeType
+    );
+    return ask(
+      [
+        attachment.isImage
+          ? {
+              type: "image",
+              source: { type: "base64", media_type: imageType ?? "image/jpeg", data },
+            }
+          : { type: "document", source: { type: "base64", media_type: "application/pdf", data } },
+        { type: "text", text: prompt },
       ],
-    });
-    const block = res.content.find((b) => b.type === "text");
-    return block && "text" in block ? block.text : "{}";
+      timeoutMs
+    );
   }
 
   throw new Error(`Unsupported AI provider: ${provider}`);
@@ -1105,7 +1074,7 @@ ${rawText.slice(0, 65000)}`;
  * note derived from one) can't close its block early and pose as instructions.
  */
 export function neutralizeBlockMarkers(text: string): string {
-  return text.replace(/\[(\/?)(DOC|SCAN_NOTES|CLIENT_INTAKE)\b/gi, "($1$2");
+  return text.replace(/\[(\/?)(DOC|SCAN_NOTES|CLIENT_INTAKE|OPINION)\b/gi, "($1$2");
 }
 
 function buildAiAnalysisPrompt(
