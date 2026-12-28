@@ -19,8 +19,11 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Undo2,
   Upload,
 } from "lucide-react";
+import { EmptyArt } from "@/components/ui/Brand";
+import { prefersLessMotion } from "@/lib/client/motion";
 import { Leaves } from "@/components/ui/Leaves";
 import type {
   DocumentPage,
@@ -57,6 +60,13 @@ interface DocumentPreviewPanelProps {
 const STACKED = "(max-width: 1023px)";
 
 const ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 300];
+
+/** True when the passage's place in the page's text is known and still fits it. */
+function canMark(anchor: SourceQuoteAnchor, text = ""): boolean {
+  return (
+    anchor.charStart >= 0 && anchor.charEnd > anchor.charStart && anchor.charEnd <= text.length
+  );
+}
 
 function hasExtension(doc: UploadedDocument, pattern: RegExp): boolean {
   return pattern.test(doc.filename);
@@ -95,6 +105,10 @@ export function DocumentPreviewPanel({
   /** What is being typed into the page box, until it is a real page. */
   const [pageDraft, setPageDraft] = useState<string | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  /** Where the reader was when they opened a source, so they can go back to it. */
+  const [cameFrom, setCameFrom] = useState<{ el: Element | null; y: number } | null>(null);
+  /** Whether the words of a passage were found on its PDF page. */
+  const [placed, setPlaced] = useState<{ anchor: SourceQuoteAnchor | null; ok: boolean }>();
   const picker = useDismissableMenu();
 
   const doc = documents.find((d) => d.id === selectedDocId) ?? documents[0] ?? null;
@@ -177,13 +191,41 @@ export function DocumentPreviewPanel({
   }, [doc?.id]);
 
   useEffect(() => {
-    if (!openRequest) return;
-    if (window.matchMedia(STACKED).matches) {
-      returnFocusRef.current = document.activeElement as HTMLElement | null;
-      setFullscreen(true);
+    const panel = panelRef.current;
+    if (!openRequest || !panel) return;
+    const from = document.activeElement;
+    // Following one source after another still leads back to the first place.
+    if (!panel.contains(from)) {
+      setCameFrom({ el: from === document.body ? null : from, y: window.scrollY });
     }
-    panelRef.current?.focus({ preventScroll: true });
+    if (window.matchMedia(STACKED).matches) {
+      returnFocusRef.current = from as HTMLElement | null;
+      setFullscreen(true);
+    } else {
+      const box = panel.getBoundingClientRect();
+      // Opened from further down the case, such as the timeline.
+      if (box.bottom < 200 || box.top > window.innerHeight - 200) {
+        panel.scrollIntoView({ block: "center", behavior: prefersLessMotion() ? "instant" : "smooth" });
+      }
+    }
+    panel.focus({ preventScroll: true });
   }, [openRequest]);
+
+  function goBack() {
+    const { el, y } = cameFrom!;
+    setCameFrom(null);
+    setFullscreen(false);
+    const behavior = prefersLessMotion() ? "instant" : "smooth";
+    if (el instanceof HTMLElement && el.isConnected) {
+      el.focus({ preventScroll: true });
+      const box = el.getBoundingClientRect();
+      if (box.top < 90 || box.bottom > window.innerHeight - 20) {
+        el.scrollIntoView({ block: "center", behavior });
+      }
+    } else {
+      window.scrollTo({ top: y, behavior });
+    }
+  }
 
   // Closing brings people back to the exact line they came from.
   useEffect(() => {
@@ -228,8 +270,8 @@ export function DocumentPreviewPanel({
   if (!doc) {
     return (
       <section aria-label="Documents" className="cp-viewer cp-viewer-empty">
-        <FileText className="h-8 w-8" aria-hidden="true" />
-        <h2>No documents yet</h2>
+        <EmptyArt name="documents" />
+        <h2>Your case documents will appear here.</h2>
         <p>Upload a contract, email, invoice or notice and you can read it right here.</p>
         <button
           type="button"
@@ -242,7 +284,7 @@ export function DocumentPreviewPanel({
           ) : (
             <Upload className="h-4 w-4" aria-hidden="true" />
           )}
-          {uploading ? "Uploading..." : "Upload Document"}
+          {uploading ? "Uploading…" : "Upload Document"}
         </button>
       </section>
     );
@@ -265,6 +307,15 @@ export function DocumentPreviewPanel({
       : 100;
   const widthOf = (natural: number | null) =>
     zoom === "fit" ? stageWidth || null : natural ? Math.round((natural * zoom) / 100) : null;
+  // Undefined while a PDF is still being searched. A picture has no words to match,
+  // and words that can't be found are never guessed at.
+  const highlighted = !anchor
+    ? undefined
+    : isPdf && !pdfError && !textOnly
+      ? placed?.anchor === anchor
+        ? placed.ok
+        : undefined
+      : (!isImage || textOnly) && !blocked && canMark(anchor, textOf(anchor.pageNumber)?.textContent);
   const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
   const zoomOut = [...ZOOM_STEPS].reverse().find((z) => z < zoomPercent);
   const zoomIn = ZOOM_STEPS.find((z) => z > zoomPercent);
@@ -300,11 +351,7 @@ export function DocumentPreviewPanel({
       );
     }
     const anchorHere = anchor?.pageNumber === n ? anchor : null;
-    const inRange =
-      anchorHere &&
-      anchorHere.charStart >= 0 &&
-      anchorHere.charEnd > anchorHere.charStart &&
-      anchorHere.charEnd <= text.length;
+    const inRange = anchorHere && canMark(anchorHere, text);
     const meta = pageText?.emailMeta;
     const isCsv = hasExtension(doc!, /\.csv$/i);
     return (
@@ -413,7 +460,7 @@ export function DocumentPreviewPanel({
                 className="cp-menu-scroll"
               >
                 {listed.length === 0 && (
-                  <p className="cp-menu-empty">No documents match that search.</p>
+                  <p className="cp-menu-empty">We couldn&rsquo;t find anything matching that search.</p>
                 )}
                 {listed.map((d) => (
                   <button
@@ -584,7 +631,11 @@ export function DocumentPreviewPanel({
         <div role="status" className="cp-viewer-quote">
           <Highlighter className="h-4 w-4" aria-hidden="true" />
           <p title={anchor.verbatimQuote}>
-            <strong>Page {anchor.pageNumber}</strong> “{anchor.verbatimQuote}”
+            <strong>{highlighted ? `Highlighted on page ${anchor.pageNumber}` : `Page ${anchor.pageNumber}`}</strong>{" "}
+            “{anchor.verbatimQuote}”
+            {highlighted === false && (
+              <small>We can only point to the page. The exact place on it isn&rsquo;t marked.</small>
+            )}
           </p>
           {anchor.pageNumber !== page && (
             <button
@@ -595,6 +646,12 @@ export function DocumentPreviewPanel({
               }}
             >
               Go to passage
+            </button>
+          )}
+          {cameFrom && (
+            <button type="button" onClick={goBack} title="Go back to where you were reading">
+              <Undo2 aria-hidden="true" />
+              Back
             </button>
           )}
         </div>
@@ -631,13 +688,17 @@ export function DocumentPreviewPanel({
                 stage={stage}
                 quote={anchor?.pageNumber === i + 1 ? anchor.verbatimQuote : undefined}
                 request={request}
-                onQuoteFound={showPassage}
+                onQuoteFound={(n, part) => {
+                  setPlaced((was) => (was?.anchor === anchor && was.ok ? was : { anchor, ok: true }));
+                  showPassage(n, part);
+                }}
+                onQuoteMissing={() => setPlaced({ anchor, ok: false })}
               />
             ))
           ) : (
             <p role="status" className="cp-viewer-note">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Loading document...
+              Opening your document…
             </p>
           )
         ) : isImage ? (

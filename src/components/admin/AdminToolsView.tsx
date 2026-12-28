@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ChevronRight, Loader2, Trash2, UserPlus } from "lucide-react";
+import { ChevronRight, Trash2, UserPlus } from "lucide-react";
+import { BalanceLoader, EmptyArt } from "@/components/ui/Brand";
+import { NoResults } from "@/components/ui/NoResults";
 import { ClientSearchBar } from "@/components/dashboard/ClientSearchBar";
 import { rowClick } from "@/components/dashboard/RouteLink";
 import { TablePagination } from "@/components/dashboard/TablePagination";
@@ -10,6 +12,7 @@ import { ADMIN_TOOLS, type AdminRoute, type AdminTool } from "@/lib/admin/direct
 import { formatTimestampDay, hasPotentialConflict, isUrgent, pageOf } from "@/lib/attorney/practice";
 import { caseReference, knownValue } from "@/lib/client/case-overview";
 import type { Matter, MatterQueueItem, SecurityAuditLog, UserAccount } from "@/lib/domain/types";
+import { words } from "@/lib/text/words";
 import { CaseAccessDialog } from "./AdminCaseAssignment";
 import { AdminFilter } from "./AdminFilter";
 import { AdminBreadcrumbs, AdminLink } from "./AdminNavigation";
@@ -59,7 +62,6 @@ export function AdminToolsView(props: AdminToolsViewProps) {
   );
 }
 
-const words = (text: string) => text.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 const moment = (iso: string) =>
   new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 const has = (query: string, fields: Array<string | undefined>) =>
@@ -79,7 +81,7 @@ function ListState({ failed, retry }: { failed: boolean; retry: () => unknown })
     </div>
   ) : (
     <div className="at-state" role="status">
-      <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+      <BalanceLoader />
       <p>Loading…</p>
     </div>
   );
@@ -151,10 +153,14 @@ function AllCases({ currentUser, queue, loadingQueue, onOpenCase, onDeleteCase, 
       {loadingQueue && queue.length === 0 ? (
         <ListState failed={false} retry={() => {}} />
       ) : matching.length === 0 ? (
-        <div className="at-state">
-          <h2>No matching cases</h2>
-          <p>No case matches this search and filter.</p>
-        </div>
+        <NoResults
+          clearLabel="Show all cases"
+          onClear={() => {
+            setQuery("");
+            setFilter(CASE_FILTERS[0][0]);
+            setRequestedPage(1);
+          }}
+        />
       ) : (
         <table className="at-table at-cases" role="table">
           <thead role="rowgroup">
@@ -317,10 +323,7 @@ function SecurityLog() {
       {!data ? (
         <ListState failed={status === "failed"} retry={reload} />
       ) : matching.length === 0 ? (
-        <div className="at-state">
-          <h2>No matching entries</h2>
-          <p>Nothing in the latest 100 entries matches.</p>
-        </div>
+        <NoResults onClear={() => setQuery("")}>The search covers the latest 100 entries.</NoResults>
       ) : (
         <ol className="ad-log">
           {rows.map((l) => {
@@ -390,6 +393,7 @@ function Purchases() {
         <ListState failed={status === "failed"} retry={reload} />
       ) : data.requests.length === 0 ? (
         <div className="at-state">
+          <EmptyArt name="case" />
           <h2>No purchases yet</h2>
           <p>When a client asks to hire an attorney, it appears here.</p>
         </div>
@@ -453,6 +457,7 @@ function Support() {
         <ListState failed={status === "failed"} retry={reload} />
       ) : data.requests.length === 0 ? (
         <div className="at-state">
+          <EmptyArt name="messages" />
           <h2>No requests yet</h2>
           <p>Messages sent from the Contact button appear here.</p>
         </div>

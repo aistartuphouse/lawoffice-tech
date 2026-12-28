@@ -1,6 +1,6 @@
 .lot-auth {
   min-height: calc(100vh - 92px);
-  background: radial-gradient(ellipse 900px 520px at 50% -10%, rgba(8, 124, 255, 0.2), transparent 65%), var(--ja-bg0);
+  background: radial-gradient(ellipse 900px 520px at 50% -10%, color-mix(in srgb, var(--ja-blue) 20%, transparent), transparent 65%), var(--ja-bg0);
   font-size: 16px;
   font-weight: 400;
 }
@@ -8,9 +8,19 @@
 .lot-auth-main {
   display: grid;
   gap: 22px;
-  width: min(460px, 100% - 32px);
-  margin: 0 auto;
-  padding: 48px 0 72px;
+  width: min(500px, 100% - 32px);
+  margin: 28px auto 72px;
+}
+
+/* A sheet of its own once there is room around it. */
+@media (min-width: 560px) {
+  .lot-auth-main {
+    padding: 36px 40px 32px;
+    border: 1px solid var(--ja-line);
+    border-radius: var(--ja-radius-l);
+    background: var(--ja-bg1);
+    box-shadow: var(--ja-top-light), var(--ja-shadow-2);
+  }
 }
 
 .lot-auth-main h1 {
@@ -25,6 +35,7 @@
 }
 
 .lot-auth-modes {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
@@ -33,17 +44,36 @@
   background: var(--ja-bg2);
 }
 
+/* One marker that slides to the chosen side. */
+.lot-auth-modes::before {
+  position: absolute;
+  inset: 4px 50% 4px 4px;
+  margin-right: 2px;
+  border-radius: 9px;
+  background: var(--ja-fill);
+  content: "";
+  transition: transform var(--mo-panel) var(--mo-out);
+}
+
+.lot-auth-modes:has(button:last-child[aria-pressed="true"])::before {
+  transform: translateX(calc(100% + 4px));
+}
+
 .lot-auth-modes button {
+  position: relative;
   min-height: 44px;
   border-radius: 9px;
   color: var(--ja-muted);
   font-weight: 600;
-  transition: background-color 0.18s ease, color 0.18s ease;
+  transition: color var(--mo-hover) ease;
+}
+
+.lot-auth-modes button:hover {
+  color: var(--ja-ink);
 }
 
 .lot-auth-modes button[aria-pressed="true"] {
-  background: var(--ja-blue);
-  color: #fff;
+  color: var(--ja-on-fill);
 }
 
 .lot-auth-social {
@@ -79,8 +109,8 @@
   right: 10px;
   padding: 0 8px;
   border-radius: 10px;
-  background: var(--ja-blue);
-  color: #fff;
+  background: var(--ja-fill);
+  color: var(--ja-on-fill);
   font-size: 12.5px;
   line-height: 20px;
 }

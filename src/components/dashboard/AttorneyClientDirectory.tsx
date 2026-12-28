@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useLayoutEffect, useMemo, useRef } from "react";
-import { Loader2, Plus, UsersRound } from "lucide-react";
+import { Plus } from "lucide-react";
+import { BalanceLoader, EmptyArt } from "@/components/ui/Brand";
+import { NoResults } from "@/components/ui/NoResults";
 import {
   buildClientDirectory,
   hasNoClient,
@@ -95,7 +97,7 @@ export function AttorneyClientDirectory({
       <div ref={listRef} className="lot-panel at-panel at-directory-panel">
         {loading && queue.length === 0 ? (
           <div className="at-state" role="status">
-            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+            <BalanceLoader />
             <p>Loading your clients…</p>
           </div>
         ) : loadFailed && queue.length === 0 ? (
@@ -105,7 +107,7 @@ export function AttorneyClientDirectory({
           </div>
         ) : clients.length === 0 ? (
           <div className="at-state">
-            <UsersRound className="at-state-icon" aria-hidden="true" />
+            <EmptyArt name="case" />
             <h2>No clients yet</h2>
             <p>
               {unlinked > 0
@@ -122,12 +124,9 @@ export function AttorneyClientDirectory({
               onChange={(query) => onStateChange({ ...state, query, page: 1 })}
             />
             {matching.length === 0 ? (
-              <div className="at-state">
-                <h2>No matching clients</h2>
-                <p>
-                  No client&apos;s name or email matches “{state.query.trim()}”.
-                </p>
-              </div>
+              <NoResults onClear={() => onStateChange({ ...state, query: "", page: 1 })}>
+                No client&apos;s name or email matches “{state.query.trim()}”.
+              </NoResults>
             ) : (
               <table className="at-table at-clients" role="table">
                 <thead role="rowgroup">

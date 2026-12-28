@@ -30,8 +30,7 @@
 /* ---------- Shared pieces ---------- */
 .lot-btn.at-btn {
   min-height: 46px;
-  padding-inline: 20px;
-  font-size: 12px;
+  padding-inline: 18px;
 }
 
 .at-link {
@@ -96,9 +95,9 @@
   gap: 12px;
   margin-bottom: 16px;
   padding: 10px 16px;
-  border: 1px solid rgba(43, 217, 160, 0.4);
+  border: 1px solid color-mix(in srgb, var(--ja-good) 40%, transparent);
   border-radius: 8px;
-  background: rgba(43, 217, 160, 0.07);
+  background: color-mix(in srgb, var(--ja-good) 7%, transparent);
   color: var(--ja-ink);
   font-size: 13.5px;
 }
@@ -170,12 +169,10 @@
 .at-table th {
   padding: 16px 12px;
   border-bottom: 1px solid var(--ja-line-strong);
-  color: var(--ja-ink);
-  font-size: 13.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  color: var(--ja-muted);
+  font-size: 14px;
+  font-weight: 600;
   text-align: left;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -183,6 +180,7 @@
   padding: 12px;
   border-bottom: 1px solid var(--ja-line);
   color: var(--ja-ink);
+  font-variant-numeric: tabular-nums;
   vertical-align: middle;
   overflow-wrap: anywhere;
 }
@@ -192,9 +190,11 @@
   transition: background-color 0.15s ease;
 }
 
-.at-table tbody tr:hover,
-.at-table tbody tr:focus-within {
-  background: rgba(8, 28, 56, 0.6);
+/* The row you are on is tinted and marked at its edge. */
+.at-table tbody tr:not(.at-still):hover,
+.at-table tbody tr:not(.at-still):focus-within {
+  background: color-mix(in srgb, var(--ja-bg2) 75%, transparent);
+  box-shadow: inset 3px 0 0 var(--lot-accent);
 }
 
 /* ---------- Pagination ---------- */
@@ -239,8 +239,8 @@
 
 .at-pages button[aria-current] {
   border-color: transparent;
-  background: linear-gradient(100deg, var(--ja-gold), #e8cd93);
-  color: #0b0b0b;
+  background: var(--ja-fill-gold);
+  color: var(--ja-on-gold);
   font-weight: 700;
 }
 
@@ -393,7 +393,7 @@
   gap: 8px;
   padding: 4px 14px;
   border-radius: 8px;
-  background: rgba(255, 180, 84, 0.12);
+  background: color-mix(in srgb, var(--ja-warn) 12%, transparent);
   color: var(--ja-warn);
   font-size: 14px;
   font-weight: 600;
@@ -408,7 +408,7 @@
 }
 
 .at-status.ok {
-  background: rgba(43, 217, 160, 0.12);
+  background: color-mix(in srgb, var(--ja-good) 12%, transparent);
   color: var(--ja-good);
 }
 
@@ -431,9 +431,7 @@
 
 .at-fact dt {
   color: var(--ja-muted);
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 14px;
 }
 
 .at-fact dd {
@@ -481,6 +479,15 @@
 
 .at-cases th {
   padding-block: 18px;
+}
+
+/* A long name wraps inside its own column. */
+.at-cases td .at-link {
+  overflow-wrap: anywhere;
+}
+
+.at-cases td[data-label] .at-link {
+  white-space: normal;
 }
 
 .at-case-cell strong {
@@ -746,3 +753,16 @@
 /* Counsel has five case actions, so on phones they take two to a row. */
 
 /* Room for the last controls to scroll clear of Ask Steve. */
+
+/* Nothing left to do here, said once and quietly. */
+.cw-caught-up {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+  color: var(--ja-muted);
+}
+
+.at-state .br-art {
+  margin-bottom: 2px;
+}

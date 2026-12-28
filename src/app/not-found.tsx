@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { EmptyArt } from "@/components/ui/Brand";
 
 export default function NotFound() {
   return (
     <main className="lot-scope er-page">
+      <EmptyArt name="search" />
       <h1>We can&apos;t find that page</h1>
       <p>The address may have changed.</p>
       <div>

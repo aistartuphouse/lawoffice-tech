@@ -252,6 +252,65 @@ describe("Steve", () => {
     }
   });
 
+  it("only interrupts for to-dos, not for questions or files nobody is waiting for", async () => {
+    const pressing = async () => {
+      const { notices } = buildGuidance(await workspaceFor(client), { role: "client", state: {} });
+      return { all: notices.map((n) => n.key), pressing: notices.filter((n) => !n.optional).map((n) => n.key) };
+    };
+    // His own interview question is there to answer, but it is not a to-do.
+    expect(await pressing()).toEqual({ all: ["question"], pressing: [] });
+
+    await openWorkItem({
+      matterId: matter.id, kind: "questionnaire", title: "Tell us about the delivery", detail: "", status: "awaiting_client",
+    });
+    const asked = await pressing();
+    expect(asked.pressing).toHaveLength(1);
+    expect(asked.pressing[0]).toMatch(/^work:/);
+
+    // A question raised about the case itself is waiting for an answer.
+    const ws = await workspaceFor(client);
+    const { notices } = buildGuidance(
+      { ...ws, questions: [{ id: "q-1", status: "pending", question: "When did it arrive?", reason: "" }] as typeof ws.questions },
+      { role: "client", state: {} }
+    );
+    expect(notices.find((n) => n.key === "question")?.optional).toBe(false);
+  });
+
+  it("leads with the most urgent to-do, and keeps bringing it up until it is done", async () => {
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const add = (id: string, title: string, days: number) =>
+      insertDeadline({
+        id, matterId: matter.id, title, dueDate: day(days), kind: "custom", priority: "high",
+        completed: false, source: "user", entryType: "official", createdAt: new Date().toISOString(),
+      });
+    await add("d-far", "Mediation", 60);
+    await add("d-near", "Send the list", 9);
+    await add("d-late", "Reply to the notice", -2);
+    await openWorkItem({
+      matterId: matter.id, kind: "questionnaire", title: "Tell us about the delivery", detail: "", status: "awaiting_client",
+    });
+    const look = async (state: object) => buildGuidance(await workspaceFor(client), { role: "client", state });
+    const { todos } = await look({});
+    expect(todos.slice(0, 2).map((n) => n.key)).toEqual(["deadline:d-late", "deadline:d-near"]);
+    expect(todos[2].key).toMatch(/^work:/);
+    // Later dates and undated steps come last, once each.
+    expect(todos.slice(3).every((n) => n.optional)).toBe(true);
+    expect(todos.filter((n) => n.text.startsWith("Mediation"))).toHaveLength(1);
+    expect(new Set(todos.map((n) => n.text)).size).toBe(todos.length);
+
+    // What has to be done comes before a new message, even when it isn't marked important.
+    const counsel = buildGuidance(
+      { ...(await workspaceFor(attorney)), deadlines: [], workItems: [{ id: "w-1", kind: "review_client_responses", title: "Review the answers", detail: "", status: "awaiting_attorney" }] as never },
+      { role: "attorney", state: { read: { "work:w-1": "awaiting_attorney||Awaiting Attorney" } }, unreadMessages: 2 }
+    );
+    expect(counsel.todos.slice(0, 2).map((n) => [n.key, n.read])).toEqual([["work:w-1", true], ["messages", false]]);
+
+    // Closing a prompt takes it off the badge, not off the list.
+    const closed = await look({ acknowledged: { [todos[0].key]: todos[0].signature } });
+    expect(closed.notices.some((n) => n.key === todos[0].key)).toBe(false);
+    expect(closed.todos[0].key).toBe(todos[0].key);
+  });
+
   it("pauses and resumes without losing its place", async () => {
     me = client;
     const set = async (body: object) =>

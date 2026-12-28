@@ -4,11 +4,14 @@ import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
+  BellRing,
+  CalendarClock,
   CalendarDays,
   Download,
   FileSpreadsheet,
   FileText,
   LifeBuoy,
+  MessageCircle,
   Pause,
   Play,
   Send,
@@ -17,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { openContact } from "@/components/shell/SiteFooter";
+import { DrawnCheck } from "@/components/ui/Brand";
 import { Leaves } from "@/components/ui/Leaves";
 import { Markdown } from "@/components/ui/Markdown";
 import { asksForFile } from "@/lib/assistant/file-request";
@@ -50,8 +54,14 @@ interface SteveWidgetProps {
   /** Missing on public pages, where nobody is signed in. */
   role?: UserRole;
   openCase?: { id: string; title: string; updatedAt: string };
+  /** Names this sign-in, so he greets the person once each time they sign in. */
+  signIn?: string;
   /** On pages with a form to fill in, Steve shows his count but doesn't pop up over it. */
   quiet?: boolean;
+  /** The person asked him to speak up only about dates and urgent items. */
+  reserved?: boolean;
+  /** The open case's files are being read right now. */
+  reviewing?: boolean;
   /** A new object each time something on the page asks for Steve. */
   request?: { refId?: string } | null;
   onNotice?: (notice: SteveNotice) => void;
@@ -72,8 +82,10 @@ const PROMPT_MS = 10_000;
 const quieted = new Set<string>();
 /** What they have seen in his panel during this visit. */
 const seen = new Set<string>();
-/** Moves on with each case opened, so he doesn't offer the same thing every time. */
+/** Moves on with each case opened, so his panel doesn't offer the same thing every time. */
 let turn = 0;
+/** The case he is taking the reader to, about something he just told them. */
+let leadingTo: string | undefined;
 /** One save at a time: each one reads what the last one stored. */
 let saving: Promise<unknown> = Promise.resolve();
 
@@ -94,13 +106,27 @@ function remember(field: "acknowledge" | "read", list: SteveNotice[]) {
   }
 }
 
+/** True the first time it is asked after someone signs in, also when the page is reloaded. */
+function justSignedIn(signIn: string) {
+  try {
+    if (sessionStorage.getItem("steve-sign-in") === signIn) return false;
+    sessionStorage.setItem("steve-sign-in", signIn);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const noticeId = (n: SteveNotice) => `${n.matterId}|${n.key}|${n.signature}`;
 
 /** Steve, on every page. He only ever sees what the signed-in person may see. */
 export function SteveWidget({
   role,
   openCase,
+  signIn = "",
   quiet = false,
+  reserved = false,
+  reviewing = false,
   request,
   onNotice,
   onInspectAnchor,
@@ -117,7 +143,10 @@ export function SteveWidget({
   const [lines, setLines] = useState<Line[]>([]);
   const [guidance, setGuidance] = useState<SteveGuidance | null>(null);
   const [notices, setNotices] = useState<SteveNotice[]>([]);
+  /** Across every case, for the pages outside one. */
+  const [allTodos, setAllTodos] = useState<SteveNotice[]>([]);
   const [input, setInput] = useState("");
+  const [writingTo, setWritingTo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [answering, setAnswering] = useState(false);
@@ -125,8 +154,10 @@ export function SteveWidget({
   const [, rerender] = useState(0);
   /** The page the notices belong to: a case, or "" for the rest of the portal. */
   const [loadedFor, setLoadedFor] = useState<string>();
-  /** What he said last on this page: one of the notices, or a suggestion. */
-  const [prompt, setPrompt] = useState<{ noticeId?: string; suggestion?: SteveSuggestion }>();
+  /** The notice he spoke up about last on this page. */
+  const [promptId, setPromptId] = useState<string>();
+  /** Which of his suggestions to offer in the panel for this case. */
+  const [offer, setOffer] = useState(0);
   const [speaking, setSpeaking] = useState(false);
   const [unheard, setUnheard] = useState(false);
   /** Answers that arrived while his panel was closed. */
@@ -154,11 +185,16 @@ export function SteveWidget({
       const res = await fetch(caseId ? `/api/matters/${caseId}/assistant` : "/api/assistant", {
         cache: "no-store",
       });
-      if (!res.ok) return;
-      const data = (await res.json()) as { guidance?: SteveGuidance; notices?: SteveNotice[] };
+      if (!res.ok) throw new Error(String(res.status));
+      const data = (await res.json()) as {
+        guidance?: SteveGuidance;
+        notices?: SteveNotice[];
+        todos?: SteveNotice[];
+      };
       if (here.current.caseId !== caseId) return;
       setGuidance(data.guidance ?? null);
       setNotices(data.guidance?.notices ?? data.notices ?? []);
+      setAllTodos(data.todos ?? []);
       setLoadedFor(caseId ?? "");
     } catch {
       // Nudges are extra: the page works without them.
@@ -168,11 +204,13 @@ export function SteveWidget({
   useEffect(() => {
     setGuidance(null);
     setNotices([]);
+    setAllTodos([]);
     setLines([]);
     setError(null);
     setAnswering(false);
     setLoadedFor(undefined);
-    setPrompt(undefined);
+    setPromptId(undefined);
+    if (caseId) setOffer(turn++);
     setSpeaking(false);
     setUnheard(false);
     setHeld(false);
@@ -327,12 +365,8 @@ export function SteveWidget({
   }
 
   function take(suggestion: SteveSuggestion) {
-    hush();
-    setPrompt(undefined);
-    if (suggestion.ask) {
-      setQueued(suggestion.ask);
-      show();
-    } else {
+    if (suggestion.ask) setQueued(suggestion.ask);
+    else {
       setOpen(false);
       onUpload?.();
     }
@@ -340,7 +374,9 @@ export function SteveWidget({
 
   function follow(notice: SteveNotice) {
     hush();
+    setPromptId(undefined);
     acknowledge([notice]);
+    if (notice.matterId !== caseId) leadingTo = notice.matterId;
     if (notice.action.target === "question" && notice.matterId === caseId) {
       setAnswering(true);
       show();
@@ -352,45 +388,84 @@ export function SteveWidget({
 
   const writing = busy && Boolean(caseId) && asksForFile(lines.at(-1)?.text ?? "");
   const waiting = notices.filter((n) => !quieted.has(noticeId(n)));
-  const urgent = waiting.filter((n) => n.level === "urgent");
+  /** To-dos and urgent matters: all he counts on his badge. */
+  const pressing = waiting.filter((n) => !n.optional);
+  const urgent = pressing.filter((n) => n.level === "urgent");
   const isUnread = (n: SteveNotice) => !n.read && !seen.has(noticeId(n));
-  const unread = waiting.filter((n) => isUnread(n) || (unheard && noticeId(n) === prompt?.noticeId));
-  const suggestion = prompt?.suggestion;
-  const count = unread.length + (suggestion && unheard ? 1 : 0) + missed;
-  const spoken = waiting.find((n) => noticeId(n) === prompt?.noticeId);
-  const bubble = speaking && !quiet && urgent.length === 0 ? spoken ?? suggestion : undefined;
+  const todos = guidance?.todos ?? allTodos;
+  const spoken = todos.find((n) => noticeId(n) === promptId);
+  const unread = pressing.filter((n) => isUnread(n) && noticeId(n) !== promptId);
+  if (spoken && (unheard || isUnread(spoken))) unread.push(spoken);
+  const count = unread.length + missed;
+  const bubble = speaking && !quiet && urgent.length === 0 ? spoken : undefined;
   const alarmed = unread.some((n) => n.level !== "standard");
+  const shownMood: SteveMood = busy
+    ? "thinking"
+    : error && open
+      ? "concerned"
+      : mood === "happy"
+        ? "happy"
+        : open && writingTo && input
+          ? "listening"
+          : reviewing
+            ? "reviewing"
+            : alarmed && !open
+              ? "alert"
+              : role && loadedFor === (caseId ?? "") && pressing.length === 0
+                ? "relaxed"
+                : "idle";
   const question = guidance?.question ?? null;
-  const listed = waiting.filter((n) => n.key !== "question").slice(0, 4);
+  const listed = [
+    ...(spoken ? [spoken] : []),
+    ...waiting.filter((n) => noticeId(n) !== promptId),
+  ]
+    .filter((n) => n.key !== "question")
+    .slice(0, 4);
+  const suggestions = guidance?.suggestions ?? [];
+  const suggestion =
+    historyReady && lines.length === 0 && listed.length === 0 && suggestions.length > 0
+      ? suggestions[offer % suggestions.length]
+      : undefined;
 
-  // He speaks up on entering a case, and again only when something new comes in.
-  const waitingIds = waiting.map(noticeId).join();
+  const offering = !answering && (listed.length > 0 || Boolean(suggestion));
+  const asking =
+    role === "client" && Boolean(caseId) && guidance !== null && (answering || Boolean(question) || guidance.paused);
+  /** He introduces himself only when his panel would otherwise be empty. */
+  const greeting = historyReady && lines.length === 0 && !offering && !asking && !busy && !error;
+
+  // He starts with the most urgent to-do each time a case is opened, and once
+  // after signing in. After that he speaks up only when something new comes in.
+  const pressingIds = pressing.map(noticeId).join();
   useEffect(() => {
     if (!role || loadedFor !== (caseId ?? "")) return;
     const entering = announced.current === null;
+    if (quiet && !open) return;
     const known = (announced.current ??= new Set());
-    const fresh = waiting.filter((n) => !known.has(noticeId(n)) && isUnread(n));
+    let arriving = false;
+    if (entering) {
+      const signedIn = justSignedIn(signIn);
+      arriving = caseId ? leadingTo !== caseId : signedIn;
+      leadingTo = undefined;
+      if (!arriving) pressing.forEach((n) => known.add(noticeId(n)));
+    }
+    const fresh = pressing.filter((n) => !known.has(noticeId(n)) && isUnread(n));
     // The urgent window or his open panel already says it.
     if (open || urgent.length > 0) {
-      if (open) waiting.forEach((n) => known.add(noticeId(n)));
+      if (open) pressing.forEach((n) => known.add(noticeId(n)));
       return;
     }
-    if (quiet) {
-      if (entering) announced.current = null;
-      return;
-    }
-    const first = (list: SteveNotice[]) => list.find((n) => n.level === "important") ?? list[0];
-    const notice = first(fresh) ?? (entering && caseId ? first(waiting) : undefined);
-    const offers = guidance?.suggestions ?? [];
-    const offer = !notice && entering && caseId && offers.length ? offers[turn++ % offers.length] : undefined;
-    waiting.forEach((n) => known.add(noticeId(n)));
-    if (!notice && !offer) return;
-    setPrompt(notice ? { noticeId: noticeId(notice) } : { suggestion: offer });
+    /** When he was asked to keep quiet, only a date is worth interrupting for. */
+    const worthSaying = (n: SteveNotice) => !reserved || (n.level !== "standard" && Boolean(n.dueDate));
+    // Both lists start with the most urgent.
+    const notice = (arriving ? todos : fresh).find(worthSaying);
+    pressing.forEach((n) => known.add(noticeId(n)));
+    if (!notice) return;
+    setPromptId(noticeId(notice));
     setSpeaking(true);
     setUnheard(true);
     // The other values are read as they are when one of these changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [role, caseId, loadedFor, waitingIds, open, quiet]);
+  }, [role, caseId, loadedFor, pressingIds, open, quiet]);
 
   useEffect(() => {
     if (!speaking || held || !bubble) return;
@@ -403,12 +478,12 @@ export function SteveWidget({
     if (!open || !role) return;
     hush();
     setMissed(0);
-    const list = waiting.filter(isUnread);
+    const list = pressing.filter(isUnread);
     if (list.length === 0) return;
     list.forEach((n) => seen.add(noticeId(n)));
     remember("read", list);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, role, waitingIds]);
+  }, [open, role, pressingIds]);
 
   useEffect(() => {
     if (!open || !queued || !historyReady || busy) return;
@@ -420,7 +495,7 @@ export function SteveWidget({
   if (!mounted) return null;
 
   return createPortal(
-    <div className={`lot-scope st-root ${role === "attorney" || role === "staff" ? "lot-theme-attorney" : "lot-theme-client"}`}>
+    <div className={`lot-scope st-root${role ? "" : " st-public"}${reserved ? " st-reserved" : ""} ${role === "attorney" || role === "staff" ? "lot-theme-attorney" : "lot-theme-client"}`}>
       {urgent.length > 0 && !open && (
         <UrgentDialog
           notices={urgent}
@@ -435,33 +510,38 @@ export function SteveWidget({
             <div
               role="status"
               data-testid="steve-prompt"
-              className={`st-bubble ${spoken?.level ?? "standard"}`}
+              className={`st-bubble ${bubble.level}`}
               onMouseEnter={() => setHeld(true)}
               onMouseLeave={() => setHeld(false)}
               onFocus={() => setHeld(true)}
               onBlur={() => setHeld(false)}
             >
               <Leaves like="corner" />
+              <span className="st-bubble-icon" aria-hidden="true">
+                {bubble.dueDate ? <CalendarClock /> : bubble.level !== "standard" ? <BellRing /> : <MessageCircle />}
+              </span>
               <button
                 type="button"
                 onClick={() => {
                   hush();
-                  if (spoken) acknowledge([spoken]);
-                  else setPrompt(undefined);
+                  setPromptId(undefined);
+                  acknowledge([bubble]);
                 }}
                 aria-label="Dismiss"
                 className="st-bubble-close"
               >
                 <X aria-hidden="true" />
               </button>
-              {!caseId && spoken && <strong>{spoken.caseTitle}</strong>}
-              <p>{bubble.text}</p>
+              <div className="st-bubble-text">
+                {!caseId && <strong>{bubble.caseTitle}</strong>}
+                <p>{bubble.text}</p>
+              </div>
               <button
                 type="button"
-                onClick={() => (spoken ? follow(spoken) : suggestion && take(suggestion))}
+                onClick={() => follow(bubble)}
                 className="st-bubble-go"
               >
-                {spoken?.action.label ?? suggestion?.label}
+                {bubble.action.label}
                 <ArrowRight aria-hidden="true" />
               </button>
             </div>
@@ -476,10 +556,10 @@ export function SteveWidget({
           >
             <SteveAvatar
               size={64}
-              mood={alarmed ? "alert" : mood}
-              siren={alarmed}
+              mood={shownMood}
+              siren={unread.some((n) => n.level === "urgent")}
             />
-            <span>Ask Steve</span>
+            <span className="st-pill-text">Ask Steve</span>
             {count > 0 && (
               <span key={count} className="cp-unread" aria-hidden="true">
                 {count > 9 ? "9+" : count}
@@ -495,7 +575,7 @@ export function SteveWidget({
         >
           <Leaves like="corner" />
           <header>
-            <SteveAvatar size={52} mood={busy ? "thinking" : mood} />
+            <SteveAvatar size={52} mood={shownMood} />
             <div>
               <h2 id={titleId}>Steve</h2>
               <p>AI Case Assistant</p>
@@ -523,7 +603,7 @@ export function SteveWidget({
           </header>
 
           <div ref={logRef} className="st-log" aria-live="polite">
-            {(listed.length > 0 || suggestion) && !answering && (
+            {offering && (
               <ul className="st-waiting" aria-label="From Steve">
                 {listed.map((n) => (
                   <li key={noticeId(n)} className={n.level}>
@@ -547,7 +627,7 @@ export function SteveWidget({
               </ul>
             )}
 
-            {role === "client" && caseId && guidance && (answering || question || guidance.paused) && (
+            {asking && caseId && guidance && (
               <QuestionCard
                 key={question?.key ?? "none"}
                 matterId={caseId}
@@ -568,8 +648,8 @@ export function SteveWidget({
               />
             )}
 
-            {lines.length === 0 && (
-              <p>
+            {greeting && (
+              <p data-testid="steve-greeting">
                 {!role
                   ? "Hi, I'm Steve. Ask me how LawOffice.tech works, what it costs or how to begin."
                   : caseId
@@ -652,6 +732,8 @@ export function SteveWidget({
               rows={1}
               value={input}
               maxLength={1500}
+              onFocus={() => setWritingTo(true)}
+              onBlur={() => setWritingTo(false)}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -826,9 +908,12 @@ function QuestionCard({
     const next = saved.guidance.question;
     return (
       <div className="st-question" role="status">
+        <p className="st-saved">
+          <DrawnCheck />
+          <strong>Your answer has been saved.</strong>
+        </p>
         <p>
-          <strong>Saved.</strong> Your legal team can read your answer. It is marked as what you told
-          us until a document backs it up.
+          Your legal team can read it. It is marked as what you told us until a document backs it up.
         </p>
         <button type="button" onClick={() => onSaved(saved)} className="lot-btn lot-btn-primary">
           {next ? "Next question" : "Done"}
@@ -839,7 +924,11 @@ function QuestionCard({
   if (!question) {
     return (
       <div className="st-question">
-        <p>You have answered everything I need for now. Thank you.</p>
+        <p className="st-saved">
+          <DrawnCheck />
+          <strong>That&apos;s everything we need for now.</strong>
+        </p>
+        <p>I will let you know here when there is something new to answer.</p>
       </div>
     );
   }

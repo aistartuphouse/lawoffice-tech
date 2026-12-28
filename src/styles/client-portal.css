@@ -41,7 +41,7 @@
 
 .cp-profile:hover {
   color: var(--ja-ink);
-  background: rgba(8, 28, 56, 0.55);
+  background: color-mix(in srgb, var(--ja-bg2) 55%, transparent);
 }
 
 .cp-profile .lot-avatar {
@@ -113,7 +113,7 @@
   border: 1px solid var(--ja-line-strong);
   border-radius: 12px;
   background: var(--ja-bg1);
-  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.85);
+  box-shadow: var(--ja-top-light), var(--ja-shadow-3);
 }
 
 .cp-menu-right {
@@ -199,7 +199,7 @@
 .lot-btn.cp-btn-lg {
   min-height: 46px;
   padding-inline: 20px;
-  font-size: 12px;
+  font-size: 15px;
 }
 
 .cp-icon-btn {
@@ -274,7 +274,7 @@
   padding: 4px 12px;
   border: 1px solid var(--ja-line-strong);
   border-radius: 100px;
-  background: rgba(130, 170, 255, 0.07);
+  background: color-mix(in srgb, var(--ja-edge) 7%, transparent);
   color: var(--ja-muted);
   font-size: 13px;
   font-weight: 500;
@@ -290,26 +290,26 @@
 
 .cp-status.ok {
   color: var(--ja-good);
-  border-color: rgba(43, 217, 160, 0.35);
-  background: rgba(43, 217, 160, 0.08);
+  border-color: color-mix(in srgb, var(--ja-good) 35%, transparent);
+  background: color-mix(in srgb, var(--ja-good) 8%, transparent);
 }
 
 .cp-status.warn {
   color: var(--ja-warn);
-  border-color: rgba(255, 180, 84, 0.35);
-  background: rgba(255, 180, 84, 0.08);
+  border-color: color-mix(in srgb, var(--ja-warn) 35%, transparent);
+  background: color-mix(in srgb, var(--ja-warn) 8%, transparent);
 }
 
 .cp-status.ai {
   color: var(--ja-cyan);
-  border-color: rgba(0, 168, 255, 0.35);
-  background: rgba(0, 168, 255, 0.08);
+  border-color: color-mix(in srgb, var(--ja-cyan) 35%, transparent);
+  background: color-mix(in srgb, var(--ja-cyan) 8%, transparent);
 }
 
 /* ---------- My Cases ---------- */
 .cp-dashboard {
   margin: 0 auto;
-  padding-top: 28px;
+  padding-top: 20px;
 }
 
 .cp-dashboard-head {
@@ -318,48 +318,112 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 28px;
+  margin-bottom: 36px;
 }
 
 .lot-view-title.cp-page-title {
-  font-size: clamp(36px, 4.4vw, 48px);
+  font-size: clamp(34px, 4.4vw, 48px);
+  overflow-wrap: anywhere;
+}
+
+.cp-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 26px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.cp-section-title span {
+  color: var(--ja-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .cp-case-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+  gap: 34px 24px;
 }
 
 @media (min-width: 640px) {
-  .cp-case-grid {
+  .cp-case-grid:has(> :nth-child(2)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (min-width: 1024px) {
-  .cp-case-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+/* A folder's color, chosen by the person it belongs to. */
+.case-blue {
+  --case: var(--ja-cyan);
+}
+.case-teal {
+  --case: light-dark(#0a6f77, #35c3c9);
+}
+.case-green {
+  --case: light-dark(#2c6e35, #7cc46a);
+}
+.case-plum {
+  --case: light-dark(#8a3d8c, #d58fd4);
+}
+.case-copper {
+  --case: light-dark(#96491c, #dd9263);
+}
+.case-slate {
+  --case: light-dark(#51617a, #9fb0c8);
 }
 
 .cp-case-card {
+  --case: var(--ja-cyan);
+  --folder: var(--ja-bg2);
+  --rim: var(--ja-line-strong);
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 244px;
-  padding: 27px;
-  border: 1px solid var(--ja-line);
-  border-radius: 16px;
-  background: linear-gradient(160deg, var(--ja-bg2), var(--ja-bg1) 62%);
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 0.2s ease, box-shadow 0.22s ease;
+  min-height: 184px;
+  margin-top: 13px;
+  padding: 24px 26px 20px;
+  border: 1px solid var(--rim);
+  border-radius: 4px 16px 16px;
+  background: linear-gradient(170deg, var(--folder), var(--ja-bg1) 70%);
+  box-shadow: var(--ja-top-light), var(--ja-shadow-1);
+  transition: transform var(--mo-panel) var(--mo-out), border-color var(--mo-hover) ease,
+    box-shadow var(--mo-panel) ease;
+}
+
+.cp-case-card:is(.case-blue, .case-teal, .case-green, .case-plum, .case-copper, .case-slate) {
+  --rim: color-mix(in srgb, var(--case) 26%, var(--ja-line));
+}
+
+/* The folder's tab, with a strip of its color. */
+.cp-case-card::before {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  width: 124px;
+  height: 13px;
+  border: 1px solid var(--rim);
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+  background: linear-gradient(var(--case), var(--case)) 12px 5px / 34px 3px no-repeat, var(--folder);
+  transition: border-color var(--mo-hover) ease;
+  content: "";
 }
 
 .cp-case-card:not(.cp-skeleton):hover {
+  --rim: color-mix(in srgb, var(--case) 62%, transparent);
   transform: translateY(-3px);
-  border-color: rgba(0, 168, 255, 0.5);
-  box-shadow: 0 18px 40px -20px rgba(0, 168, 255, 0.45);
+  box-shadow: var(--ja-top-light), var(--ja-shadow-2);
+}
+
+.cp-case-card:not(.cp-skeleton):has(.cp-case-open:active) {
+  transform: translateY(-1px) scale(0.995);
+  transition-duration: var(--mo-press);
+}
+
+/* An open menu lies over the cards after it. */
+.cp-case-card:has([role="menu"]) {
+  z-index: 3;
 }
 
 .cp-case-card:has(.cp-case-open:focus-visible) {
@@ -381,34 +445,89 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  border: 1px solid rgba(0, 168, 255, 0.22);
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
-  background: rgba(8, 124, 255, 0.14);
-  color: var(--ja-cyan);
+  background: color-mix(in srgb, var(--case, var(--ja-cyan)) 13%, transparent);
+  color: var(--case, var(--ja-cyan));
 }
 
 /* Above the card-wide click target. */
-.cp-case-delete,
+.cp-case-tools,
 .cp-case-confirm {
   position: relative;
   z-index: 1;
 }
 
-.cp-case-delete {
-  margin: -6px -10px 0 0;
-  width: 44px;
-  height: 44px;
-  color: var(--ja-dim);
+.cp-case-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -4px -12px 0 0;
 }
 
-.cp-case-delete:hover:not(:disabled) {
+.cp-case-tools .cp-icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
+.cp-case-pin {
+  color: var(--case);
+}
+
+.cp-swatches {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px 4px 12px;
+}
+
+.cp-swatches > svg {
+  flex: none;
+  margin-right: 4px;
+  color: var(--ja-cyan);
+}
+
+.cp-swatches button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 40px;
+}
+
+.cp-swatches button::before,
+.cp-swatches button svg {
+  grid-area: 1 / 1;
+}
+
+.cp-swatches button::before {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--case);
+  transition: scale var(--mo-hover) ease;
+  content: "";
+}
+
+.cp-swatches button:hover::before {
+  scale: 1.14;
+}
+
+.cp-swatches button svg {
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+  stroke-width: 3;
+  color: var(--ja-bg0);
+}
+
+.cp-menu-item.danger,
+.cp-menu-item.danger svg {
   color: var(--ja-bad);
 }
 
 .cp-case-title {
-  margin-top: 20px;
+  margin-top: 18px;
   font-size: 19px;
   font-weight: 600;
   line-height: 1.3;
@@ -431,31 +550,47 @@
 }
 
 .cp-case-meta {
-  margin: 6px 0 24px;
-  font-size: 14px;
-  color: var(--ja-muted);
-}
-
-.cp-case-busy {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ja-cyan);
-}
-
-.cp-case-foot,
-.cp-case-confirm {
-  margin-top: auto;
-  padding-top: 18px;
-  border-top: 1px solid var(--ja-line);
-  font-size: 14px;
-  color: var(--ja-muted);
-}
-
-.cp-case-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
+  margin-top: auto;
+  padding-top: 14px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ja-muted);
+}
+
+.cp-case-next {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.cp-case-next svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  color: var(--ja-ai);
+}
+
+.cp-case-next > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.cp-case-confirm {
+  margin-top: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ja-line);
+  font-size: 14px;
+  color: var(--ja-muted);
 }
 
 .cp-case-arrow {
@@ -464,7 +599,7 @@
 
 .cp-case-card:hover .cp-case-arrow {
   transform: translateX(4px);
-  color: var(--ja-cyan);
+  color: var(--case);
 }
 
 .cp-case-confirm > div {
@@ -477,29 +612,45 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 64px 24px;
+  padding: 56px 24px 64px;
 }
 
 .cp-empty .big {
-  margin-top: 20px;
-  font-size: 30px;
-  color: var(--ja-ink);
+  margin-top: 18px;
+  font-size: 32px;
+  line-height: 1.1;
+  text-transform: none;
+  text-wrap: balance;
 }
 
 .cp-empty p {
   margin-bottom: 24px;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--ja-muted);
 }
 
-@keyframes cpPulse {
-  50% {
-    opacity: 0.45;
+/* One soft band of light passes over whatever is still loading. */
+@keyframes cpShimmer {
+  to {
+    transform: translateX(100%);
   }
 }
 
-.cp-skeleton > * {
-  animation: cpPulse 1.6s ease-in-out infinite;
+.cp-skeleton {
+  overflow: hidden;
+}
+
+.cp-skeleton::before {
+  display: none;
+}
+
+.cp-skeleton::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--ja-edge) 9%, transparent) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: cpShimmer 1.7s ease-in-out infinite;
+  content: "";
 }
 
 .cp-skeleton b {
@@ -507,7 +658,7 @@
   height: 18px;
   margin-top: 22px;
   border-radius: 6px;
-  background: rgba(130, 170, 255, 0.12);
+  background: color-mix(in srgb, var(--ja-edge) 12%, transparent);
 }
 
 .cp-skeleton b.short {
@@ -714,13 +865,22 @@
   gap: 10px;
   padding: 8px 12px;
   border-radius: 8px 8px 0 0;
-  background: color-mix(in srgb, var(--ja-warn) 11%, var(--ja-bg0));
-  font-size: 13px;
+  background: var(--ja-bg1);
+  /* The pen's color, as on the open source and on the page itself. */
+  box-shadow: inset 3px 0 0 #ffd447;
+  font-size: 14px;
+  line-height: 1.45;
 }
 
 .cp-viewer-quote svg {
   flex: none;
-  color: var(--ja-warn);
+  color: light-dark(#8a6400, #ffd447);
+}
+
+.cp-viewer-quote small {
+  display: block;
+  color: var(--ja-muted);
+  font-size: 13.5px;
 }
 
 .cp-viewer-quote p {
@@ -728,7 +888,7 @@
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
 }
 
 .cp-viewer-quote strong {
@@ -737,10 +897,31 @@
 }
 
 .cp-viewer-quote button {
+  display: inline-flex;
   flex: none;
-  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
   font-weight: 600;
-  color: var(--ja-warn);
+  color: var(--ja-cyan);
+}
+
+.cp-viewer-quote button:hover {
+  background: var(--ja-bg2);
+}
+
+.cp-viewer-quote button svg {
+  width: 16px;
+  height: 16px;
+  color: inherit;
+}
+
+@media (max-width: 1023px) {
+  .cp-viewer-quote button {
+    min-height: 44px;
+  }
 }
 
 .cp-viewer-stage {
@@ -776,7 +957,7 @@
   margin: 0 auto;
   background: #fff;
   color: #0f172a;
-  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 10px 30px -8px rgb(0 0 0 / calc(0.6 * var(--ja-shade)));
 }
 
 .cp-paper canvas {
@@ -800,11 +981,11 @@
   color: #475569;
 }
 
-/* Same yellow as mark.ja-quote-highlight, multiplied so the print shows through. */
+/* Same pen as mark.ja-quote-highlight, multiplied so the print shows through. */
 .cp-pdf-highlight {
   position: absolute;
   border-radius: 2px;
-  background: #fef08a;
+  background: linear-gradient(180deg, rgb(255 224 102 / 0.55), rgb(255 212 71 / 0.85));
   mix-blend-mode: multiply;
   pointer-events: none;
 }
@@ -900,7 +1081,7 @@
   bottom: -4px;
   left: 21px;
   width: 2px;
-  background: linear-gradient(180deg, var(--ja-blue), var(--ja-cyan));
+  background: var(--ja-fill-primary);
 }
 
 /* The first time it scrolls into view, the card opens downwards, the line
@@ -1014,7 +1195,7 @@
 .cp-check input {
   width: 18px;
   height: 18px;
-  accent-color: var(--ja-blue);
+  accent-color: var(--ja-fill);
 }
 
 .cp-connections {

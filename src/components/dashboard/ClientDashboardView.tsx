@@ -1,28 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
-import {
-  ArrowRight,
-  Baby,
-  BriefcaseBusiness,
-  Copyright,
-  FileText,
-  HeartPulse,
-  House,
-  Loader2,
-  Plus,
-  Scale,
-  Trash2,
-  Truck,
-  type LucideIcon,
-} from "lucide-react";
-import { attorneyHref, type AttorneyRoute } from "@/lib/attorney/practice";
-import type { MatterQueueItem, UserAccount } from "@/lib/domain/types";
-import {
-  caseReference,
-  formatUpdated,
-} from "@/lib/client/case-overview";
-import { PortalLink } from "./RouteLink";
+import React from "react";
+import { Plus } from "lucide-react";
+import { EmptyArt, GoldRule } from "@/components/ui/Brand";
+import type { AttorneyRoute } from "@/lib/attorney/practice";
+import { pinnedFirst } from "@/lib/client/dashboard-summary";
+import type { MatterQueueItem, UserAccount, UserPreferences } from "@/lib/domain/types";
+import { CaseCard } from "./CaseCard";
 
 interface ClientDashboardViewProps {
   user: UserAccount;
@@ -32,20 +16,7 @@ interface ClientDashboardViewProps {
   loadFailed?: boolean;
   onNavigate: (route: AttorneyRoute) => void;
   onDeleteCase: (matterId: string) => Promise<void>;
-}
-
-const CASE_ICONS: Array<[RegExp, LucideIcon]> = [
-  [/injur|medical|malpractice|accident/i, HeartPulse],
-  [/custody|family|divorce|child/i, Baby],
-  [/employ|wage|labor|workplace/i, BriefcaseBusiness],
-  [/lease|landlord|tenant|property|real estate|housing/i, House],
-  [/vendor|supply|supplier|shipping|goods/i, Truck],
-  [/intellectual|copyright|trademark|patent/i, Copyright],
-  [/contract|agreement|invoice|payment|business/i, FileText],
-];
-
-function caseIcon(disputeType: string): LucideIcon {
-  return CASE_ICONS.find(([pattern]) => pattern.test(disputeType))?.[1] ?? Scale;
+  onUpdatePreferences: (patch: Partial<UserPreferences>) => Promise<boolean>;
 }
 
 export function ClientDashboardView({
@@ -55,128 +26,36 @@ export function ClientDashboardView({
   loadFailed = false,
   onNavigate,
   onDeleteCase,
+  onUpdatePreferences,
 }: ClientDashboardViewProps) {
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  async function handleConfirmDelete(id: string) {
-    setDeletingId(id);
-    try {
-      await onDeleteCase(id);
-      setConfirmDeleteId(null);
-    } finally {
-      setDeletingId(null);
-    }
-  }
-
-  function renderCard(item: MatterQueueItem) {
-    const m = item.matter;
-    const organizing = Boolean(item.analysisJob?.running);
-    const Icon = caseIcon(m.disputeType);
-    const route: AttorneyRoute = { view: "case", matterId: m.id };
-
-    return (
-      <li key={m.id} className="cp-case-card" data-testid="case-card">
-        <div className="cp-case-top">
-          <span className="cp-case-icon" aria-hidden="true">
-            <Icon className="h-6 w-6" strokeWidth={1.75} />
-          </span>
-          {m.ownerUserId === user.id && confirmDeleteId !== m.id && (
-            <button
-              type="button"
-              onClick={() => setConfirmDeleteId(m.id)}
-              aria-label={`Delete ${m.title}`}
-              title="Delete case"
-              className="cp-icon-btn cp-case-delete"
-            >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-
-        <h2 className="cp-case-title">
-          {/* The link's ::after covers the card, so the whole card is one target. */}
-          <PortalLink
-            href={attorneyHref(route)}
-            onFollow={() => onNavigate(route)}
-            className="cp-case-open"
-          >
-            {m.title}
-          </PortalLink>
-        </h2>
-        <p className="cp-case-meta">
-          Case ID {caseReference(m)}
-        </p>
-
-        {confirmDeleteId === m.id ? (
-          <div className="cp-case-confirm" role="group" aria-label="Confirm delete">
-            <span>Delete this case and its files? This can&rsquo;t be undone.</span>
-            <div>
-              <button
-                type="button"
-                disabled={deletingId === m.id}
-                onClick={() => void handleConfirmDelete(m.id)}
-                className="lot-btn lot-btn-sm lot-btn-danger"
-              >
-                {deletingId === m.id ? "Deleting..." : "Delete case"}
-              </button>
-              <button
-                type="button"
-                autoFocus
-                disabled={deletingId === m.id}
-                onClick={() => setConfirmDeleteId(null)}
-                className="lot-btn lot-btn-sm lot-btn-ghost"
-              >
-                Keep it
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="cp-case-foot">
-            {organizing ? (
-              <span className="cp-case-busy">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Organizing files
-              </span>
-            ) : (
-              <span>{formatUpdated(m.updatedAt)}</span>
-            )}
-            <ArrowRight className="cp-case-arrow h-5 w-5" aria-hidden="true" />
-          </div>
-        )}
-      </li>
-    );
-  }
-
+  const firstName = user.fullName.trim().split(/\s+/)[0];
   const firstLoad = loading && queue.length === 0;
+  const empty = !firstLoad && queue.length === 0 && !loadFailed;
+  const pinned = user.preferences?.pinnedCases ?? [];
+  const colors = user.preferences?.caseColors ?? {};
 
   return (
     <div className="cp-dashboard">
-      <div className="cp-dashboard-head">
-        <h1 className="lot-view-title cp-page-title">My Cases</h1>
-      </div>
-
-      {firstLoad ? (
-        <div role="status" className="cp-case-grid">
-          <span className="sr-only">Loading your cases...</span>
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="cp-case-card cp-skeleton" aria-hidden="true">
-              <span className="cp-case-icon" />
-              <b />
-              <b className="short" />
-            </div>
-          ))}
+      <header className="cp-dashboard-head">
+        <div>
+          <h1 className="lot-view-title cp-page-title">
+            {queue.length > 0 ? "Welcome back" : "Welcome"}, {firstName}
+          </h1>
+          <GoldRule />
         </div>
-      ) : queue.length === 0 ? (
-        loadFailed ? null : (
+      </header>
+
+      {empty ? (
+        <section aria-labelledby="my-cases">
+          <h2 id="my-cases" className="cp-section-title">
+            My Cases
+          </h2>
           <div className="lot-empty-card cp-empty">
-            <span className="cp-case-icon" aria-hidden="true">
-              <Scale className="h-6 w-6" strokeWidth={1.75} />
-            </span>
-            <h2 className="big">Welcome, {user.fullName.split(/\s+/)[0]}</h2>
+            <EmptyArt name="case" />
+            <h3 className="big">Your first case starts here.</h3>
             <p>
-              Upload your contracts, emails, invoices or notices. We&rsquo;ll
-              organize them into a clear timeline and show you what to do next.
+              Upload your contracts, emails, invoices or notices. We&rsquo;ll organize them into a
+              clear timeline and show you what to do next.
             </p>
             <button
               type="button"
@@ -184,12 +63,54 @@ export function ClientDashboardView({
               className="lot-btn lot-btn-primary cp-btn-lg"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Start Your First Case
+              Start a Case
             </button>
           </div>
-        )
+        </section>
       ) : (
-        <ul className="cp-case-grid">{queue.map(renderCard)}</ul>
+        <section aria-labelledby="my-cases">
+          <h2 id="my-cases" className="cp-section-title">
+            My Cases
+            {queue.length > 1 && <span>{queue.length}</span>}
+          </h2>
+          {firstLoad ? (
+            <div role="status" className="cp-case-grid">
+              <span className="sr-only">Loading your cases…</span>
+              {[0, 1].map((i) => (
+                <div key={i} className="cp-case-card cp-skeleton" aria-hidden="true">
+                  <span className="cp-case-icon" />
+                  <b />
+                  <b className="short" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <ul className="cp-case-grid">
+              {pinnedFirst(queue, pinned).map((item) => {
+                const { id } = item.matter;
+                return (
+                  <CaseCard
+                    key={id}
+                    item={item}
+                    canDelete={item.matter.ownerUserId === user.id}
+                    pinned={pinned.includes(id)}
+                    color={colors[id] ?? "blue"}
+                    onOpen={onNavigate}
+                    onPin={(on) =>
+                      void onUpdatePreferences({
+                        pinnedCases: on ? [id, ...pinned] : pinned.filter((p) => p !== id),
+                      })
+                    }
+                    onColor={(color) =>
+                      void onUpdatePreferences({ caseColors: { ...colors, [id]: color } })
+                    }
+                    onDelete={() => onDeleteCase(id)}
+                  />
+                );
+              })}
+            </ul>
+          )}
+        </section>
       )}
     </div>
   );

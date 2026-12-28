@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { FileText, Loader2, Plus } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import { DraftDocument } from "@/components/counsel/DraftDocument";
+import { EmptyArt } from "@/components/ui/Brand";
 import { Dialog } from "@/components/ui/Dialog";
 import { formatTimestampDay } from "@/lib/attorney/practice";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
@@ -81,7 +82,7 @@ export function DraftingStudioTab({
         />
       ) : (
         <div className="at-state">
-          <FileText className="at-state-icon" aria-hidden="true" />
+          <EmptyArt name="documents" />
           <h2>No documents yet</h2>
           <p>Start a complaint, demand letter, memo or agreement from what is on the case.</p>
         </div>

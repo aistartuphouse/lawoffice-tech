@@ -1,12 +1,38 @@
 import React from "react";
 
-export type SteveMood = "idle" | "thinking" | "happy" | "alert";
+/**
+ * What Steve is doing. Each one is a small change of eyes, mouth or posture:
+ * he never stretches, bounces or moves about.
+ */
+export type SteveMood =
+  /** Nothing going on. He blinks now and then. */
+  | "idle"
+  /** Someone is typing to him. */
+  | "listening"
+  /** Working out an answer. */
+  | "thinking"
+  /** Reading the files on a case. */
+  | "reviewing"
+  /** Something was just saved or answered. */
+  | "happy"
+  /** Nothing is waiting for anyone. */
+  | "relaxed"
+  /** Something needs attention. */
+  | "alert"
+  /** Something went wrong. */
+  | "concerned";
 
+const SMILE = "M553 557Q650 625 736 527";
+const LEVEL = "M590 578Q645 588 700 560";
 const MOUTH: Record<SteveMood, string> = {
-  idle: "M553 557Q650 625 736 527",
-  thinking: "M590 578Q645 588 700 560",
+  idle: SMILE,
+  listening: "M572 560Q648 604 718 540",
+  thinking: LEVEL,
+  reviewing: LEVEL,
   happy: "M540 548Q655 668 750 516",
-  alert: "M590 580Q645 555 700 562",
+  relaxed: SMILE,
+  alert: LEVEL,
+  concerned: "M590 584Q645 556 700 566",
 };
 
 /**
@@ -20,7 +46,7 @@ export function SteveAvatar({
 }: {
   size?: number;
   mood?: SteveMood;
-  /** A red light on his head, for something important. */
+  /** A red light on his head, only for something urgent. */
   siren?: boolean;
 }) {
   return (
@@ -36,7 +62,7 @@ export function SteveAvatar({
         {siren && (
           <g className="st-siren" transform="translate(560 26) rotate(-8)">
             <rect x="-86" y="96" width="172" height="40" rx="14" fill="#26324a" />
-            <path d="M-62 96V44a62 62 0 0 1 124 0v52z" fill="#FF3B3B" />
+            <path d="M-62 96V44a62 62 0 0 1 124 0v52z" fill="#FF6B70" />
             <path d="M-30 80V46a30 30 0 0 1 30-30" fill="none" stroke="#FFC9C9" strokeWidth="14" strokeLinecap="round" />
           </g>
         )}

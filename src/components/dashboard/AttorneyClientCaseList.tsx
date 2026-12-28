@@ -3,12 +3,12 @@
 import React, { useMemo, useState } from "react";
 import {
   ChevronRight,
-  Loader2,
   MoreHorizontal,
   Plus,
   Trash2,
   UserPlus,
 } from "lucide-react";
+import { BalanceLoader, EmptyArt } from "@/components/ui/Brand";
 import { Leaves } from "@/components/ui/Leaves";
 import { useDismissableMenu } from "@/components/client/useDismissableMenu";
 import { MatterShareModal } from "@/components/workspace/MatterShareModal";
@@ -68,7 +68,7 @@ export function AttorneyClientCaseList({
         <div className="lot-panel at-panel">
           {waiting ? (
             <div className="at-state" role="status">
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+              <BalanceLoader />
               <p>Loading client…</p>
             </div>
           ) : status === "failed" ? (
@@ -119,7 +119,7 @@ export function AttorneyClientCaseList({
         {cases.length === 0 ? (
           loading ? (
             <div className="at-state" role="status">
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+              <BalanceLoader />
               <p>Loading cases…</p>
             </div>
           ) : loadFailed ? (
@@ -129,6 +129,7 @@ export function AttorneyClientCaseList({
             </div>
           ) : (
             <div className="at-state">
+              <EmptyArt name="case" />
               <h2>No cases found</h2>
               <p>
                 You no longer share any cases with {client.fullName}. Start a new

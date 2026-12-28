@@ -7,6 +7,7 @@ import { OpposingPartyPanel } from "@/components/workspace/OpposingPartyPanel";
 import { formatDay, formatUsd } from "@/lib/client/case-overview";
 import { formatTimestampDay } from "@/lib/attorney/practice";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
+import { useTabLine } from "@/lib/client/use-tab-line";
 import type {
   ExtractedFact,
   MatterWorkspace,
@@ -63,7 +64,7 @@ export function EvidenceReview({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("open");
-  const headRef = useRef<HTMLDivElement>(null);
+  const headRef = useTabLine<HTMLDivElement>(section, '[aria-selected="true"]');
   const first = useRef(true);
   useEffect(() => {
     if (first.current) first.current = false;
@@ -446,7 +447,7 @@ function FactRow({
           {label}
         </span>
         {f.verificationStatus !== "attorney_approved" && (
-          <button type="button" disabled={busy} onClick={() => void onChange("attorney_approved")} className="cp-link">
+          <button type="button" disabled={busy} onClick={() => void onChange("attorney_approved")} className="cp-link ev-approve">
             <Check className="h-4 w-4" aria-hidden="true" />
             Approve
           </button>

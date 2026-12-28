@@ -6,11 +6,6 @@
  * Blocks and rows that rise as they scroll into view: src/components/ui/Motion.tsx.
  * Everything here is off for people who ask for less motion.
  */
-:root {
-  --mo-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --mo-spring: cubic-bezier(0.34, 1.45, 0.5, 1);
-}
-
 @keyframes moRise {
   from {
     opacity: 0;
@@ -92,10 +87,10 @@
 
 @keyframes moHello {
   30% {
-    transform: rotate(-7deg) scale(1.05);
+    transform: rotate(-4deg);
   }
   65% {
-    transform: rotate(5deg) scale(1.05);
+    transform: rotate(2deg);
   }
 }
 
@@ -113,7 +108,7 @@
   background: var(--ja-cyan);
 }
 
-/* The line under the open tab grows from its middle. */
+/* The line under the open tab. It slides from the last one: slideTabLine in motion.ts. */
 :is(.cw-tabs, .ev-tabs) button {
   position: relative;
 }
@@ -148,7 +143,7 @@
   z-index: -1;
   width: calc(50% - 6px);
   border-radius: 9px;
-  background: var(--ja-blue);
+  background: var(--ja-fill);
   content: "";
 }
 
@@ -256,7 +251,7 @@
   }
 
   .sh-sent > svg,
-  .at-state > svg:not(.animate-spin) {
+  .at-state > svg:not(.animate-spin, .br-balance) {
     animation: moPop 0.5s var(--mo-spring) 0.12s backwards;
   }
 
@@ -302,18 +297,23 @@
     transform: scale(0.97);
   }
 
-  .st-pill:is(:hover, :focus-visible) .st-avatar > * {
+  /* A small greeting, unless he was asked to stay quiet. */
+  .st-root:not(.st-reserved) .st-pill:is(:hover, :focus-visible) .st-avatar > * {
     animation: moHello 0.7s ease;
   }
 
+  .st-reserved .st-eyes {
+    animation: none;
+  }
+
   .ck-notice {
-    animation: moCorner 0.45s var(--mo-spring) 0.4s backwards;
+    animation: moCorner 0.4s var(--mo-out) 0.4s backwards;
     transform-origin: 0 100%;
   }
 
   .st-bubble {
     transform-origin: calc(100% - 130px) 100%;
-    animation: moCorner 0.45s var(--mo-spring) 0.25s backwards;
+    animation: moCorner 0.38s var(--mo-out) 0.25s backwards;
   }
 
   .st-log article.steve,
@@ -349,7 +349,6 @@
     transition: color 0.2s ease;
   }
 
-  :is(.cw-tabs, .ev-tabs) button::after,
   .lot-auth-modes::before {
     transition: transform 0.35s var(--mo-out);
   }
@@ -361,6 +360,29 @@
 
   :is(.cp-icon-btn, .cp-link, .at-link, .sh-link, .hr-plans > label):active:not(:disabled) {
     scale: 0.96;
+  }
+
+  .jr-detail > div:first-child {
+    animation: moFade var(--mo-panel) ease backwards;
+  }
+
+  .cw-count {
+    animation: moPop 0.3s var(--mo-out);
+  }
+
+  .up,
+  .jr-finished,
+  .cw-strength-change {
+    animation: moDrop var(--mo-panel) var(--mo-out) backwards;
+  }
+
+  .cw-tip,
+  .cw-drop {
+    animation: moFade var(--mo-pop) ease backwards;
+  }
+
+  .fi-list > li.added {
+    animation: fiPlaced 1.8s ease-out;
   }
 
   /* Icons lean the way their button leads. */
@@ -389,11 +411,11 @@
   }
 
   .cp-case-icon {
-    transition: scale 0.3s var(--mo-spring);
+    transition: scale 0.25s var(--mo-out);
   }
 
   .cp-case-card:hover .cp-case-icon {
-    scale: 1.1;
+    scale: 1.06;
   }
 }
 

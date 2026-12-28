@@ -5,7 +5,6 @@ import {
   ArrowRight,
   FilePlus2,
   Loader2,
-  Search,
   Trash2,
   UserPlus,
 } from "lucide-react";
@@ -17,7 +16,11 @@ import {
   isUrgent,
   type CaseQueueFilter,
 } from "@/lib/attorney/practice";
+import { words } from "@/lib/text/words";
+import { BalanceLoader, EmptyArt } from "@/components/ui/Brand";
+import { NoResults } from "@/components/ui/NoResults";
 import { MatterShareModal } from "@/components/workspace/MatterShareModal";
+import { ClientSearchBar } from "./ClientSearchBar";
 
 interface AttorneyCaseQueueProps {
   user: UserAccount;
@@ -112,7 +115,6 @@ export function AttorneyCaseQueue({
 
   return (
     <div className="ja-fade-in">
-      {/* Pro Header matching lawoffice-tech/main/attorney */}
       <div className="lot-view-head">
         <div>
           <h1 className="lot-view-title">
@@ -154,13 +156,14 @@ export function AttorneyCaseQueue({
       </div>
 
       {loading && queue.length === 0 ? (
-        <div className="lot-panel flex items-center justify-center p-16 text-[13.5px] text-[#93A6C7]">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#C9A45C]" />
-          Loading your practice queue...
+        <div className="lot-panel at-state" role="status">
+          <BalanceLoader />
+          <p>Loading your cases…</p>
         </div>
       ) : queue.length === 0 ? (
-        <div className="lot-empty-card">
-          <div className="big">No matters on your desk yet</div>
+        <div className="lot-panel at-state">
+          <EmptyArt name="case" />
+          <h2>No matters on your desk yet</h2>
           <p>
             Upload a client folder or document bundle to build a source-linked
             brief, chronology, and drafting studio.
@@ -168,7 +171,7 @@ export function AttorneyCaseQueue({
           <button
             type="button"
             onClick={onStartNewCase}
-            className="lot-btn lot-btn-gold mt-5"
+            className="lot-btn lot-btn-gold at-btn"
           >
             Start New Case
           </button>
@@ -192,23 +195,25 @@ export function AttorneyCaseQueue({
               ))}
             </div>
             <div className="lot-panel-head flex-wrap gap-3">
-              <div className="relative w-full sm:max-w-xs">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5F7398]" />
-                <input
+              <div className="w-full sm:max-w-sm">
+                <ClientSearchBar
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search matters, clients, opposing..."
-                  className="lot-input has-icon py-2 text-[12.5px]"
+                  onChange={setSearch}
+                  placeholder="Search matters, clients or opposing parties"
                 />
               </div>
-              <span className="lot-mono text-[10.5px] text-[#5F7398]">
+              <span role="status" className="text-[14px] tabular-nums text-[var(--ja-muted)]">
                 {filteredQueue.length} matter{filteredQueue.length === 1 ? "" : "s"}
               </span>
             </div>
             {filteredQueue.length === 0 ? (
-              <div key={filter} className="ja-fade-in p-10 text-center text-xs text-[#93A6C7]">
-                No matters match this filter. Try clearing your search query or switching tabs.
-              </div>
+              <NoResults
+                clearLabel="Show all matters"
+                onClear={() => {
+                  setSearch("");
+                  setFilter("all");
+                }}
+              />
             ) : (
             <div key={filter} className="ja-fade-in lot-tbl-wrap">
               <table className="lot-tbl">
@@ -244,13 +249,13 @@ export function AttorneyCaseQueue({
                           <button
                             type="button"
                             onClick={() => onOpenCase(m.id)}
-                            className="text-left hover:text-[#C9A45C]"
+                            className="text-left hover:text-[var(--ja-gold)]"
                           >
                             <b className="block">{m.title}</b>
-                            <span className="mt-0.5 block text-[11.5px] text-[#5F7398]">
+                            <span className="mt-0.5 block text-[14px] text-[var(--ja-muted)]">
                               Client: {m.clientName} · vs {m.opposingParty} · {formatUsd(m.claimedAmountCents)}
                             </span>
-                            <span className="lot-mono mt-0.5 block text-[10.5px] text-[#5F7398]">
+                            <span className="mt-0.5 block text-[14px] tabular-nums text-[var(--ja-muted)]">
                               {readable}/{item.metrics.coverage.totalFiles} readable · {item.metrics.attorneyApprovedFacts}/{item.metrics.totalFacts} verified
                             </span>
                           </button>
@@ -272,8 +277,8 @@ export function AttorneyCaseQueue({
                                 <Loader2 className="h-3 w-3 animate-spin" />
                               )}
                               {item.analysisJob?.running
-                                ? "AI Running"
-                                : m.stage.replace(/_/g, " ")}
+                                ? "Reading files"
+                                : words(m.stage)}
                             </span>
                             {hasConflict && (
                               <span className="lot-chip warn">Conflict</span>
@@ -290,7 +295,7 @@ export function AttorneyCaseQueue({
                             <span className="lot-prep-bar">
                               <i style={{ width: `${Math.min(100, prepPct)}%` }} />
                             </span>
-                            <span className="lot-mono text-[11px]">{prepPct}%</span>
+                            <span className="text-[14px] tabular-nums">{prepPct}%</span>
                           </span>
                         </td>
                         <td className="text-right whitespace-nowrap">
@@ -306,14 +311,14 @@ export function AttorneyCaseQueue({
                                   onClick={() => void handleConfirmDelete(m.id)}
                                   className="lot-btn lot-btn-sm lot-btn-danger"
                                 >
-                                  {deletingId === m.id ? "..." : "Confirm"}
+                                  {deletingId === m.id ? "Deleting…" : "Delete"}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(null)}
                                   className="lot-btn lot-btn-sm lot-btn-ghost"
                                 >
-                                  No
+                                  Keep
                                 </button>
                               </>
                             ) : (
@@ -322,6 +327,7 @@ export function AttorneyCaseQueue({
                                   <button
                                     type="button"
                                     title="Share with client or team"
+                                    aria-label={`Share ${m.title}`}
                                     onClick={() => setShareTarget(item)}
                                     className="lot-btn lot-btn-sm lot-btn-ghost px-2"
                                   >
@@ -332,6 +338,7 @@ export function AttorneyCaseQueue({
                                   <button
                                     type="button"
                                     title="Delete case"
+                                    aria-label={`Delete ${m.title}`}
                                     onClick={() => setConfirmDeleteId(m.id)}
                                     className="lot-btn lot-btn-sm lot-btn-ghost px-2"
                                   >
@@ -363,14 +370,14 @@ export function AttorneyCaseQueue({
           <div className="space-y-3">
             <div className="lot-panel">
               <div className="lot-panel-head py-2.5 px-4">
-                <span className="lot-panel-title">Conflicts Discipline</span>
+                <span className="lot-panel-title">Conflict checks</span>
                 <span className={`lot-chip${conflictPending.length > 0 ? " warn" : " ok"}`}>
                   {conflictPending.length} pending
                 </span>
               </div>
-              <div className="lot-panel-body divide-y divide-[rgba(130,170,255,0.14)] px-4 py-3 text-[12.5px]">
+              <div className="lot-panel-body divide-y divide-[var(--ja-line)] px-4 py-3 text-[15px]">
                 {conflictPending.length === 0 ? (
-                  <p className="text-[12px] text-[#5F7398]">
+                  <p className="text-[15px] text-[var(--ja-muted)]">
                     All active matters have cleared conflicts.
                   </p>
                 ) : (
@@ -382,12 +389,12 @@ export function AttorneyCaseQueue({
                       <button
                         type="button"
                         onClick={() => onOpenCase(q.matter.id)}
-                        className="min-w-0 flex-1 text-left hover:text-[#C9A45C]"
+                        className="min-w-0 flex-1 text-left hover:text-[var(--ja-gold)]"
                       >
-                        <div className="truncate text-[#F2F6FF]">
+                        <div className="truncate text-[var(--ja-ink)]">
                           {q.matter.opposingParty}
                         </div>
-                        <div className="truncate text-[11px] text-[#5F7398]">
+                        <div className="truncate text-[14px] text-[var(--ja-muted)]">
                           {q.matter.title}
                         </div>
                       </button>
@@ -400,13 +407,10 @@ export function AttorneyCaseQueue({
 
             <div className="lot-panel">
               <div className="lot-panel-head py-2.5 px-4">
-                <span className="lot-panel-title">Why Packets Matter</span>
+                <span className="lot-panel-title">Why packets matter</span>
               </div>
               <div className="lot-panel-body px-4 py-3">
-                <div className="lot-display text-[28px] font-extrabold leading-none text-[#C9A45C]">
-                  &darr; ramp-up
-                </div>
-                <p className="mt-2 text-[12px] leading-relaxed text-[#5F7398]">
+                <p className="text-[15px] leading-relaxed text-[var(--ja-muted)]">
                   Summary, linked chronology, elements, and drafts arrive pre-organized.
                 </p>
               </div>

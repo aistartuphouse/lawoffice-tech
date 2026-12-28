@@ -290,7 +290,7 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
     ).toBeVisible();
 
     // Start New Case from Dashboard
-    await page.getByRole("button", { name: /Start Your First Case/i }).click();
+    await page.getByRole("button", { name: "Start a Case" }).click();
     await expect(
       page.getByRole("heading", { name: "Start a New Case" })
     ).toBeVisible();

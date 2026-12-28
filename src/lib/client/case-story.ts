@@ -46,9 +46,6 @@ export interface SummarySection {
   lines: string[];
 }
 
-export const SUMMARY_INTRO =
-  "This is what I currently know about your case. If there is anything else I should know, tell Steve.";
-
 /** Sections with nothing to say are left out, never filled with placeholders. */
 export function buildCaseSummary(
   ws: MatterWorkspace,
@@ -274,7 +271,15 @@ export interface StrengthExplanation {
   label: string;
   backed: string[];
   needs: string[];
+  /** Every part of the case, best backed first, with what would help. */
+  parts: Array<{
+    name: string;
+    status: "backed" | "partly" | "open";
+    needs: string[];
+  }>;
 }
+
+const PART_ORDER = ["backed", "partly", "open"];
 
 /** Null when there isn't enough to go on. Counts evidence, never odds. */
 export function explainStrength(ws: MatterWorkspace): StrengthExplanation | null {
@@ -282,18 +287,30 @@ export function explainStrength(ws: MatterWorkspace): StrengthExplanation | null
   if (!s) return null;
   const name = (label: string) => label.replace(/^\s*\d+[.)]\s*/, "").trim();
   const share = (s.supported + s.partial / 2) / s.total;
+  const needsOf = (e: MatterWorkspace["elements"][number]) =>
+    e.status === "supported"
+      ? []
+      : e.missingDetails.length
+        ? e.missingDetails.map((m) => sentence(m))
+        : [`More proof of ${name(e.label).toLowerCase()}.`];
   return {
     ...s,
     label:
       share >= 0.75 ? "Well documented" : share >= 0.4 ? "Partly documented" : "Needs more evidence",
     backed: ws.elements.filter((e) => e.status === "supported").map((e) => name(e.label)),
-    needs: ws.elements
-      .filter((e) => e.status !== "supported")
-      .flatMap((e) =>
-        e.missingDetails.length
-          ? e.missingDetails.map((m) => sentence(m))
-          : [`More proof of ${name(e.label).toLowerCase()}.`]
-      ),
+    needs: ws.elements.flatMap(needsOf),
+    parts: ws.elements
+      .map((e) => ({
+        name: name(e.label),
+        status:
+          e.status === "supported"
+            ? ("backed" as const)
+            : e.status === "partial_or_disputed"
+              ? ("partly" as const)
+              : ("open" as const),
+        needs: needsOf(e),
+      }))
+      .sort((a, b) => PART_ORDER.indexOf(a.status) - PART_ORDER.indexOf(b.status)),
   };
 }
 

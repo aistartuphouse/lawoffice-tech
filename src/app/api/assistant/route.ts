@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { answerGeneralQuestion } from "@/lib/assistant/concierge";
-import { buildGuidance, type SteveNotice } from "@/lib/assistant/guidance";
+import { buildGuidance, byTodo, byUrgency, type SteveNotice } from "@/lib/assistant/guidance";
 import { consumeAuthRateLimit, getCurrentUser } from "@/lib/auth/auth";
 import { getAssistantState, listSupportRequests } from "@/lib/domain/account-services";
 import { listInbox } from "@/lib/domain/case-activity";
@@ -14,6 +14,8 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ notices: [] });
 
+  /** What to bring up when they sign in, most urgent first. */
+  const todos: SteveNotice[] = [];
   const inbox = await listInbox(user.id);
   const perCase = await Promise.all(
     inbox.slice(0, MAX_CASES).map(async (thread) => {
@@ -21,22 +23,23 @@ export async function GET() {
         getMatterWorkspaceForUser(thread.matterId, user),
         getAssistantState(user.id, thread.matterId),
       ]);
-      return workspace
-        ? buildGuidance(workspace, { role: user.role, state, unreadMessages: thread.unread })
-            .notices
-        : [];
+      if (!workspace) return [];
+      const options = { role: user.role, unreadMessages: thread.unread };
+      const guidance = buildGuidance(workspace, { ...options, state });
+      todos.push(...guidance.todos);
+      return guidance.notices;
     })
   );
-  const rank = { urgent: 0, important: 1, standard: 2 };
-  const notices: SteveNotice[] = perCase
-    .flat()
-    .sort((a, b) => rank[a.level] - rank[b.level])
-    .slice(0, 12);
+  const notices = perCase.flat().sort(byUrgency).slice(0, 12);
   const openSupport =
     user.role === "admin"
       ? (await listSupportRequests()).filter((r) => r.status === "open").length
       : 0;
-  return NextResponse.json({ notices, openSupport });
+  return NextResponse.json({
+    notices,
+    todos: todos.sort(byTodo).slice(0, 12),
+    openSupport,
+  });
 }
 
 export async function POST(req: Request) {

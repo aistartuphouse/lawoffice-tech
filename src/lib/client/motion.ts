@@ -10,6 +10,22 @@ export function prefersLessMotion(): boolean {
   );
 }
 
+/**
+ * Slides the line under a row of tabs from the one that was open to the one that is.
+ * `line` is a ::after on each tab, shown on the open one.
+ */
+export function slideTabLine(from: DOMRect, to: HTMLElement) {
+  const box = to.getBoundingClientRect();
+  if (!from.width || !box.width || prefersLessMotion()) return;
+  to.animate(
+    [
+      { transform: `translateX(${from.left - box.left}px) scaleX(${from.width / box.width})`, transformOrigin: "0 0" },
+      { transform: "none", transformOrigin: "0 0" },
+    ],
+    { duration: 240, easing: EASE_OUT, pseudoElement: "::after" }
+  );
+}
+
 export type LeaveStyle = "dialog" | "side" | "corner" | "menu" | "fade";
 
 const LEAVING: Record<LeaveStyle, { to: Keyframe; ms: number; origin?: string }> = {

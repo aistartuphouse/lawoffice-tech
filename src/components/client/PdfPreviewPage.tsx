@@ -28,6 +28,8 @@ interface PdfPreviewPageProps {
   request: string;
   /** Called with how far down the page the quote starts, from 0 to 1. */
   onQuoteFound: (pageNumber: number, part: number) => void;
+  /** Called when the exact words can't be placed, as on a scan. */
+  onQuoteMissing: () => void;
 }
 
 /** The most pixels one page may use. Some phones refuse larger canvases. */
@@ -43,6 +45,7 @@ export function PdfPreviewPage({
   quote,
   request,
   onQuoteFound,
+  onQuoteMissing,
 }: PdfPreviewPageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
@@ -52,6 +55,8 @@ export function PdfPreviewPage({
   const [boxes, setBoxes] = useState<HighlightBox[]>([]);
   const onQuoteFoundRef = useRef(onQuoteFound);
   onQuoteFoundRef.current = onQuoteFound;
+  const onQuoteMissingRef = useRef(onQuoteMissing);
+  onQuoteMissingRef.current = onQuoteMissing;
 
   // One screen ahead and behind stays drawn. Pages further away give their memory back.
   useEffect(() => {
@@ -137,7 +142,8 @@ export function PdfPreviewPage({
         items.map((i) => i.str),
         quote!
       );
-      if (cancelled || !spans) return;
+      if (cancelled) return;
+      if (!spans?.length) return onQuoteMissingRef.current();
       setBoxes(
         spans.map((span) => {
           const item = items[span.item];
@@ -154,8 +160,10 @@ export function PdfPreviewPage({
       );
     }
 
-    // Scanned pages have no text to match; the quote still shows above the page.
-    locate().catch(() => {});
+    // Scanned pages have no text to match, so nothing is marked and the viewer says so.
+    locate().catch(() => {
+      if (!cancelled) onQuoteMissingRef.current();
+    });
     return () => {
       cancelled = true;
     };

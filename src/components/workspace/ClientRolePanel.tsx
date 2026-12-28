@@ -22,9 +22,9 @@ interface ClientRolePanelProps {
 }
 
 const ROLE_STYLES: Record<ClientRole, string> = {
-  plaintiff: "border-sky-400/40 bg-sky-500/15 text-sky-200",
-  defendant: "border-amber-400/40 bg-amber-500/15 text-amber-200",
-  undetermined: "border-slate-500/40 bg-slate-700/30 text-slate-300",
+  plaintiff: "border-[var(--ja-cyan)]/40 bg-[var(--ja-blue)]/15 text-[var(--ja-cyan)]",
+  defendant: "border-[var(--ja-warn)]/40 bg-[var(--ja-warn)]/15 text-[var(--ja-warn)]",
+  undetermined: "border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] text-[var(--ja-muted)]",
 };
 
 const ROLE_OPTIONS: ClientRole[] = ["plaintiff", "defendant", "undetermined"];
@@ -90,19 +90,19 @@ export function ClientRolePanel({
   const role = assessment?.role ?? "undetermined";
   const unconfirmed = assessment && assessment.source !== "user" && assessment.role !== "undetermined";
   const pillBtn =
-    "inline-flex items-center gap-1.5 rounded-md border border-sky-400/20 bg-[#081C38]/80 px-2.5 py-1 text-[11px] font-medium transition-colors hover:border-[#00A8FF]/50 hover:bg-[#081C38] disabled:opacity-50";
+    "inline-flex items-center gap-1.5 rounded-md border border-[var(--ja-line)] bg-[var(--ja-bg2)]/80 px-2.5 py-1 text-[11px] font-medium transition-colors hover:border-[var(--ja-cyan)]/50 hover:bg-[var(--ja-bg2)] disabled:opacity-50";
 
   return (
-    <div className="rounded-lg border border-sky-400/15 bg-[#02050B]/55 px-3.5 py-2.5 text-xs">
+    <div className="rounded-lg border border-[var(--ja-line)] bg-[var(--ja-bg0)]/55 px-3.5 py-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium text-[#93A6C7]">Client&apos;s side:</span>
+          <span className="font-medium text-[var(--ja-muted)]">Client&apos;s side:</span>
           <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${ROLE_STYLES[role]}`}>
             {CLIENT_ROLE_LABELS[role]}
           </span>
           {assessment && (
             <span
-              className="text-[11px] text-[#93A6C7]/80"
+              className="text-[11px] text-[var(--ja-muted)]/80"
               title={unconfirmed ? "Suggested, not confirmed by a person. Confirm before relying on it." : undefined}
             >
               {CLIENT_ROLE_SOURCE_LABELS[assessment.source]}
@@ -118,11 +118,11 @@ export function ClientRolePanel({
               type="button"
               aria-expanded={expanded}
               onClick={() => setExpanded((v) => !v)}
-              className={`${pillBtn} ${expanded ? "border-[#00A8FF]/50 text-white" : "text-slate-200"}`}
+              className={`${pillBtn} ${expanded ? "border-[var(--ja-cyan)]/50 text-[var(--ja-ink)]" : "text-[var(--ja-ink)]"}`}
             >
               <ChevronRight
                 className={`h-3 w-3 transition-transform duration-300 ${
-                  expanded ? "rotate-90 text-[#00A8FF]" : "rotate-0"
+                  expanded ? "rotate-90 text-[var(--ja-cyan)]" : "rotate-0"
                 }`}
               />
               Why?
@@ -134,7 +134,7 @@ export function ClientRolePanel({
                 type="button"
                 disabled={busy !== null}
                 onClick={() => void send({ detect: true })}
-                className={`${pillBtn} text-[#00A8FF]`}
+                className={`${pillBtn} text-[var(--ja-cyan)]`}
               >
                 {busy === "detect" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                 {busy === "detect" ? "Asking AI..." : assessment ? "Ask AI again" : "Ask AI"}
@@ -148,11 +148,11 @@ export function ClientRolePanel({
                   aria-label="Set the client's side"
                   disabled={busy !== null}
                   onClick={() => setMenuOpen((v) => !v)}
-                  className={`${pillBtn} text-slate-200`}
+                  className={`${pillBtn} text-[var(--ja-ink)]`}
                 >
                   <span>Change</span>
                   <ChevronDown
-                    className={`h-3 w-3 text-[#93A6C7] transition-transform duration-200 ${
+                    className={`h-3 w-3 text-[var(--ja-muted)] transition-transform duration-200 ${
                       menuOpen ? "rotate-180" : ""
                     }`}
                   />
@@ -161,7 +161,7 @@ export function ClientRolePanel({
                   <div
                     role="menu"
                     aria-label="Set the client's side"
-                    className="ja-dropdown-in absolute right-0 z-30 mt-1.5 w-56 overflow-hidden rounded-xl border border-sky-400/30 bg-[#061329] p-1.5 shadow-2xl"
+                    className="ja-dropdown-in absolute right-0 z-30 mt-1.5 w-56 overflow-hidden rounded-xl border border-[var(--ja-line-strong)] bg-[var(--ja-bg1)] p-1.5 shadow-2xl"
                   >
                     {ROLE_OPTIONS.map((opt) => {
                       const isCurrent = role === opt;
@@ -174,12 +174,12 @@ export function ClientRolePanel({
                             setMenuOpen(false);
                             void send({ role: opt });
                           }}
-                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-[#081C38] ${
-                            isCurrent ? "font-semibold text-[#00A8FF]" : "text-slate-200"
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--ja-bg2)] ${
+                            isCurrent ? "font-semibold text-[var(--ja-cyan)]" : "text-[var(--ja-ink)]"
                           }`}
                         >
                           <span>{CLIENT_ROLE_LABELS[opt]}</span>
-                          {isCurrent && <Check className="h-3.5 w-3.5 shrink-0 text-[#00A8FF]" />}
+                          {isCurrent && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--ja-cyan)]" />}
                         </button>
                       );
                     })}
@@ -197,7 +197,7 @@ export function ClientRolePanel({
           className={`lot-accordion${expanded ? " open" : ""}`}
         >
           <div className="lot-accordion-inner">
-            <div className="mt-2.5 max-w-2xl space-y-1 border-l-2 border-sky-400/25 pl-2.5 text-[11px] leading-relaxed text-slate-300">
+            <div className="mt-2.5 max-w-2xl space-y-1 border-l-2 border-[var(--ja-line-strong)] pl-2.5 text-[11px] leading-relaxed text-[var(--ja-muted)]">
               <p>{assessment.rationale}</p>
               {assessment.evidence.map((a, i) => (
                 <button
@@ -205,11 +205,11 @@ export function ClientRolePanel({
                   type="button"
                   tabIndex={expanded ? 0 : -1}
                   onClick={() => onInspectAnchor(a)}
-                  className="block text-left hover:text-white"
+                  className="block text-left hover:text-[var(--ja-ink)]"
                   title="Show this quote in the source document"
                 >
-                  <span className="italic text-slate-200">&ldquo;{a.verbatimQuote}&rdquo;</span>
-                  <span className="ml-1 text-[#00A8FF] underline-offset-2 hover:underline">
+                  <span className="italic text-[var(--ja-ink)]">&ldquo;{a.verbatimQuote}&rdquo;</span>
+                  <span className="ml-1 text-[var(--ja-cyan)] underline-offset-2 hover:underline">
                     {a.documentName}, p. {a.pageNumber}
                   </span>
                 </button>
@@ -220,7 +220,7 @@ export function ClientRolePanel({
       )}
 
       {error && (
-        <p role="alert" className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-rose-300">
+        <p role="alert" className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-[var(--ja-bad)]">
           <AlertTriangle className="h-3 w-3" />
           {error}
         </p>

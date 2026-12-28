@@ -35,7 +35,7 @@ test("Client opens a case, reviews evidence beside the case, uses Steve, and wor
   await page.setViewportSize({ width: 1440, height: 900 });
   await registerClient(page);
 
-  await page.getByRole("button", { name: /Start Your First Case/i }).click();
+  await page.getByRole("button", { name: "Start a Case" }).click();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ja-pw-portal-"));
   try {
     const contract = path.join(tmpDir, "SaaS_Agreement.txt");
@@ -117,7 +117,7 @@ test("Client updates their details, email and password in account settings", asy
   const newEmail = email.replace("portal.", "renamed.");
   const openSettings = async () => {
     // Shown once the page has loaded its cases and responds to clicks.
-    await expect(page.getByRole("button", { name: "Start Your First Case" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start a Case" })).toBeVisible();
     await page.getByTestId("account-portal-trigger").click();
     await page.getByRole("menuitem", { name: "Account Settings" }).click();
     await expect(page.getByRole("heading", { name: "Account Settings" })).toBeVisible();

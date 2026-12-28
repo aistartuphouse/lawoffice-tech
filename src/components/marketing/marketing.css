@@ -1,16 +1,16 @@
 .ja-marketing {
-  --bg0: #02050B;
-  --bg1: #061329;
-  --bg2: #081C38;
-  --ink: #F2F6FF;
-  --muted: #93A6C7;
-  --dim: #5F7398;
-  --blue: #087CFF;
-  --cyan: #00A8FF;
-  --gold: #C9A45C;
-  --line: rgba(130, 170, 255, 0.14);
-  --line-strong: rgba(130, 170, 255, 0.28);
-  --glow: rgba(8, 124, 255, 0.22);
+  --bg0: var(--ja-bg0);
+  --bg1: var(--ja-bg1);
+  --bg2: var(--ja-bg2);
+  --ink: var(--ja-ink);
+  --muted: var(--ja-muted);
+  --dim: var(--ja-dim);
+  --blue: var(--ja-blue);
+  --cyan: var(--ja-cyan);
+  --gold: var(--ja-gold);
+  --line: var(--ja-line);
+  --line-strong: var(--ja-line-strong);
+  --glow: color-mix(in srgb, var(--ja-blue) 22%, transparent);
   --display: var(--font-big-shoulders), 'Arial Narrow', 'Helvetica Neue', sans-serif;
   --body: var(--font-public-sans), -apple-system, 'Segoe UI', sans-serif;
   --mono: var(--font-plex-mono), 'SF Mono', Menlo, monospace;
@@ -18,7 +18,7 @@
   background: var(--bg0);
   color: var(--ink);
   font-family: var(--body);
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.6;
   overflow-x: clip;
   min-height: 100vh;
@@ -29,8 +29,8 @@
 }
 
 .ja-marketing ::selection {
-  background: var(--blue);
-  color: #fff;
+  background: var(--ja-fill);
+  color: var(--ja-on-fill);
 }
 
 .ja-marketing .wrap {
@@ -48,29 +48,28 @@
 .ja-marketing .display {
   font-family: var(--display);
   font-weight: 800;
-  text-transform: uppercase;
-  line-height: 0.92;
+  line-height: 1.02;
   letter-spacing: 0.005em;
   text-wrap: balance;
 }
 
 .ja-marketing .eyebrow {
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 15.5px;
+  font-weight: 600;
   color: var(--cyan);
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
 
 .ja-marketing .eyebrow::before {
   content: "";
   width: 28px;
-  height: 1px;
-  background: var(--blue);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ja-gold);
   flex: none;
 }
 
@@ -99,7 +98,7 @@
 }
 
 .ja-marketing .section-title {
-  font-size: clamp(42px, 6.5vw, 84px);
+  font-size: clamp(38px, 5.2vw, 68px);
 }
 
 .ja-marketing .section-title .hl {
@@ -107,9 +106,28 @@
 }
 
 .ja-marketing .panel {
-  background: var(--bg1);
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  background:
+    radial-gradient(ellipse 760px 320px at 50% 0, color-mix(in srgb, var(--ja-blue) 9%, transparent), transparent 70%),
+    var(--ja-bg-soft);
+}
+
+/* A line that fades at both ends, so one part of the page passes into the next. */
+.ja-marketing .panel::before,
+.ja-marketing .panel::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--line-strong) 25%, var(--line-strong) 75%, transparent);
+}
+
+.ja-marketing .panel::before {
+  top: 0;
+}
+
+.ja-marketing .panel::after {
+  bottom: 0;
 }
 
 /* ---------- Buttons ---------- */
@@ -118,33 +136,45 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  font-family: var(--mono);
-  font-size: 13px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  padding: 17px 30px;
+  font-family: var(--body);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  min-height: 52px;
+  padding: 14px 26px;
   border: 1px solid transparent;
-  border-radius: 4px;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+  border-radius: var(--ja-radius-s);
+  transition: scale var(--mo-press) ease-out, box-shadow var(--mo-hover) ease, filter var(--mo-hover) ease,
+    color var(--mo-hover) ease, border-color var(--mo-hover) ease;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .ja-marketing .btn-primary {
-  background: linear-gradient(100deg, var(--blue), var(--cyan));
-  color: #fff;
-  box-shadow: 0 0 0 1px rgba(0, 168, 255, 0.35), 0 14px 40px -10px var(--glow);
+  background: var(--ja-fill-primary);
+  color: var(--ja-on-fill);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 12px 32px -14px var(--ja-blue);
 }
 
 .ja-marketing .btn-primary:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 0 0 1px rgba(0, 168, 255, 0.6), 0 20px 48px -8px rgba(8, 124, 255, 0.45);
+  filter: brightness(1.09);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 16px 36px -14px var(--ja-blue);
+}
+
+.ja-marketing .btn:active {
+  scale: 0.975;
+}
+
+.ja-marketing :is(a, button):focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+  border-radius: var(--ja-radius-s);
 }
 
 .ja-marketing .btn-ghost {
   border-color: var(--line-strong);
   color: var(--ink);
-  background: rgba(8, 28, 56, 0.35);
+  background: color-mix(in srgb, var(--ja-bg2) 35%, transparent);
 }
 
 .ja-marketing .btn-ghost:hover {
@@ -153,7 +183,7 @@
 }
 
 .ja-marketing .btn-text {
-  padding: 17px 6px;
+  padding: 14px 6px;
   color: var(--muted);
 }
 
@@ -171,22 +201,20 @@
 }
 
 /* ---------- Reveal on scroll ---------- */
+/* Everything is readable from the start. The script holds back only what is still below the screen. */
 .ja-marketing .reveal {
-  opacity: 0;
-  transform: translateY(24px);
-  transition: opacity 0.7s ease, transform 0.7s ease;
+  transition: opacity 0.45s ease, translate 0.45s var(--mo-out);
 }
 
-.ja-marketing .reveal.in {
-  opacity: 1;
-  transform: none;
+.ja-marketing .reveal.wait:not(:focus-within) {
+  opacity: 0;
+  translate: 0 14px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ja-marketing .reveal {
     opacity: 1;
-    transform: none;
-    transition: none;
+    translate: none;
   }
   .ja-marketing * {
     animation: none !important;
@@ -199,7 +227,7 @@
   position: sticky;
   top: 0;
   z-index: 100;
-  background: rgba(2, 5, 11, 0.78);
+  background: color-mix(in srgb, var(--ja-bg0) 78%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--line);
@@ -241,14 +269,16 @@
 .ja-marketing .nav-links {
   display: none;
   align-items: center;
-  gap: 30px;
+  gap: 24px;
 }
 
 .ja-marketing .nav-links a {
-  font-size: 13.5px;
-  font-weight: 400;
+  position: relative;
+  padding: 10px 0;
+  font-size: 15px;
+  font-weight: 500;
   color: var(--muted);
-  transition: color 0.15s ease;
+  transition: color var(--mo-hover) ease;
   white-space: nowrap;
 }
 
@@ -257,7 +287,26 @@
 }
 
 .ja-marketing .nav-links a.active {
-  color: var(--cyan);
+  color: var(--ink);
+}
+
+.ja-marketing .nav-links a::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--cyan);
+  opacity: 0;
+  scale: 0.4 1;
+  transition: opacity var(--mo-pop) ease, scale var(--mo-pop) var(--mo-out);
+}
+
+.ja-marketing .nav-links a.active::after {
+  opacity: 1;
+  scale: 1;
 }
 
 .ja-marketing .nav-actions {
@@ -267,8 +316,9 @@
 }
 
 .ja-marketing .nav-actions .btn {
-  padding: 11px 20px;
-  font-size: 11.5px;
+  min-height: 42px;
+  padding: 9px 18px;
+  font-size: 15px;
 }
 
 .ja-marketing .nav-burger {
@@ -277,7 +327,8 @@
   gap: 5px;
   background: none;
   border: 0;
-  padding: 8px;
+  padding: 14px 11px;
+  margin-right: -11px;
   cursor: pointer;
 }
 
@@ -303,7 +354,7 @@
 .ja-marketing .mobile-menu {
   display: none;
   border-bottom: 1px solid var(--line);
-  background: rgba(2, 5, 11, 0.97);
+  background: color-mix(in srgb, var(--ja-bg0) 97%, transparent);
   position: absolute;
   left: 0;
   right: 0;
@@ -313,6 +364,16 @@
 
 .ja-marketing .mobile-menu.open {
   display: block;
+  max-height: calc(100dvh - 70px);
+  overflow-y: auto;
+  animation: jaMktMenu var(--mo-panel) var(--mo-out);
+}
+
+@keyframes jaMktMenu {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
 
 .ja-marketing .mobile-menu a {
@@ -332,7 +393,7 @@
   margin-top: 14px;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1180px) {
   .ja-marketing .nav-links,
   .ja-marketing .nav-actions {
     display: flex;
@@ -346,13 +407,13 @@
 /* ---------- Hero ---------- */
 .ja-marketing .hero {
   position: relative;
-  padding: 120px 0 90px;
+  padding: 88px 0 84px;
   overflow: hidden;
 }
 
 @media (max-width: 767px) {
   .ja-marketing .hero {
-    padding: 72px 0 64px;
+    padding: 52px 0 56px;
   }
 }
 
@@ -361,8 +422,8 @@
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 900px 520px at 78% -10%, rgba(8, 124, 255, 0.28), transparent 65%),
-    radial-gradient(ellipse 700px 500px at 12% 110%, rgba(0, 168, 255, 0.10), transparent 60%);
+    radial-gradient(ellipse 900px 520px at 78% -10%, color-mix(in srgb, var(--ja-blue) 28%, transparent), transparent 65%),
+    radial-gradient(ellipse 700px 500px at 12% 110%, color-mix(in srgb, var(--ja-cyan) 10%, transparent), transparent 60%);
 }
 
 .ja-marketing .hero-grid {
@@ -371,8 +432,8 @@
   pointer-events: none;
   opacity: 0.5;
   background-image:
-    linear-gradient(rgba(130, 170, 255, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(130, 170, 255, 0.05) 1px, transparent 1px);
+    linear-gradient(color-mix(in srgb, var(--ja-edge) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--ja-edge) 5%, transparent) 1px, transparent 1px);
   background-size: 72px 72px;
   mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 30%, transparent 100%);
   -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 30%, transparent 100%);
@@ -392,11 +453,15 @@
 }
 
 .ja-marketing .hero h1 {
-  font-size: clamp(76px, 13vw, 176px);
+  font-size: clamp(54px, 8.6vw, 122px);
+  line-height: 0.98;
 }
 
 .ja-marketing .hero h1 .amp {
   display: block;
+  /* Room for the tails of the letters, which the clipped colour would cut off. */
+  padding-bottom: 0.16em;
+  margin-bottom: -0.16em;
   color: transparent;
   background: linear-gradient(95deg, var(--blue) 10%, var(--cyan) 70%);
   -webkit-background-clip: text;
@@ -404,12 +469,11 @@
 }
 
 .ja-marketing .hero-sub {
-  margin-top: 30px;
-  font-size: clamp(18px, 2.2vw, 22px);
+  margin-top: 26px;
+  font-size: clamp(18px, 1.6vw, 21px);
   line-height: 1.55;
   color: var(--muted);
-  max-width: 46ch;
-  font-weight: 300;
+  max-width: 48ch;
 }
 
 .ja-marketing .hero-sub strong {
@@ -418,15 +482,13 @@
 }
 
 .ja-marketing .hero-kicker {
-  margin-top: 16px;
-  font-family: var(--mono);
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  color: var(--dim);
+  margin-top: 14px;
+  font-size: 16px;
+  color: var(--muted);
 }
 
 .ja-marketing .hero-ctas {
-  margin-top: 42px;
+  margin-top: 34px;
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
@@ -436,17 +498,15 @@
 .ja-marketing .hero-tag {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 30px;
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--cyan);
+  gap: 12px;
+  margin-bottom: 26px;
+  font-size: clamp(14px, 3.7vw, 15px);
+  font-weight: 500;
+  color: var(--ink);
   border: 1px solid var(--line-strong);
   border-radius: 100px;
-  padding: 9px 18px;
-  background: rgba(8, 28, 56, 0.4);
+  padding: 8px 16px;
+  background: color-mix(in srgb, var(--ja-bg2) 40%, transparent);
 }
 
 .ja-marketing .pulse {
@@ -454,17 +514,7 @@
   height: 7px;
   border-radius: 50%;
   background: var(--cyan);
-  box-shadow: 0 0 0 0 rgba(0, 168, 255, 0.7);
-  animation: jaMktPulse 2.4s infinite;
-}
-
-@keyframes jaMktPulse {
-  70% {
-    box-shadow: 0 0 0 9px rgba(0, 168, 255, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(0, 168, 255, 0);
-  }
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ja-cyan) 18%, transparent);
 }
 
 .ja-marketing .hero-visual {
@@ -475,17 +525,56 @@
   width: 100%;
   height: auto;
   display: block;
-  filter: drop-shadow(0 20px 60px rgba(8, 124, 255, 0.25));
 }
 
-.ja-marketing .dash {
-  stroke-dasharray: 6 7;
-  animation: jaMktDashmove 3.2s linear infinite;
+.ja-marketing .map-line {
+  stroke: color-mix(in srgb, var(--ja-cyan) 34%, transparent);
+  stroke-width: 1.4;
 }
 
-@keyframes jaMktDashmove {
-  to {
-    stroke-dashoffset: -52;
+.ja-marketing .map-node circle {
+  fill: var(--bg1);
+  stroke: color-mix(in srgb, var(--ja-cyan) 55%, transparent);
+  stroke-width: 1.4;
+}
+
+.ja-marketing .map-node path {
+  stroke: var(--cyan);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ja-marketing .map-node text {
+  fill: var(--ink);
+  font-family: var(--body);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.ja-marketing .map-node.person circle {
+  stroke: var(--gold);
+}
+
+.ja-marketing .map-node.person path {
+  stroke: var(--ja-gold-bright);
+}
+
+.ja-marketing .map-scales {
+  stroke: var(--ja-gold-bright);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ja-marketing .map-line {
+    stroke-dasharray: 1;
+    animation: brDraw 0.9s var(--mo-out) calc(0.15s + var(--i) * 70ms) backwards;
+  }
+
+  .ja-marketing .map-node {
+    animation: brAppear 0.4s ease calc(0.3s + var(--i) * 70ms) backwards;
   }
 }
 
@@ -542,11 +631,11 @@
 .ja-marketing .big-money {
   font-family: var(--display);
   font-weight: 800;
-  font-size: clamp(88px, 16vw, 220px);
-  line-height: 0.9;
+  font-size: clamp(76px, 12vw, 168px);
+  line-height: 1.02;
   color: transparent;
-  -webkit-text-stroke: 1.5px rgba(0, 168, 255, 0.65);
-  letter-spacing: 0.01em;
+  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--ja-cyan) 65%, transparent);
+  letter-spacing: 0.005em;
   margin: 44px 0 18px;
   font-variant-numeric: tabular-nums;
 }
@@ -556,15 +645,15 @@
   flex-wrap: wrap;
   gap: 12px 30px;
   margin-top: 30px;
-  font-family: var(--mono);
-  font-size: 14px;
+  font-family: var(--body);
+  font-size: 15.5px;
   color: var(--dim);
   font-variant-numeric: tabular-nums;
 }
 
 .ja-marketing .money-ladder span {
   text-decoration: line-through;
-  text-decoration-color: rgba(0, 168, 255, 0.5);
+  text-decoration-color: color-mix(in srgb, var(--ja-cyan) 50%, transparent);
 }
 
 .ja-marketing .problem-q {
@@ -579,9 +668,8 @@
 
 .ja-marketing .problem-a {
   margin-top: 20px;
-  font-family: var(--mono);
-  font-size: 14px;
-  letter-spacing: 0.04em;
+  font-family: var(--body);
+  font-size: 15.5px;
   color: var(--cyan);
 }
 
@@ -606,17 +694,15 @@
 }
 
 .ja-marketing .vs-col.amped {
-  border-color: rgba(0, 168, 255, 0.4);
-  background: linear-gradient(180deg, rgba(8, 124, 255, 0.10), rgba(6, 19, 41, 0.9));
-  box-shadow: 0 0 60px -20px var(--glow);
+  border-color: color-mix(in srgb, var(--ja-cyan) 40%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ja-blue) 10%, transparent), color-mix(in srgb, var(--ja-bg1) 90%, transparent));
 }
 
 .ja-marketing .vs-head {
   font-family: var(--display);
   font-weight: 700;
-  text-transform: uppercase;
   font-size: 24px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.005em;
 }
 
 .ja-marketing .vs-col.amped .vs-head {
@@ -634,12 +720,12 @@
   padding: 13px 18px;
   font-size: 14.5px;
   color: var(--muted);
-  background: rgba(2, 5, 11, 0.5);
+  background: color-mix(in srgb, var(--ja-bg0) 50%, transparent);
 }
 
 .ja-marketing .vs-col.amped .vs-node {
   color: var(--ink);
-  border-color: rgba(0, 168, 255, 0.25);
+  border-color: color-mix(in srgb, var(--ja-cyan) 25%, transparent);
 }
 
 .ja-marketing .vs-link {
@@ -655,10 +741,8 @@
 
 .ja-marketing .vs-verdict {
   margin-top: 24px;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 14px;
 }
 
 .ja-marketing .vs-col .vs-verdict {
@@ -744,9 +828,8 @@
 .ja-marketing .flow-body h3 {
   font-family: var(--display);
   font-weight: 700;
-  text-transform: uppercase;
   font-size: clamp(24px, 3vw, 34px);
-  letter-spacing: 0.03em;
+  letter-spacing: 0.005em;
 }
 
 .ja-marketing .flow-body p {
@@ -764,14 +847,13 @@
 }
 
 .ja-marketing .chip {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  letter-spacing: 0.05em;
+  font-family: var(--body);
+  font-size: 14px;
   color: var(--muted);
   border: 1px solid var(--line);
   border-radius: 100px;
   padding: 6px 13px;
-  background: rgba(8, 28, 56, 0.4);
+  background: color-mix(in srgb, var(--ja-bg2) 40%, transparent);
 }
 
 /* ---------- Feature cards ---------- */
@@ -796,18 +878,26 @@
 
 .ja-marketing .card {
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 30px 26px;
+  border-radius: var(--ja-radius);
+  padding: 28px 26px;
   background: var(--bg1);
-  transition: border-color 0.2s ease, transform 0.2s ease, background 0.2s ease;
+  box-shadow: var(--ja-top-light);
+  transition: border-color var(--mo-hover) ease, background var(--mo-hover) ease;
   position: relative;
   overflow: hidden;
 }
 
 .ja-marketing .card:hover {
-  border-color: rgba(0, 168, 255, 0.45);
-  transform: translateY(-4px);
+  border-color: var(--line-strong);
   background: var(--bg2);
+}
+
+.ja-marketing .card-ic {
+  transition: translate var(--mo-panel) var(--mo-out);
+}
+
+.ja-marketing .card:hover .card-ic {
+  translate: 0 -3px;
 }
 
 .ja-marketing .card-ic {
@@ -820,9 +910,8 @@
 .ja-marketing .card h3 {
   font-family: var(--display);
   font-weight: 700;
-  text-transform: uppercase;
   font-size: 21px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.005em;
   line-height: 1.05;
 }
 
@@ -848,29 +937,25 @@
   padding: 24px 28px;
   text-align: center;
   background: var(--bg1);
-  font-family: var(--mono);
-  font-size: 13px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .ja-marketing .loop-tier small {
   display: block;
   margin-top: 6px;
-  font-family: var(--body);
-  font-size: 13px;
-  letter-spacing: 0;
-  text-transform: none;
+  font-size: 15px;
+  font-weight: 400;
   color: var(--muted);
 }
 
 .ja-marketing .loop-tier.t1 {
-  border-color: rgba(0, 168, 255, 0.5);
+  border-color: color-mix(in srgb, var(--ja-cyan) 50%, transparent);
   color: var(--cyan);
 }
 
 .ja-marketing .loop-tier.t4 {
-  border-color: rgba(201, 164, 92, 0.5);
+  border-color: color-mix(in srgb, var(--ja-gold) 50%, transparent);
   color: var(--gold);
 }
 
@@ -900,7 +985,7 @@
   border-radius: 10px;
   border: 1px solid var(--line-strong);
   background:
-    radial-gradient(ellipse at 30% 20%, rgba(8, 124, 255, 0.30), transparent 60%),
+    radial-gradient(ellipse at 30% 20%, color-mix(in srgb, var(--ja-blue) 30%, transparent), transparent 60%),
     linear-gradient(180deg, var(--bg2), var(--bg1));
   display: flex;
   flex-direction: column;
@@ -925,14 +1010,12 @@
   font-weight: 800;
   font-size: 110px;
   line-height: 1;
-  color: rgba(0, 168, 255, 0.35);
+  color: color-mix(in srgb, var(--ja-cyan) 35%, transparent);
 }
 
 .ja-marketing .portrait-cap {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 14px;
   color: var(--dim);
 }
 
@@ -959,16 +1042,14 @@
   font-family: var(--display);
   font-weight: 800;
   font-size: clamp(64px, 8vw, 110px);
-  line-height: 0.9;
+  line-height: 1.02;
   color: var(--cyan);
   font-variant-numeric: tabular-nums;
 }
 
 .ja-marketing .origin-hours .l {
-  font-family: var(--mono);
-  font-size: 13px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 14.5px;
   color: var(--dim);
   max-width: 20ch;
   line-height: 1.5;
@@ -977,7 +1058,6 @@
 .ja-marketing .origin-q {
   font-family: var(--display);
   font-weight: 700;
-  text-transform: uppercase;
   font-size: clamp(26px, 3.4vw, 40px);
   line-height: 1.02;
   margin: 30px 0;
@@ -993,7 +1073,7 @@
   border: 1px dashed var(--line-strong);
   border-radius: 8px;
   padding: 18px 22px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--dim);
   line-height: 1.6;
 }
@@ -1025,8 +1105,8 @@
 }
 
 .ja-marketing .chaos-col.mid {
-  border-color: rgba(0, 168, 255, 0.45);
-  background: linear-gradient(180deg, rgba(8, 124, 255, 0.12), var(--bg1));
+  border-color: color-mix(in srgb, var(--ja-cyan) 45%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ja-blue) 12%, transparent), var(--bg1));
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1036,9 +1116,8 @@
 .ja-marketing .chaos-col h3 {
   font-family: var(--display);
   font-weight: 700;
-  text-transform: uppercase;
   font-size: 22px;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.005em;
   margin-bottom: 16px;
 }
 
@@ -1103,22 +1182,20 @@
 }
 
 .ja-marketing .attorney-gain .lab {
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 14px;
   color: var(--dim);
   margin-right: 8px;
 }
 
 .ja-marketing .gain-chip {
-  font-family: var(--mono);
-  font-size: 12.5px;
+  font-family: var(--body);
+  font-size: 14px;
   color: var(--ink);
-  border: 1px solid rgba(0, 168, 255, 0.4);
+  border: 1px solid color-mix(in srgb, var(--ja-cyan) 40%, transparent);
   border-radius: 100px;
   padding: 8px 18px;
-  background: rgba(8, 124, 255, 0.1);
+  background: color-mix(in srgb, var(--ja-blue) 10%, transparent);
 }
 
 /* ---------- Split products ---------- */
@@ -1161,9 +1238,8 @@
 .ja-marketing .split-card h3 {
   font-family: var(--display);
   font-weight: 700;
-  text-transform: uppercase;
   font-size: clamp(30px, 3.6vw, 44px);
-  line-height: 0.95;
+  line-height: 1.02;
 }
 
 .ja-marketing .split-card p.sub {
@@ -1215,15 +1291,14 @@
 .ja-marketing .net-level h4 {
   font-family: var(--display);
   font-weight: 700;
-  text-transform: uppercase;
   font-size: 19px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.005em;
   color: var(--ink);
 }
 
 .ja-marketing .net-level p {
   margin-top: 6px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--dim);
 }
 
@@ -1247,29 +1322,39 @@
   background: var(--bg1);
   display: flex;
   flex-direction: column;
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  box-shadow: var(--ja-top-light);
+  transition: border-color var(--mo-panel) ease, translate var(--mo-panel) var(--mo-out),
+    box-shadow var(--mo-panel) ease;
 }
 
-.ja-marketing .price-card:hover {
-  transform: translateY(-4px);
+.ja-marketing .price-card:is(:hover, :focus-within) {
+  border-color: var(--line-strong);
+  translate: 0 -3px;
+  box-shadow: var(--ja-top-light), var(--ja-shadow-2);
 }
 
 .ja-marketing .price-card.hot {
-  border-color: rgba(0, 168, 255, 0.55);
-  background: linear-gradient(180deg, rgba(8, 124, 255, 0.12), var(--bg1));
-  box-shadow: 0 0 70px -25px var(--glow);
+  border-color: color-mix(in srgb, var(--ja-cyan) 55%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ja-blue) 12%, transparent), var(--bg1));
 }
 
 .ja-marketing .price-card.gold {
-  border-color: rgba(201, 164, 92, 0.4);
+  border-color: color-mix(in srgb, var(--ja-gold) 40%, transparent);
+}
+
+.ja-marketing .price-card.hot:is(:hover, :focus-within) {
+  border-color: var(--cyan);
+}
+
+.ja-marketing .price-card.gold:is(:hover, :focus-within) {
+  border-color: var(--gold);
 }
 
 .ja-marketing .price-card h3 {
   font-family: var(--display);
   font-weight: 700;
-  text-transform: uppercase;
   font-size: 30px;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.005em;
   margin-top: 10px;
 }
 
@@ -1290,10 +1375,9 @@
 .ja-marketing .price-amount small {
   display: block;
   margin-top: 6px;
-  font-family: var(--mono);
-  font-size: 11px;
+  font-family: var(--body);
+  font-size: 14px;
   font-weight: 400;
-  letter-spacing: 0.1em;
   color: var(--dim);
 }
 
@@ -1309,13 +1393,12 @@
   margin-top: 24px;
   width: 100%;
   padding: 14px 10px;
-  font-size: 12px;
 }
 
 .ja-marketing .price-fine {
   margin-top: 26px;
-  font-family: var(--mono);
-  font-size: 15px;
+  font-family: var(--body);
+  font-size: 17px;
   color: var(--dim);
   line-height: 1.7;
   max-width: 90ch;
@@ -1344,22 +1427,21 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 26px 22px;
-  background: rgba(2, 5, 11, 0.6);
+  background: color-mix(in srgb, var(--ja-bg0) 60%, transparent);
 }
 
 .ja-marketing .trust-cell h4 {
   font-family: var(--display);
   font-weight: 700;
-  text-transform: uppercase;
   font-size: 18px;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.005em;
   color: var(--cyan);
   line-height: 1.1;
 }
 
 .ja-marketing .trust-cell p {
   margin-top: 10px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
   line-height: 1.55;
 }
@@ -1367,7 +1449,7 @@
 /* ---------- Final CTA ---------- */
 .ja-marketing .final {
   position: relative;
-  padding: 150px 0 140px;
+  padding: 124px 0 116px;
   text-align: center;
   overflow: hidden;
 }
@@ -1382,11 +1464,11 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse 800px 480px at 50% 115%, rgba(8, 124, 255, 0.35), transparent 65%);
+  background: radial-gradient(ellipse 800px 480px at 50% 115%, color-mix(in srgb, var(--ja-blue) 35%, transparent), transparent 65%);
 }
 
 .ja-marketing .final h2 {
-  font-size: clamp(40px, 6.8vw, 92px);
+  font-size: clamp(38px, 5.6vw, 74px);
   position: relative;
 }
 
@@ -1433,10 +1515,8 @@
 }
 
 .ja-marketing .foot-col h5 {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
+  font-family: var(--body);
+  font-size: 14px;
   color: var(--dim);
   margin-bottom: 16px;
 }
@@ -1457,7 +1537,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 22px 26px;
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--dim);
   line-height: 1.75;
 }
@@ -1469,8 +1549,8 @@
   gap: 12px 28px;
   justify-content: space-between;
   align-items: center;
-  font-family: var(--mono);
-  font-size: 12px;
+  font-family: var(--body);
+  font-size: 14px;
   color: var(--dim);
 }
 

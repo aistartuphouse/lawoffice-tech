@@ -1,10 +1,20 @@
 "use client";
 
-import React, { useId, useMemo, useState } from "react";
-import { ChevronDown, Download, FileText, FolderOpen, Pencil, Upload } from "lucide-react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  Circle,
+  Contrast,
+  Download,
+  FileText,
+  Pencil,
+  Upload,
+  type LucideIcon,
+} from "lucide-react";
+import { DrawnCheck, EmptyArt } from "@/components/ui/Brand";
 import { Dialog } from "@/components/ui/Dialog";
 import {
-  SUMMARY_INTRO,
   buildCaseSummary,
   buildKeyFacts,
   currentDocuments,
@@ -17,6 +27,8 @@ import {
 import { formatDay, type CaseAudience } from "@/lib/client/case-overview";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import { useFold } from "@/lib/client/use-fold";
+import { Citation } from "./Citation";
+import { FileTypeIcon } from "./UploadTray";
 import type { MatterWorkspace, SourceQuoteAnchor, UploadedDocument } from "@/lib/domain/types";
 
 interface PanelProps {
@@ -30,8 +42,7 @@ export function SummaryPanel({
   workspace,
   audience,
   onViewPdf,
-  onAskSteve,
-}: PanelProps & { onViewPdf: () => void; onAskSteve?: () => void }) {
+}: PanelProps & { onViewPdf: () => void }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const sections = buildCaseSummary(workspace, audience);
@@ -39,21 +50,6 @@ export function SummaryPanel({
   return (
     <section aria-labelledby="cw-summary" className="cw-section">
       <h2 id="cw-summary">Case Summary</h2>
-      {audience === "client" && (
-        <p className="cw-intro">
-          {onAskSteve ? (
-            <>
-              {SUMMARY_INTRO.replace(/tell Steve\.$/, "")}
-              <button type="button" onClick={onAskSteve} className="cw-inline">
-                tell Steve
-              </button>
-              .
-            </>
-          ) : (
-            SUMMARY_INTRO
-          )}
-        </p>
-      )}
       <div id={bodyId} className="cw-summary">
         {shown.map((s) => (
           <div key={s.heading}>
@@ -96,10 +92,21 @@ export function SummaryPanel({
 
 /* ---------- Strength ---------- */
 
+const PART: Record<"backed" | "partly" | "open", { label: string; icon: LucideIcon }> = {
+  backed: { label: "Backed by documents", icon: Check },
+  partly: { label: "Partly backed", icon: Contrast },
+  open: { label: "Not backed yet", icon: Circle },
+};
+
 export function StrengthPanel({ workspace }: { workspace: MatterWorkspace }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const s = explainStrength(workspace);
+  /** What it was when the case was opened, so a change can be put into words. */
+  const first = useRef(s?.supported);
+  const was = first.current;
+  if (was === undefined && s) first.current = s.supported;
+  const counts = s && { backed: s.supported, partly: s.partial, open: s.missing };
   const round = 2 * Math.PI * 42;
   const part = (n: number) => (s ? (round * n) / s.total : 0);
   return (
@@ -138,10 +145,30 @@ export function StrengthPanel({ workspace }: { workspace: MatterWorkspace }) {
             </svg>
             <div>
               <p className="cw-strength-label">{s.label}</p>
+              <ul className="cw-legend">
+                {(["backed", "partly", "open"] as const).map((k) => {
+                  const { label, icon: Icon } = PART[k];
+                  return (
+                    counts![k] > 0 && (
+                      <li key={k} className={k}>
+                        <Icon aria-hidden="true" />
+                        <span>{label}</span>
+                        <b>{counts![k]}</b>
+                      </li>
+                    )
+                  );
+                })}
+              </ul>
+            </div>
+            <div className="cw-strength-note">
+              {was !== undefined && was !== s.supported && (
+                <p role="status" className="cw-strength-change">
+                  {s.supported > was ? "Up" : "Down"} from {was} to {s.supported} backed since you opened
+                  this page.
+                </p>
+              )}
               <p>
-                {s.supported} of {s.total} parts of this case are backed by documents
-                {s.partial > 0 && `, and ${s.partial} ${s.partial === 1 ? "is" : "are"} partly backed`}.
-                This counts evidence. It does not predict who will win.
+                This counts how much of the case has documents behind it. It does not predict who will win.
               </p>
               <button
                 type="button"
@@ -157,26 +184,30 @@ export function StrengthPanel({ workspace }: { workspace: MatterWorkspace }) {
           </div>
           {open && (
             <div id={bodyId} className="cw-strength-more">
-              {s.backed.length > 0 && (
-                <>
-                  <h3>Backed by documents</h3>
-                  <ul>
-                    {s.backed.map((b) => (
-                      <li key={b}>{b}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {s.needs.length > 0 && (
-                <>
-                  <h3>What would help next</h3>
-                  <ul>
-                    {s.needs.slice(0, 6).map((n, i) => (
-                      <li key={i}>{n}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
+              <ul className="cw-parts">
+                {s.parts.map((p, i) => {
+                  const { label, icon: Icon } = PART[p.status];
+                  return (
+                    <li key={i} className={p.status}>
+                      <Icon aria-hidden="true" />
+                      <div>
+                        <h3>{p.name}</h3>
+                        <small>{label}</small>
+                        {p.needs.length > 0 && (
+                          <>
+                            <p>What would help:</p>
+                            <ul>
+                              {p.needs.slice(0, 3).map((n, j) => (
+                                <li key={j}>{n}</li>
+                              ))}
+                            </ul>
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
         </>
@@ -201,11 +232,26 @@ export function TodoPanel({
     () => openTasks(workspace, { audience, userId }),
     [workspace, audience, userId]
   );
-  if (tasks.length === 0) return null;
+  if (tasks.length === 0) {
+    // Before the files are read there may be nothing here yet, which isn't the same as done.
+    if (audience !== "client" || workspace.analysisJob?.running || workspace.documents.length === 0) return null;
+    return (
+      <section aria-labelledby="cw-todo" className="cw-section cw-clear">
+        <DrawnCheck size={34} />
+        <div>
+          <h2 id="cw-todo">You&apos;re all caught up.</h2>
+          <p>Nothing on this case is waiting for you. New requests will appear here.</p>
+        </div>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="cw-todo" className="cw-section">
       <h2 id="cw-todo">
-        To do <span className="cw-count">{tasks.length}</span>
+        To do{" "}
+        <span key={tasks.length} className="cw-count">
+          {tasks.length}
+        </span>
       </h2>
       <ul ref={listRef as React.RefObject<HTMLUListElement>} id={listId} aria-labelledby="cw-todo" className="jr-list">
         {(full ? tasks : tasks.slice(0, FIRST_TASKS)).map((t) => {
@@ -267,7 +313,7 @@ export function KeyFactsPanel({
         <p>
           {workspace.analysisJob?.running
             ? "Facts will appear here as your documents are read."
-            : "No facts yet. Upload a document to begin."}
+            : "Facts will appear here once a document has been uploaded and read."}
         </p>
       ) : (
         <ol ref={listRef as React.RefObject<HTMLOListElement>} className="cw-facts">
@@ -275,20 +321,16 @@ export function KeyFactsPanel({
             <li key={f.id}>
               {f.text}{" "}
               {f.anchor ? (
-                <button
-                  type="button"
-                  onClick={() => onInspectAnchor(f.anchor!)}
-                  aria-label={`Source ${f.number}: ${f.anchor.documentName}, page ${f.anchor.pageNumber}`}
-                  title={`${f.anchor.documentName}, page ${f.anchor.pageNumber}`}
-                  aria-pressed={
+                <Citation
+                  number={f.number}
+                  anchor={f.anchor}
+                  pressed={
                     activeAnchor?.documentId === f.anchor.documentId &&
                     activeAnchor.pageNumber === f.anchor.pageNumber &&
                     activeAnchor.charStart === f.anchor.charStart
                   }
-                  className="cw-note"
-                >
-                  [{f.number}]
-                </button>
+                  onOpen={() => onInspectAnchor(f.anchor!)}
+                />
               ) : (
                 f.basis && <small className={f.confirmed ? "good" : undefined}>{f.basis}</small>
               )}
@@ -320,6 +362,7 @@ export function FileIndexDialog({
   delivered,
   readOnly = false,
   uploading,
+  justAdded = [],
   onOpen,
   onInspectAnchor,
   onUpload,
@@ -330,6 +373,8 @@ export function FileIndexDialog({
   delivered: DeliveredDocument[];
   readOnly?: boolean;
   uploading: boolean;
+  /** Files from the upload that just finished. */
+  justAdded?: string[];
   onOpen: (docId: string) => void;
   onInspectAnchor: (anchor: SourceQuoteAnchor) => void;
   onUpload: () => void;
@@ -362,6 +407,7 @@ export function FileIndexDialog({
           <ul className="fi-list">
             {delivered.map((d) => (
               <li key={d.id}>
+                <FileTypeIcon name=".pdf" />
                 <div className="fi-main">
                   <button type="button" onClick={() => onOpen(d.id)} className="fi-name">
                     {d.title}
@@ -380,8 +426,11 @@ export function FileIndexDialog({
       )}
       {files.length === 0 ? (
         <div className="at-state">
-          <FolderOpen className="at-state-icon" aria-hidden="true" />
-          <p>No files on this case yet.</p>
+          <EmptyArt name="documents" />
+          <p>
+            <strong>{audience === "client" ? "Your case documents will appear here." : "Case documents will appear here."}</strong>
+          </p>
+          <p>Contracts, emails, invoices, notices and photos all help.</p>
         </div>
       ) : (
         <ul className="fi-list">
@@ -393,6 +442,7 @@ export function FileIndexDialog({
               audience={audience}
               readOnly={readOnly}
               uploading={uploading}
+              added={justAdded.includes(d.id)}
               onOpen={onOpen}
               onInspectAnchor={onInspectAnchor}
               onReplace={onReplace}
@@ -411,6 +461,7 @@ function FileRow({
   audience,
   readOnly,
   uploading,
+  added,
   onOpen,
   onInspectAnchor,
   onReplace,
@@ -419,6 +470,7 @@ function FileRow({
   doc: UploadedDocument;
   readOnly: boolean;
   uploading: boolean;
+  added: boolean;
   onOpen: (docId: string) => void;
   onInspectAnchor: (anchor: SourceQuoteAnchor) => void;
   onReplace: (docId: string) => void;
@@ -427,7 +479,13 @@ function FileRow({
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 3000);
+    return () => clearTimeout(timer);
+  }, [saved]);
   const facts = documentFacts(workspace, doc.id, audience);
   const about = describeDocument(workspace, doc, audience);
   const earlier: UploadedDocument[] = [];
@@ -453,15 +511,18 @@ function FileRow({
     else {
       if (result.workspace) onWorkspaceUpdated(result.workspace);
       setEditing(false);
+      setSaved(true);
     }
   }
 
   return (
-    <li>
+    <li className={added ? "added" : undefined}>
+      <FileTypeIcon name={doc.filename} />
       <div className="fi-main">
         <button type="button" onClick={() => onOpen(doc.id)} className="fi-name">
           {doc.filename}
         </button>
+        {added && <span className="fi-new">Just added</span>}
         <p className="fi-meta">
           {documentKindLabel(doc)}, uploaded{" "}
           {new Date(doc.uploadedAt).toLocaleDateString("en-US", { dateStyle: "medium" })}
@@ -498,6 +559,12 @@ function FileRow({
           </form>
         ) : (
           <p>{about}</p>
+        )}
+        {saved && (
+          <p role="status" className="fi-saved">
+            <DrawnCheck size={18} />
+            Saved
+          </p>
         )}
         {facts.length > 0 && (
           <details>

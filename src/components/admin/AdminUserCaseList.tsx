@@ -5,13 +5,13 @@ import {
   Check,
   ChevronRight,
   Eye,
-  FolderOpen,
-  Loader2,
   MoreHorizontal,
   UserMinus,
   UserPlus,
 } from "lucide-react";
+import { BalanceLoader, EmptyArt } from "@/components/ui/Brand";
 import { Leaves } from "@/components/ui/Leaves";
+import { NoResults } from "@/components/ui/NoResults";
 import { useDismissableMenu } from "@/components/client/useDismissableMenu";
 import { ClientSearchBar } from "@/components/dashboard/ClientSearchBar";
 import { rowClick } from "@/components/dashboard/RouteLink";
@@ -117,7 +117,7 @@ export function AdminUserCaseList({
         <div className="lot-panel at-panel">
           {account.status === "loading" ? (
             <div className="at-state" role="status">
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+              <BalanceLoader />
               <p>Loading user…</p>
             </div>
           ) : (
@@ -267,7 +267,7 @@ export function AdminUserCaseList({
         {!data ? (
           casesStatus === "loading" ? (
             <div className="at-state" role="status">
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+              <BalanceLoader />
               <p>Loading cases…</p>
             </div>
           ) : (
@@ -285,7 +285,7 @@ export function AdminUserCaseList({
           )
         ) : data.associatedTotal === 0 ? (
           <div className="at-state">
-            <FolderOpen className="at-state-icon" aria-hidden="true" />
+            <EmptyArt name="case" />
             <h2>No cases associated with this user</h2>
             <p>
               {profile.fullName} doesn&apos;t own any cases and hasn&apos;t been given
@@ -303,13 +303,13 @@ export function AdminUserCaseList({
         ) : (
           <>
             {data.total === 0 ? (
-              <div className="at-state">
-                <h2>No matching cases</h2>
-                <p>
-                  None of {profile.fullName}&apos;s {data.associatedTotal} cases match
-                  this search and these filters.
-                </p>
-              </div>
+              <NoResults
+                clearLabel="Show all cases"
+                onClear={() => change({ query: "", status: "", relationship: "" })}
+              >
+                None of {profile.fullName}&apos;s {data.associatedTotal} cases match this search and
+                these filters.
+              </NoResults>
             ) : (
               <table
                 className="at-table at-cases"

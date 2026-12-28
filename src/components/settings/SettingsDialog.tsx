@@ -11,7 +11,7 @@ import type {
 } from "@/lib/domain/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { HireAttorneyDialog } from "@/components/client/HireAttorneyDialog";
-import { ATTORNEY_TAB_OPTIONS } from "@/lib/auth/preferences";
+import { ATTORNEY_TAB_OPTIONS, THEMES } from "@/lib/auth/preferences";
 import { PRICING_NOTE, formatPlanPrice, getPlan } from "@/lib/billing/plans";
 import { resizeAvatar } from "@/lib/client/avatar";
 import {
@@ -879,25 +879,81 @@ function PreferencesSection({
 }) {
   const prefs = user.preferences ?? {};
   const [failed, setFailed] = useState(false);
-  const save = async (patch: Partial<UserPreferences>) => setFailed(!(await onUpdatePreferences(patch)));
-  const toggle = (key: "reducedMotion" | "compactMode" | "steveEmailReminders", label: string) => (
-    <label className="cp-check">
+  const [saved, setSaved] = useState(false);
+  const save = async (patch: Partial<UserPreferences>) => {
+    setSaved(false);
+    const ok = await onUpdatePreferences(patch);
+    setFailed(!ok);
+    setSaved(ok);
+  };
+  const toggle = (
+    key: "reducedMotion" | "steveQuiet" | "steveEmailReminders",
+    label: string,
+    detail?: string
+  ) => (
+    <label className="cp-check set-toggle">
       <input
         type="checkbox"
         checked={Boolean(prefs[key])}
         onChange={(e) => void save({ [key]: e.target.checked })}
       />
-      {label}
+      <span>
+        {label}
+        {detail && <small>{detail}</small>}
+      </span>
     </label>
   );
   return (
     <section aria-labelledby="cp-settings-prefs">
       <h3 id="cp-settings-prefs">Preferences</h3>
-      <p className="cp-quiet">Changes here are saved right away.</p>
+      <p className="cp-quiet" role="status">
+        {saved ? "Saved. Your choices follow your account." : "Changes here are saved right away."}
+      </p>
       <div className="set-prefs">
-        {!isPractice && toggle("steveEmailReminders", "Email me when Steve has a question about my case")}
+        <fieldset className="set-choice">
+          <legend>Theme</legend>
+          {THEMES.map((t) => (
+            <label key={t.id} className={`set-theme ${t.id}`}>
+              <input
+                type="radio"
+                name="theme"
+                value={t.id}
+                checked={(prefs.theme ?? "midnight") === t.id}
+                onChange={() => void save({ theme: t.id })}
+              />
+              <i aria-hidden="true">
+                <b />
+                <b />
+                <b />
+              </i>
+              <span>{t.label}</span>
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="set-choice">
+          <legend>Spacing</legend>
+          {[
+            { label: "Comfortable", compact: false },
+            { label: "Compact", compact: true },
+          ].map(({ label, compact }) => (
+            <label key={label} className="set-option">
+              <input
+                type="radio"
+                name="density"
+                checked={Boolean(prefs.compactMode) === compact}
+                onChange={() => void save({ compactMode: compact })}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
         {toggle("reducedMotion", "Use less animation")}
-        {isPractice && toggle("compactMode", "Fit more on each screen")}
+        {toggle(
+          "steveQuiet",
+          "Keep Steve quiet",
+          "He speaks up only about deadlines and urgent notices."
+        )}
+        {!isPractice && toggle("steveEmailReminders", "Email me when Steve has a question about my case")}
         {user.role === "admin" && (
           <Field id="cp-default-tab" label="Open cases on">
             <select

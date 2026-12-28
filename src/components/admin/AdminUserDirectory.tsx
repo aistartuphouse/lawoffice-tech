@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useLayoutEffect, useRef } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { BalanceLoader } from "@/components/ui/Brand";
+import { NoResults } from "@/components/ui/NoResults";
 import { ClientSearchBar } from "@/components/dashboard/ClientSearchBar";
 import { rowClick } from "@/components/dashboard/RouteLink";
 import { TablePagination } from "@/components/dashboard/TablePagination";
@@ -203,17 +205,14 @@ export function AdminUserDirectory({
             </div>
           ) : (
             <div className="at-state" role="status">
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+              <BalanceLoader />
               <p>Loading users…</p>
             </div>
           )
         ) : (
           <>
             {data.total === 0 ? (
-              <div className="at-state">
-                <h2>No matching users</h2>
-                <p>No account matches this search and these filters.</p>
-              </div>
+              <NoResults clearLabel="Clear all filters" onClear={() => onStateChange(EMPTY_DIRECTORY)} />
             ) : (
               <table
                 className="at-table at-clients ad-users"

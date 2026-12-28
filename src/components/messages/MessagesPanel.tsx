@@ -11,6 +11,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { EmptyArt } from "@/components/ui/Brand";
 import { Leaves } from "@/components/ui/Leaves";
 import type { CaseAlert } from "@/lib/attorney/alerts";
 import type { InboxThread } from "@/lib/domain/case-activity";
@@ -169,6 +170,10 @@ export function MessagesPanel({
               </div>
             ) : inbox.threads.length === 0 ? (
               <div className="ms-state">
+                <EmptyArt name="messages" />
+                <p>
+                  <strong>No messages yet.</strong>
+                </p>
                 <p>Conversations appear here once you are part of a case.</p>
               </div>
             ) : (
@@ -351,11 +356,17 @@ function Conversation({
       <div className="ms-log" aria-live="polite">
         {!messages && !error && <p role="status">Loading conversation…</p>}
         {messages?.length === 0 && (
-          <p className="ms-none">
-            {user.role === "client"
-              ? "Write to your legal team here. For quick questions about your files, ask Steve."
-              : "Write to the client on this case. They see it in Messages."}
-          </p>
+          <div className="ms-none">
+            <EmptyArt name="messages" />
+            <p>
+              <strong>No messages yet.</strong>
+            </p>
+            <p>
+              {user.role === "client"
+                ? "Write to your legal team here. For quick questions about your files, ask Steve."
+                : "Write to the client on this case. They see it in Messages."}
+            </p>
+          </div>
         )}
         {messages?.map((m) => {
           const mine = m.senderUserId === user.id;

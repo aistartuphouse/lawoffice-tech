@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ChevronDown,
+  CopyCheck,
   FileUp,
   FolderUp,
   Loader2,
@@ -17,17 +18,15 @@ import {
   type AdminUserProfile,
   type DirectoryUser,
 } from "@/lib/admin/directory";
-import { uploadMatterFiles } from "@/lib/client/upload-files";
+import { FileTypeIcon } from "@/components/client/UploadTray";
+import { fromFileList, isSystemFile } from "@/lib/client/dropped-files";
+import { uploadMatterFiles, type ClientUploadItem } from "@/lib/client/upload-files";
+import { useFileDrop } from "@/lib/client/use-file-drop";
 import { IntakeClientPicker } from "./IntakeClientPicker";
 import {
   IntakeParticipantPicker,
   type IntakeParticipant,
 } from "./IntakeParticipantPicker";
-
-interface QueuedUploadItem {
-  file: File;
-  relativePath: string;
-}
 
 interface IntakeWizardProps {
   user: UserAccount;
@@ -47,44 +46,6 @@ interface IntakeWizardProps {
   ) => void;
 }
 
-const IGNORED_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
-
-async function readEntryFiles(
-  entry: FileSystemEntry,
-  prefix = ""
-): Promise<QueuedUploadItem[]> {
-  if (entry.isFile) {
-    const fileEntry = entry as FileSystemFileEntry;
-    const file = await new Promise<File>((resolve, reject) => {
-      fileEntry.file(resolve, reject);
-    });
-    if (IGNORED_FILES.has(file.name.toLowerCase())) return [];
-    const rel = prefix ? `${prefix}/${file.name}` : file.name;
-    return [{ file, relativePath: rel }];
-  }
-
-  if (entry.isDirectory) {
-    const dirEntry = entry as FileSystemDirectoryEntry;
-    const reader = dirEntry.createReader();
-    const allEntries: FileSystemEntry[] = [];
-    // readEntries may return batches of 100 on Chrome; loop until empty
-    while (true) {
-      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => {
-        reader.readEntries(resolve, reject);
-      });
-      if (batch.length === 0) break;
-      allEntries.push(...batch);
-    }
-    const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
-    const nested = await Promise.all(
-      allEntries.map((child) => readEntryFiles(child, nextPrefix))
-    );
-    return nested.flat();
-  }
-
-  return [];
-}
-
 export function IntakeWizard({
   user,
   clients,
@@ -94,7 +55,7 @@ export function IntakeWizard({
   onOpenAttorneyReview,
 }: IntakeWizardProps) {
   const [startMs] = useState(() => Date.now());
-  const [queued, setQueued] = useState<QueuedUploadItem[]>([]);
+  const [queued, setQueued] = useState<ClientUploadItem[]>([]);
 
   // Minimal case inputs
   const isProviderRole =
@@ -148,7 +109,8 @@ export function IntakeWizard({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [canRetryTask, setCanRetryTask] = useState(false);
   const [createdMatterId, setCreatedMatterId] = useState<string | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
+  /** How many chosen files were already in the list. */
+  const [repeats, setRepeats] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -206,56 +168,20 @@ export function IntakeWizard({
     return () => controller.abort();
   }, [initialParticipantId, user.id]);
 
-  function appendFiles(items: QueuedUploadItem[]) {
+  function appendFiles(items: ClientUploadItem[]) {
     if (items.length === 0) return;
-    setQueued((prev) => {
-      const existingKeys = new Set(
-        prev.map((q) => `${q.relativePath}:${q.file.size}`)
-      );
-      const next = [...prev];
-      for (const item of items) {
-        if (IGNORED_FILES.has(item.file.name.toLowerCase())) continue;
-        const key = `${item.relativePath}:${item.file.size}`;
-        if (!existingKeys.has(key)) {
-          existingKeys.add(key);
-          next.push(item);
-        }
-      }
-      return next;
-    });
+    const keyOf = (item: ClientUploadItem) => `${item.relativePath}:${item.file.size}`;
+    const seen = new Set(queued.map(keyOf));
+    const usable = items.filter((item) => !isSystemFile(item.file.name));
+    const fresh = usable.filter((item) => !seen.has(keyOf(item)) && seen.add(keyOf(item)));
+    setRepeats(usable.length - fresh.length);
+    setQueued([...queued, ...fresh]);
   }
 
-  function handleFileList(files: FileList | null) {
-    if (!files) return;
-    const items: QueuedUploadItem[] = Array.from(files).map((f) => ({
-      file: f,
-      relativePath:
-        (f as File & { webkitRelativePath?: string }).webkitRelativePath ||
-        f.name,
-    }));
-    appendFiles(items);
-  }
-
-  async function handleDrop(e: React.DragEvent<HTMLDivElement>) {
-    e.preventDefault();
+  const drop = useFileDrop((items) => {
     setErrorMsg(null);
-    const items = e.dataTransfer.items;
-    if (items && items.length > 0) {
-      const entries: FileSystemEntry[] = [];
-      for (let i = 0; i < items.length; i++) {
-        const entry = items[i].webkitGetAsEntry?.();
-        if (entry) entries.push(entry);
-      }
-      if (entries.length > 0) {
-        const collected = (
-          await Promise.all(entries.map((entry) => readEntryFiles(entry)))
-        ).flat();
-        appendFiles(collected);
-        return;
-      }
-    }
-    handleFileList(e.dataTransfer.files);
-  }
+    appendFiles(items);
+  }, submitting);
 
   function handleIntakeTargetChange(nextTarget: "client" | "self") {
     setIntakeTarget(nextTarget);
@@ -373,7 +299,7 @@ export function IntakeWizard({
       }
 
       setProgressLabel(
-        queued.length === 1 ? "Uploading 1 file…" : `Uploading ${queued.length} files…`
+        queued.length === 1 ? "Uploading your document…" : "Uploading your documents…"
       );
 
       const uploadRes = await uploadMatterFiles(
@@ -447,20 +373,12 @@ export function IntakeWizard({
         <section aria-labelledby="intake-files">
           <h2 id="intake-files">Files</h2>
           <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              if (!isDragging) setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={(e) => {
-              setIsDragging(false);
-              void handleDrop(e);
-            }}
-            className={`in-drop${isDragging ? " over" : ""}`}
+            {...drop.handlers}
+            className={`in-drop${drop.over ? " over" : ""}`}
           >
             <UploadCloud aria-hidden="true" />
             <p>
-              <strong>Drop files or whole folders here</strong>
+              <strong>{drop.over ? "Drop to add them" : "Drop files or whole folders here"}</strong>
               PDF, Word, email, spreadsheet, text or photo. They don&apos;t need to be in order.
             </p>
             <div>
@@ -486,7 +404,7 @@ export function IntakeWizard({
               type="file"
               multiple
               aria-label="Choose files"
-              onChange={(e) => handleFileList(e.target.files)}
+              onChange={(e) => appendFiles(fromFileList(e.target.files))}
               className="hidden"
             />
             <input
@@ -494,11 +412,21 @@ export function IntakeWizard({
               type="file"
               multiple
               aria-label="Choose a folder"
-              onChange={(e) => handleFileList(e.target.files)}
+              onChange={(e) => appendFiles(fromFileList(e.target.files))}
               className="hidden"
             />
           </div>
 
+          {repeats > 0 && (
+            <p role="status" className="cp-notice">
+              <CopyCheck className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {repeats === 1
+                  ? "1 file was already in your list, so it is only there once."
+                  : `${repeats} files were already in your list, so they are only there once.`}
+              </span>
+            </p>
+          )}
           {queued.length > 0 && (
             <>
               <p className="in-count">
@@ -512,6 +440,7 @@ export function IntakeWizard({
               <ul className="in-files">
                 {queued.map((item, idx) => (
                   <li key={`${item.relativePath}-${idx}`}>
+                    <FileTypeIcon name={item.file.name} />
                     <span>{item.relativePath}</span>
                     <small>{sizeLabel(item.file.size)}</small>
                     <button

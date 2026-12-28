@@ -83,39 +83,39 @@ export function DevOAuthMockView({
   }
 
   return (
-    <div className="min-h-screen bg-[#02050B] text-[#F2F6FF]">
-      <header className="border-b border-[rgba(130,170,255,0.14)] bg-[#02050B]/90 backdrop-blur-md">
+    <div className="min-h-screen bg-[var(--ja-bg0)] text-[var(--ja-ink)]">
+      <header className="border-b border-[var(--ja-line)] bg-[var(--ja-bg0)]/90 backdrop-blur-md">
         <div className="mx-auto flex h-[64px] max-w-4xl items-center justify-between px-6">
           <Link href="/">
             <BrandLockup size="md" />
           </Link>
-          <span className="font-mono-code rounded border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[10.5px] uppercase tracking-[0.14em] text-amber-300">
+          <span className="font-mono-code rounded border border-[var(--ja-warn)]/40 bg-[var(--ja-warn)]/10 px-2.5 py-1 text-[10.5px] uppercase tracking-[0.14em] text-[var(--ja-warn)]">
             Dev OAuth Simulator
           </span>
         </div>
       </header>
 
       <main className="mx-auto max-w-xl px-6 py-12">
-        <div className="rounded-xl border border-[rgba(130,170,255,0.22)] bg-[#061329] p-6 shadow-2xl sm:p-8">
-          <div className="flex items-start gap-3 border-b border-[rgba(130,170,255,0.14)] pb-4">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+        <div className="rounded-xl border border-[var(--ja-line-strong)] bg-[var(--ja-bg1)] p-6 shadow-2xl sm:p-8">
+          <div className="flex items-start gap-3 border-b border-[var(--ja-line)] pb-4">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--ja-warn)]" />
             <div>
-              <p className="font-mono-code text-[11px] uppercase tracking-[0.16em] text-[#00A8FF]">
+              <p className="font-mono-code text-[11px] uppercase tracking-[0.16em] text-[var(--ja-cyan)]">
                 Local Mock Identity Provider · {providerName}
               </p>
-              <h1 className="font-display mt-1 text-2xl font-bold uppercase tracking-wide text-white">
+              <h1 className="font-display mt-1 text-2xl font-bold uppercase tracking-wide text-[var(--ja-ink)]">
                 {intent === "link"
                   ? `Authorize ${providerName} Account Link`
                   : `Continue with ${providerName}`}
               </h1>
-              <p className="mt-1 text-xs text-[#93A6C7]">
+              <p className="mt-1 text-xs text-[var(--ja-muted)]">
                 Test the full OAuth callback, state cookie check, account creation, and linking without real {providerName} credentials. Disabled automatically in production.
               </p>
             </div>
           </div>
 
           <div className="mt-5">
-            <p className="font-mono-code text-[10.5px] uppercase tracking-[0.14em] text-[#93A6C7]">
+            <p className="font-mono-code text-[10.5px] uppercase tracking-[0.14em] text-[var(--ja-muted)]">
               Quick Test Personas
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -129,7 +129,7 @@ export function DevOAuthMockView({
                     setProviderUserId(`${provider}-${preset.providerUserId}`);
                     setEmailVerified(preset.emailVerified);
                   }}
-                  className="ja-btn rounded border border-[rgba(130,170,255,0.25)] bg-[#081C38] px-3 py-1.5 text-xs text-[#F2F6FF] hover:border-[#00A8FF]"
+                  className="ja-btn rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] px-3 py-1.5 text-xs text-[var(--ja-ink)] hover:border-[var(--ja-cyan)]"
                 >
                   {preset.label}
                 </button>
@@ -138,66 +138,66 @@ export function DevOAuthMockView({
           </div>
 
           {errorMsg && (
-            <div className="mt-4 flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-950/60 px-3.5 py-2.5 text-xs text-rose-200">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+            <div className="mt-4 flex items-center gap-2 rounded-lg border border-[var(--ja-bad)]/40 bg-[var(--ja-bad)]/10 px-3.5 py-2.5 text-xs text-[var(--ja-bad)]">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--ja-bad)]" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           <div className="mt-5 space-y-3.5">
             <div>
-              <label className="block text-xs font-medium text-[#93A6C7]">
+              <label className="block text-xs font-medium text-[var(--ja-muted)]">
                 Simulated Full Name
               </label>
               <input
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="mt-1 w-full rounded border border-[rgba(130,170,255,0.25)] bg-[#02050B] px-3.5 py-2 text-sm text-white focus:border-[#00A8FF] focus:outline-none"
+                className="mt-1 w-full rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg0)] px-3.5 py-2 text-sm text-[var(--ja-ink)] focus:border-[var(--ja-cyan)] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#93A6C7]">
+              <label className="block text-xs font-medium text-[var(--ja-muted)]">
                 Simulated Provider Email
               </label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-1 w-full rounded border border-[rgba(130,170,255,0.25)] bg-[#02050B] px-3.5 py-2 text-sm text-white focus:border-[#00A8FF] focus:outline-none"
+                className="mt-1 w-full rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg0)] px-3.5 py-2 text-sm text-[var(--ja-ink)] focus:border-[var(--ja-cyan)] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#93A6C7]">
+              <label className="block text-xs font-medium text-[var(--ja-muted)]">
                 Provider Subject ID (unique per {providerName} user)
               </label>
               <input
                 value={providerUserId}
                 onChange={(e) => setProviderUserId(e.target.value)}
-                className="font-mono-code mt-1 w-full rounded border border-[rgba(130,170,255,0.25)] bg-[#02050B] px-3.5 py-2 text-xs text-white focus:border-[#00A8FF] focus:outline-none"
+                className="font-mono-code mt-1 w-full rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg0)] px-3.5 py-2 text-xs text-[var(--ja-ink)] focus:border-[var(--ja-cyan)] focus:outline-none"
               />
             </div>
 
-            <label className="flex items-center gap-2.5 pt-1 text-xs text-[#F2F6FF]">
+            <label className="flex items-center gap-2.5 pt-1 text-xs text-[var(--ja-ink)]">
               <input
                 type="checkbox"
                 checked={emailVerified}
                 onChange={(e) => setEmailVerified(e.target.checked)}
-                className="h-4 w-4 accent-[#087CFF]"
+                className="h-4 w-4 accent-[var(--ja-blue)]"
               />
               <span>
-                Provider asserts <code className="font-mono-code text-[#00A8FF]">email_verified = true</code>
+                Provider asserts <code className="font-mono-code text-[var(--ja-cyan)]">email_verified = true</code>
               </span>
             </label>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[rgba(130,170,255,0.14)] pt-4">
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ja-line)] pt-4">
             <button
               type="button"
               disabled={submitting}
               onClick={() => submitDecision(true)}
-              className="ja-btn inline-flex items-center gap-1.5 rounded border border-rose-400/35 bg-rose-950/30 px-4 py-2 text-xs font-medium text-rose-200 hover:bg-rose-900/45 disabled:opacity-50"
+              className="ja-btn inline-flex items-center gap-1.5 rounded border border-[var(--ja-bad)]/35 bg-[var(--ja-bad)]/10 px-4 py-2 text-xs font-medium text-[var(--ja-bad)] hover:bg-rose-900/45 disabled:opacity-50"
             >
               <XCircle className="h-3.5 w-3.5" />
               Simulate Cancel / Deny
@@ -207,7 +207,7 @@ export function DevOAuthMockView({
               type="button"
               disabled={submitting}
               onClick={() => submitDecision(false)}
-              className="ja-btn inline-flex items-center gap-2 rounded bg-gradient-to-r from-[#087CFF] to-[#00A8FF] px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-white shadow-lg disabled:opacity-50"
+              className="ja-btn inline-flex items-center gap-2 rounded bg-gradient-to-r from-[var(--ja-blue)] to-[var(--ja-cyan)] px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--ja-ink)] shadow-lg disabled:opacity-50"
             >
               {intent === "link" ? (
                 <CheckCircle2 className="h-4 w-4" />

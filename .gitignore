@@ -1,17 +1,40 @@
+# Dependencies and build output
 node_modules/
 .next/
 out/
 build/
+*.tsbuildinfo
+next-env.d.ts
+public/pdf.worker.min.mjs
+
+# Local data
 data/
 data-e2e/
 data-demo/
-.env
-.env.local
-.env.*.local
-playwright-report/
-test-results/
-*.tsbuildinfo
-public/pdf.worker.min.mjs
+*.db
+*.db-shm
+*.db-wal
 
-# Local browser/debug output
-debug.log
+# Environment files and credentials
+.env*
+!.env.example
+*.pem
+*.key
+*service-account*.json
+
+# Test output
+playwright-report/
+blob-report/
+test-results/
+coverage/
+
+# Local tooling
+.vercel/
+.claude/settings.local.json
+.DS_Store
+
+# Logs
+*.log
+
+# Design notes and screenshots
+docs/

@@ -1,21 +1,38 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Camera, Check, FileText, FileUp, Images, Loader2, X } from "lucide-react";
+import { FileTypeIcon } from "@/components/client/UploadTray";
+import { DrawnCheck, Seal } from "@/components/ui/Brand";
+import { BrandMark } from "@/components/ui/PortalPrimitives";
 import type { UserAccount } from "@/lib/domain/types";
-import { uploadMatterFiles } from "@/lib/client/upload-files";
+import { fromFileList } from "@/lib/client/dropped-files";
+import { useFileDrop } from "@/lib/client/use-file-drop";
+import { uploadMatterFiles, type ClientUploadItem } from "@/lib/client/upload-files";
 import "./start.css";
 
 interface StartIntakeFunnelProps {
   initialUser: UserAccount | null;
 }
 
-interface AttachedFileItem {
-  file: File;
-  relativePath: string;
+/** The last page, after the nine questions. */
+const TOTAL_STEPS = 10;
+const QUESTIONS = TOTAL_STEPS - 1;
+
+interface Choice {
+  v: string;
+  s: string;
 }
 
-const TOTAL_STEPS = 10;
+const ISSUES: Choice[] = [
+  { v: "Contract or business dispute", s: "Vendors, customers, partners, agreements" },
+  { v: "Landlord / tenant", s: "Leases, deposits, repairs, eviction" },
+  { v: "Employment", s: "Wages, termination, workplace issues" },
+  { v: "Debt or collections", s: "Money owed to you or claimed from you" },
+  { v: "Civil lawsuit", s: "You are suing or being sued" },
+  { v: "Something else", s: "We'll help you organize it either way" },
+];
 
 const STATES = [
   "Arizona",
@@ -45,10 +62,63 @@ function fmtSize(n: number): string {
   return `${(n / 1048576).toFixed(1)} MB`;
 }
 
-function kindOf(t: string, name: string): string {
-  if (t.startsWith("image")) return "IMG";
-  if (t.includes("pdf") || /\.pdf$/i.test(name)) return "PDF";
-  return "DOC";
+/** One answer out of a few, as large buttons. */
+function Choices({
+  label,
+  options,
+  value,
+  onChoose,
+}: {
+  label: string;
+  options: Choice[];
+  value: string;
+  onChoose: (value: string) => void;
+}) {
+  return (
+    <div className="opts two" role="group" aria-label={label}>
+      {options.map((opt) => (
+        <button
+          key={opt.v}
+          type="button"
+          className="opt"
+          aria-pressed={value === opt.v}
+          onClick={() => onChoose(opt.v)}
+        >
+          <span className="t">{opt.v}</span>
+          <span className="s">{opt.s}</span>
+          <Check className="tick" aria-hidden="true" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function StepNav({
+  onBack,
+  onNext,
+  ready = true,
+  label = "Continue",
+  children,
+}: {
+  onBack?: () => void;
+  onNext: () => void;
+  ready?: boolean;
+  label?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="nav-row">
+      {onBack && (
+        <button type="button" className="btn btn-ghost" onClick={onBack}>
+          Back
+        </button>
+      )}
+      <button type="button" className="btn btn-primary" disabled={!ready} onClick={onNext}>
+        {label}
+      </button>
+      {children}
+    </div>
+  );
 }
 
 export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
@@ -71,8 +141,8 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
   const [deadlineNote, setDeadlineNote] = useState("");
 
   // Step 7 files
-  const [files, setFiles] = useState<AttachedFileItem[]>([]);
-  const [dragOver, setDragOver] = useState(false);
+  const [files, setFiles] = useState<ClientUploadItem[]>([]);
+  const [repeats, setRepeats] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Step 8 narrative
@@ -96,6 +166,20 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
 
   const pct = Math.min(100, Math.round((step / TOTAL_STEPS) * 100));
 
+  // Each page starts at its top, with its question read out.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const firstPage = useRef(true);
+  useEffect(() => {
+    if (firstPage.current) {
+      firstPage.current = false;
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: "instant" });
+    const heading = pageRef.current?.querySelector("h1");
+    heading?.setAttribute("tabindex", "-1");
+    heading?.focus({ preventScroll: true });
+  }, [step]);
+
   const okLen = accPass.length >= 8;
   const okMix = /[A-Za-z]/.test(accPass) && /[0-9]/.test(accPass);
   const okCase = /[a-z]/.test(accPass) && /[A-Z]/.test(accPass);
@@ -109,27 +193,19 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
     passMatch;
   const loginReady = accEmail.trim().includes("@") && accPass.length > 0;
 
-  function addFileList(list: FileList | null) {
-    if (!list) return;
-    const incoming = Array.from(list).map((f) => ({
-      file: f,
-      relativePath:
-        (f as File & { webkitRelativePath?: string }).webkitRelativePath ||
-        f.name,
-    }));
-    setFiles((prev) => {
-      const seen = new Set(prev.map((x) => `${x.relativePath}:${x.file.size}`));
-      const next = [...prev];
-      for (const item of incoming) {
-        const key = `${item.relativePath}:${item.file.size}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          next.push(item);
-        }
-      }
-      return next;
+  function addFiles(incoming: ClientUploadItem[]) {
+    if (incoming.length === 0) return;
+    const seen = new Set(files.map((x) => `${x.relativePath}:${x.file.size}`));
+    const fresh = incoming.filter((item) => {
+      const key = `${item.relativePath}:${item.file.size}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
     });
+    setRepeats(incoming.length - fresh.length);
+    setFiles([...files, ...fresh]);
   }
+  const drop = useFileDrop(addFiles);
 
   function openPicker(accept: string, capture?: string) {
     const input = fileInputRef.current;
@@ -153,8 +229,8 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
       if (!activeUser) {
         setStatusLabel(
           authMode === "register"
-            ? "Creating your secure account..."
-            : "Signing in to your account..."
+            ? "Creating your account…"
+            : "Signing you in…"
         );
         const authEndpoint =
           authMode === "register" ? "/api/auth/register" : "/api/auth/login";
@@ -191,7 +267,7 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
       }
 
       // 2. Create real matter record
-      setStatusLabel("Creating your private matter workspace...");
+      setStatusLabel("Creating your private workspace…");
       const structuredContext = [
         `Issue type: ${issue || "General dispute"}`,
         `Jurisdiction: ${stateVal || "Not specified"}`,
@@ -240,7 +316,7 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
       // 3. Upload attached documents & trigger AI/deterministic processing
       if (files.length > 0) {
         setStatusLabel(
-          `Archiving ${files.length} document${files.length === 1 ? "" : "s"} and starting analysis...`
+          `Uploading ${files.length} document${files.length === 1 ? "" : "s"}…`
         );
         const uploadRes = await uploadMatterFiles(matterId, files, (label) =>
           setStatusLabel(label)
@@ -273,23 +349,7 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
     <div className="ja-start">
       <header className="top">
         <Link className="brand" href="/">
-          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-            <path d="M16 3v22" stroke="#087CFF" strokeWidth="2" />
-            <path d="M6 8h20" stroke="#087CFF" strokeWidth="2" />
-            <path
-              d="M6 8l-3.5 8a4.5 4.5 0 0 0 9 0L8 8"
-              stroke="#00A8FF"
-              strokeWidth="1.6"
-              fill="none"
-            />
-            <path
-              d="M26 8l-3.5 8a4.5 4.5 0 0 0 9 0L28 8"
-              stroke="#00A8FF"
-              strokeWidth="1.6"
-              fill="none"
-            />
-            <path d="M11 28h10" stroke="#C9A45C" strokeWidth="2" />
-          </svg>
+          <BrandMark className="brand-mark" />
           <span className="brand-word">
             LawOffice<span>.tech</span>
           </span>
@@ -304,20 +364,26 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
         </div>
       </header>
 
-      <div className="wiz">
+      <main className="wiz" ref={pageRef}>
         <div className="progress">
-          <div className="bar">
-            <i style={{ width: `${pct}%` }} />
+          <div className="bar" aria-hidden="true">
+            <i style={{ transform: `scaleX(${pct / 100})` }} />
           </div>
           <span className="n">
-            {step >= TOTAL_STEPS ? "100% complete" : `${pct}% complete`}
+            {step === 0
+              ? `${QUESTIONS} short steps`
+              : step >= TOTAL_STEPS
+                ? "All done"
+                : `Step ${step} of ${QUESTIONS}`}
           </span>
         </div>
 
         {/* STEP 0: Disclosures */}
         {step === 0 && (
           <section className="step">
-            <div className="kicker">Before we begin</div>
+            <div className="kicker">
+              {user ? `Welcome back, ${user.fullName.split(" ")[0]}` : "Before we begin"}
+            </div>
             <h1>A few things you should know.</h1>
             <p className="sub">
               lawoffice.tech provides technology and legal-information tools.
@@ -358,82 +424,28 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
                 terms, and availability varies by jurisdiction.
               </span>
             </label>
-            <div className="nav-row">
-              <button
-                type="button"
-                className={`btn btn-primary${
-                  ack1 && ack2 && ack3 ? "" : " off"
-                }`}
-                disabled={!(ack1 && ack2 && ack3)}
-                onClick={() => setStep(1)}
-              >
-                I understand, continue
-              </button>
-            </div>
+            <StepNav
+              onNext={() => setStep(1)}
+              ready={ack1 && ack2 && ack3}
+              label="I understand, continue"
+            />
           </section>
         )}
 
         {/* STEP 1: Issue type */}
         {step === 1 && (
           <section className="step">
-            <div className="kicker">Step 1 · Your situation</div>
+            <div className="kicker">Your situation</div>
             <h1>What type of legal issue are you dealing with?</h1>
-            <div className="opts two">
-              {[
-                {
-                  v: "Contract or business dispute",
-                  s: "Vendors, customers, partners, agreements",
-                },
-                {
-                  v: "Landlord / tenant",
-                  s: "Leases, deposits, repairs, eviction",
-                },
-                { v: "Employment", s: "Wages, termination, workplace issues" },
-                {
-                  v: "Debt or collections",
-                  s: "Money owed to you or claimed from you",
-                },
-                { v: "Civil lawsuit", s: "You are suing or being sued" },
-                {
-                  v: "Something else",
-                  s: "We'll help you organize it either way",
-                },
-              ].map((opt) => (
-                <button
-                  key={opt.v}
-                  type="button"
-                  className={`opt${issue === opt.v ? " sel" : ""}`}
-                  onClick={() => setIssue(opt.v)}
-                >
-                  <div className="t">{opt.v}</div>
-                  <div className="s">{opt.s}</div>
-                </button>
-              ))}
-            </div>
-            <div className="nav-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setStep(0)}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className={`btn btn-primary${issue ? "" : " off"}`}
-                disabled={!issue}
-                onClick={() => setStep(2)}
-              >
-                Continue
-              </button>
-            </div>
+            <Choices label="Type of issue" options={ISSUES} value={issue} onChoose={setIssue} />
+            <StepNav onBack={() => setStep(0)} onNext={() => setStep(2)} ready={Boolean(issue)} />
           </section>
         )}
 
         {/* STEP 2: Location */}
         {step === 2 && (
           <section className="step">
-            <div className="kicker">Step 2 · Location</div>
+            <div className="kicker">Location</div>
             <h1>Where are you located?</h1>
             <p className="sub">
               Feature and service availability varies by jurisdiction.
@@ -453,193 +465,103 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
                 ))}
               </select>
             </div>
-            <div className="nav-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setStep(1)}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className={`btn btn-primary${stateVal ? "" : " off"}`}
-                disabled={!stateVal}
-                onClick={() => setStep(3)}
-              >
-                Continue
-              </button>
-            </div>
+            <StepNav onBack={() => setStep(1)} onNext={() => setStep(3)} ready={Boolean(stateVal)} />
           </section>
         )}
 
         {/* STEP 3: Individual or business */}
         {step === 3 && (
           <section className="step">
-            <div className="kicker">Step 3 · Who this is for</div>
+            <div className="kicker">Who this is for</div>
             <h1>Are you an individual or a business?</h1>
-            <div className="opts two">
-              {[
+            <Choices
+              label="Who this is for"
+              options={[
                 { v: "Individual", s: "This matter is personal" },
                 { v: "Business", s: "This matter involves my company" },
-              ].map((opt) => (
-                <button
-                  key={opt.v}
-                  type="button"
-                  className={`opt${who === opt.v ? " sel" : ""}`}
-                  onClick={() => setWho(opt.v)}
-                >
-                  <div className="t">{opt.v}</div>
-                  <div className="s">{opt.s}</div>
-                </button>
-              ))}
-            </div>
-            <div className="nav-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setStep(2)}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className={`btn btn-primary${who ? "" : " off"}`}
-                disabled={!who}
-                onClick={() => setStep(4)}
-              >
-                Continue
-              </button>
-            </div>
+              ]}
+              value={who}
+              onChoose={setWho}
+            />
+            <StepNav onBack={() => setStep(2)} onNext={() => setStep(4)} ready={Boolean(who)} />
           </section>
         )}
 
         {/* STEP 4: Represented */}
         {step === 4 && (
           <section className="step">
-            <div className="kicker">Step 4 · Representation</div>
+            <div className="kicker">Representation</div>
             <h1>Are you currently represented by an attorney?</h1>
             <p className="sub">
               If you are, lawoffice.tech helps you arrive organized and make
               their time count.
             </p>
-            <div className="opts two">
-              {[
+            <Choices
+              label="Represented by an attorney"
+              options={[
                 { v: "No", s: "I'm handling this myself for now" },
                 { v: "Yes", s: "I have an attorney on this matter" },
-              ].map((opt) => (
-                <button
-                  key={opt.v}
-                  type="button"
-                  className={`opt${represented === opt.v ? " sel" : ""}`}
-                  onClick={() => setRepresented(opt.v)}
-                >
-                  <div className="t">{opt.v}</div>
-                  <div className="s">{opt.s}</div>
-                </button>
-              ))}
-            </div>
-            <div className="nav-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setStep(3)}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className={`btn btn-primary${represented ? "" : " off"}`}
-                disabled={!represented}
-                onClick={() => setStep(5)}
-              >
-                Continue
-              </button>
-            </div>
+              ]}
+              value={represented}
+              onChoose={setRepresented}
+            />
+            <StepNav onBack={() => setStep(3)} onNext={() => setStep(5)} ready={Boolean(represented)} />
           </section>
         )}
 
         {/* STEP 5: Lawsuit filed */}
         {step === 5 && (
           <section className="step">
-            <div className="kicker">Step 5 · Court status</div>
+            <div className="kicker">Court status</div>
             <h1>Has a lawsuit already been filed?</h1>
-            <div className="opts two">
-              {[
+            <Choices
+              label="Lawsuit filed"
+              options={[
                 { v: "No", s: "Nothing filed yet" },
                 { v: "Yes", s: "A case is already in court" },
                 { v: "Not sure", s: "We'll help you find out" },
-              ].map((opt) => (
-                <button
-                  key={opt.v}
-                  type="button"
-                  className={`opt${lawsuit === opt.v ? " sel" : ""}`}
-                  onClick={() => setLawsuit(opt.v)}
-                >
-                  <div className="t">{opt.v}</div>
-                  <div className="s">{opt.s}</div>
-                </button>
-              ))}
-            </div>
-            <div className="nav-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setStep(4)}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className={`btn btn-primary${lawsuit ? "" : " off"}`}
-                disabled={!lawsuit}
-                onClick={() => setStep(6)}
-              >
-                Continue
-              </button>
-            </div>
+              ]}
+              value={lawsuit}
+              onChoose={setLawsuit}
+            />
+            <StepNav onBack={() => setStep(4)} onNext={() => setStep(6)} ready={Boolean(lawsuit)} />
           </section>
         )}
 
         {/* STEP 6: Deadlines */}
         {step === 6 && (
           <section className="step">
-            <div className="kicker">Step 6 · Timing</div>
+            <div className="kicker">Timing</div>
             <h1>Are there upcoming deadlines?</h1>
             <p className="sub">
               Court dates, response windows, notice periods, anything with a
               date attached.
             </p>
-            <div className="opts two">
-              {[
+            <Choices
+              label="Upcoming deadlines"
+              options={[
                 { v: "Yes", s: "Something is coming up" },
                 { v: "No", s: "Nothing dated that I know of" },
                 { v: "Not sure", s: "Flag it for review" },
-              ].map((opt) => (
-                <button
-                  key={opt.v}
-                  type="button"
-                  className={`opt${deadlines === opt.v ? " sel" : ""}`}
-                  onClick={() => setDeadlines(opt.v)}
-                >
-                  <div className="t">{opt.v}</div>
-                  <div className="s">{opt.s}</div>
-                </button>
-              ))}
-            </div>
+              ]}
+              value={deadlines}
+              onChoose={setDeadlines}
+            />
             {deadlines === "Yes" && (
-              <div className="field">
-                <label htmlFor="deadlineDate">
-                  Next deadline date &amp; reason (optional)
-                </label>
-                <div style={{ display: "grid", gap: 10 }}>
+              <div className="field pair">
+                <div>
+                  <label htmlFor="deadlineDate">Next deadline (optional)</label>
                   <input
                     id="deadlineDate"
                     type="date"
                     value={deadlineDate}
                     onChange={(e) => setDeadlineDate(e.target.value)}
                   />
+                </div>
+                <div>
+                  <label htmlFor="deadlineNote">What it is for (optional)</label>
                   <input
+                    id="deadlineNote"
                     type="text"
                     placeholder="e.g. Response due, hearing, or cure period"
                     value={deadlineNote}
@@ -648,109 +570,40 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
                 </div>
               </div>
             )}
-            <div className="nav-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setStep(5)}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className={`btn btn-primary${deadlines ? "" : " off"}`}
-                disabled={!deadlines}
-                onClick={() => setStep(7)}
-              >
-                Continue
-              </button>
-            </div>
+            <StepNav onBack={() => setStep(5)} onNext={() => setStep(7)} ready={Boolean(deadlines)} />
           </section>
         )}
 
         {/* STEP 7: Upload */}
         {step === 7 && (
           <section className="step">
-            <div className="kicker">Step 7 · Documents</div>
+            <div className="kicker">Documents</div>
             <h1>Upload relevant documents.</h1>
             <p className="sub">
               Contracts, correspondence, pleadings, evidence, photos. You can
               always add more later inside your workspace.
             </p>
+            {/* A click anywhere works too. The buttons are the way in for the keyboard. */}
             <div
-              className={`drop${dragOver ? " over" : ""}`}
-              role="button"
-              tabIndex={0}
-              aria-label="Add documents"
+              className={`drop${drop.over ? " over" : ""}`}
               onClick={() => openPicker("")}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  openPicker("");
-                }
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragEnter={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                addFileList(e.dataTransfer?.files || null);
-              }}
+              {...drop.handlers}
             >
-              <div className="big">Drop files here</div>
-              <div style={{ marginTop: 6 }}>
-                or tap anywhere in this box to browse
-              </div>
-              <div className="chips">
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openPicker("image/*", "environment");
-                  }}
-                >
-                  Camera
+              <FileUp className="drop-ic" aria-hidden="true" />
+              <div className="big">{drop.over ? "Drop to add" : "Drop files here"}</div>
+              <div>or tap anywhere in this box to browse</div>
+              <div className="chips" onClick={(e) => e.stopPropagation()}>
+                <button type="button" className="chip" onClick={() => openPicker("image/*", "environment")}>
+                  <Camera aria-hidden="true" /> Camera
                 </button>
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openPicker("image/*");
-                  }}
-                >
-                  Photo library
+                <button type="button" className="chip" onClick={() => openPicker("image/*")}>
+                  <Images aria-hidden="true" /> Photo library
                 </button>
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openPicker("");
-                  }}
-                >
-                  Files
+                <button type="button" className="chip" onClick={() => openPicker("")}>
+                  <FileUp aria-hidden="true" /> Files
                 </button>
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openPicker("application/pdf,.pdf");
-                  }}
-                >
-                  PDF
+                <button type="button" className="chip" onClick={() => openPicker("application/pdf,.pdf")}>
+                  <FileText aria-hidden="true" /> PDF
                 </button>
               </div>
             </div>
@@ -760,10 +613,14 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
               multiple
               hidden
               onChange={(e) => {
-                addFileList(e.target.files);
+                addFiles(fromFileList(e.target.files));
                 e.target.value = "";
               }}
             />
+            <p className="hint" role="status">
+              {repeats > 0 &&
+                `${repeats === 1 ? "1 file was" : `${repeats} files were`} already on your list, so we kept one copy.`}
+            </p>
             {files.length > 0 && (
               <div className="file-list">
                 {files.map((item, idx) => (
@@ -771,63 +628,50 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
                     key={`${item.relativePath}:${item.file.size}:${idx}`}
                     className="file-row"
                   >
-                    <div className="file-ic">
-                      {kindOf(item.file.type, item.file.name)}
-                    </div>
+                    <FileTypeIcon name={item.file.name} />
                     <div className="fn">{item.file.name}</div>
                     <div className="fs">{fmtSize(item.file.size)}</div>
                     <button
                       type="button"
                       className="file-rm"
                       aria-label={`Remove ${item.file.name}`}
-                      onClick={() =>
-                        setFiles((prev) => prev.filter((_, i) => i !== idx))
-                      }
+                      onClick={() => {
+                        setRepeats(0);
+                        setFiles((prev) => prev.filter((_, i) => i !== idx));
+                      }}
                     >
-                      &times;
+                      <X aria-hidden="true" />
                     </button>
                   </div>
                 ))}
               </div>
             )}
             <div className="hint">
-              Your documents are archived in your private matter workspace and
-              scanned when you finish creating your workspace.
+              Your documents are uploaded to your private workspace, and read,
+              when you finish creating it.
             </div>
-            <div className="nav-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setStep(6)}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setStep(8)}
-              >
-                {files.length > 0
-                  ? `Continue with ${files.length} file${
-                      files.length === 1 ? "" : "s"
-                    }`
-                  : "Continue"}
-              </button>
-              <button
-                type="button"
-                className="skip"
-                onClick={() => setStep(8)}
-              >
-                Skip for now
-              </button>
-            </div>
+            <StepNav
+              onBack={() => setStep(6)}
+              onNext={() => setStep(8)}
+              label={
+                files.length > 0
+                  ? `Continue with ${files.length} file${files.length === 1 ? "" : "s"}`
+                  : "Continue"
+              }
+            >
+              {files.length === 0 && (
+                <button type="button" className="skip" onClick={() => setStep(8)}>
+                  Skip for now
+                </button>
+              )}
+            </StepNav>
           </section>
         )}
 
         {/* STEP 8: Narrative */}
         {step === 8 && (
           <section className="step">
-            <div className="kicker">Step 8 · Your story</div>
+            <div className="kicker">Your story</div>
             <h1>Tell us what happened.</h1>
             <p className="sub">
               Plain language is perfect. The AI will help structure parties,
@@ -854,35 +698,23 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
                 onChange={(e) => setStory(e.target.value)}
               />
               <div className="hint">
-                Saved directly to your private matter workspace when you finish.
+                {story.trim().length < 10
+                  ? "A sentence or two is enough to continue."
+                  : "Saved to your private workspace when you finish."}
               </div>
             </div>
-            <div className="nav-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setStep(7)}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                className={`btn btn-primary${
-                  story.trim().length >= 10 ? "" : " off"
-                }`}
-                disabled={story.trim().length < 10}
-                onClick={() => setStep(9)}
-              >
-                Continue
-              </button>
-            </div>
+            <StepNav
+              onBack={() => setStep(7)}
+              onNext={() => setStep(9)}
+              ready={story.trim().length >= 10}
+            />
           </section>
         )}
 
         {/* STEP 9: Account */}
         {step === 9 && (
           <section className="step">
-            <div className="kicker">Step 9 · Your account</div>
+            <div className="kicker">Your account</div>
             {user ? (
               <>
                 <h1>Confirm your workspace.</h1>
@@ -903,14 +735,11 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
                   matter-scoped access control.
                 </p>
 
-                <div className="auth-switch" role="tablist">
+                <div className="auth-switch">
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={authMode === "register"}
-                    className={`auth-tab${
-                      authMode === "register" ? " active" : ""
-                    }`}
+                    aria-pressed={authMode === "register"}
+                    className="auth-tab"
                     onClick={() => {
                       setAuthMode("register");
                       setErrorMsg(null);
@@ -920,9 +749,8 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
                   </button>
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={authMode === "login"}
-                    className={`auth-tab${authMode === "login" ? " active" : ""}`}
+                    aria-pressed={authMode === "login"}
+                    className="auth-tab"
                     onClick={() => {
                       setAuthMode("login");
                       setErrorMsg(null);
@@ -1018,14 +846,20 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
                       />
                     </div>
                     {accPass2 && !passMatch && (
-                      <div className="hint">Passwords don&apos;t match yet.</div>
+                      <div className="hint bad" role="status">
+                        Passwords don&apos;t match yet.
+                      </div>
                     )}
                   </>
                 )}
               </>
             )}
 
-            {errorMsg && <div className="err-box">{errorMsg}</div>}
+            {errorMsg && (
+              <div className="err-box" role="alert">
+                {errorMsg}
+              </div>
+            )}
 
             <div className="nav-row">
               <button
@@ -1038,13 +872,7 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
               </button>
               <button
                 type="button"
-                className={`btn btn-primary${
-                  submitting ||
-                  (!user &&
-                    (authMode === "register" ? !registerReady : !loginReady))
-                    ? " off"
-                    : ""
-                }`}
+                className="btn btn-primary"
                 disabled={
                   submitting ||
                   (!user &&
@@ -1052,8 +880,9 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
                 }
                 onClick={() => void handleFinish()}
               >
+                {submitting && <Loader2 className="spin" aria-hidden="true" />}
                 {submitting
-                  ? statusLabel || "Creating workspace..."
+                  ? statusLabel || "Creating your workspace…"
                   : user
                   ? "Create my matter workspace"
                   : authMode === "register"
@@ -1067,31 +896,43 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
         {/* STEP 10: Done */}
         {step === TOTAL_STEPS && (
           <section className="step">
-            <div className="kicker">Workspace created</div>
-            <h1>Your case has a home now.</h1>
+            <div className="done-top">
+              <Seal />
+              <div>
+                <div className="kicker">Workspace created</div>
+                <h1>Your case has a home now.</h1>
+              </div>
+            </div>
             <div className="done-card">
               <div className="m">
                 {issue || "New matter"}
                 {stateVal ? ` · ${stateVal}` : ""}
               </div>
-              <div className="list">
-                <div>Secure matter workspace created</div>
-                <div>Intake answers saved to your case memory</div>
-                <div>AI organization queued: parties, events, issues</div>
+              <ul>
+                <li>
+                  <DrawnCheck /> Your private workspace is ready
+                </li>
+                <li>
+                  <DrawnCheck /> Your answers are saved to your case
+                </li>
                 {uploadedCount > 0 && (
-                  <div>
-                    {uploadedCount} document{uploadedCount === 1 ? "" : "s"}{" "}
-                    archived &amp; queued for AI extraction
-                  </div>
+                  <li>
+                    <DrawnCheck /> {uploadedCount} document{uploadedCount === 1 ? "" : "s"} uploaded
+                  </li>
                 )}
-                <div>
-                  {deadlines === "Yes"
-                    ? "Deadline review flagged as urgent"
-                    : "Deadline review queued"}
-                </div>
-              </div>
+              </ul>
+              <p>
+                Next, AI organizes the parties, events and issues.{" "}
+                {deadlines === "Yes"
+                  ? "Your deadline is marked urgent for review."
+                  : "Deadlines are reviewed too."}
+              </p>
             </div>
-            {errorMsg && <div className="err-box">{errorMsg}</div>}
+            {errorMsg && (
+              <div className="err-box" role="alert">
+                {errorMsg}
+              </div>
+            )}
             <div className="nav-row">
               <Link
                 className="btn btn-primary"
@@ -1117,7 +958,7 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
           </Link>
           .
         </p>
-      </div>
+      </main>
     </div>
   );
 }

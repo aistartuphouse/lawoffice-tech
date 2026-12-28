@@ -14,6 +14,9 @@ export type CalendarViewMode = "month" | "week" | "agenda" | "year";
 export type CalendarDateScope = "all" | "deadlines_only";
 export type CalendarDensityMode = "detailed" | "compact";
 
+export type ThemeChoice = "midnight" | "charcoal" | "light";
+export type CaseColor = "blue" | "teal" | "green" | "plum" | "copper" | "slate";
+
 export interface UserPreferences {
   defaultShowTextLayer?: boolean;
   /** Emails when Steve has something waiting. Off until the person turns it on. */
@@ -34,6 +37,14 @@ export interface UserPreferences {
   calendarShowWeekends?: boolean;
   /** Alerts already opened in Messages, by id. */
   seenAlerts?: string[];
+  /** Colours of the signed-in screens. Midnight when unset. */
+  theme?: ThemeChoice;
+  /** Steve only speaks up about dates and urgent items. */
+  steveQuiet?: boolean;
+  /** Cases kept at the front of My Cases, by id. */
+  pinnedCases?: string[];
+  /** The colour a person gave a case, by case id. */
+  caseColors?: Record<string, CaseColor>;
 }
 
 export type OAuthProviderId =

@@ -58,12 +58,16 @@ async function fetchUploadConfig(
   }
 }
 
+/** Which file is on its way, when files go one at a time, and when they are all being stored. */
+export type UploadStep = { phase: "sending"; index: number } | { phase: "saving" };
+
 export async function uploadMatterFiles(
   matterId: string,
   items: ClientUploadItem[],
   onProgress?: (label: string) => void,
   /** The file this upload is a newer version of. */
-  replaces?: string
+  replaces?: string,
+  onStep?: (step: UploadStep) => void
 ): Promise<Response> {
   const totalBytes = items.reduce((sum, item) => sum + item.file.size, 0);
 
@@ -124,7 +128,8 @@ export async function uploadMatterFiles(
 
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        onProgress?.(`Uploading ${i + 1}/${items.length}: ${item.file.name}...`);
+        onProgress?.(`Uploading ${i + 1} of ${items.length}: ${item.file.name}`);
+        onStep?.({ phase: "sending", index: i });
         const contentType = item.file.type || "application/octet-stream";
 
         const signRes = await fetch(`/api/matters/${matterId}/storage-upload`, {
@@ -191,11 +196,8 @@ export async function uploadMatterFiles(
       for (let start = 0; start < stagedFiles.length; start += FINALIZE_BATCH_SIZE) {
         const batch = stagedFiles.slice(start, start + FINALIZE_BATCH_SIZE);
         const isLast = start + FINALIZE_BATCH_SIZE >= stagedFiles.length;
-        onProgress?.(
-          isLast
-            ? "Archiving originals & starting AI analysis..."
-            : `Archiving files (${Math.min(start + batch.length, stagedFiles.length)}/${stagedFiles.length})...`
-        );
+        onProgress?.("Organizing your files…");
+        onStep?.({ phase: "saving" });
         lastRes = await fetch(`/api/matters/${matterId}/upload`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },

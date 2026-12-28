@@ -54,8 +54,8 @@
 }
 
 .lot-theme-admin .at-pages button[aria-current] {
-  background: linear-gradient(100deg, var(--ja-blue), var(--ja-cyan));
-  color: #fff;
+  background: var(--ja-fill-primary);
+  color: var(--ja-on-fill);
 }
 
 /* ---------- Filters ---------- */
@@ -80,7 +80,6 @@
   width: auto;
   min-height: 40px;
   padding: 0 10px;
-  color-scheme: dark;
 }
 
 .ad-filters .at-link {
@@ -164,13 +163,11 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   color: var(--ja-ink);
-  color-scheme: dark;
   font-weight: 400;
 }
 
 .ad-dialog::backdrop {
-  background: rgba(2, 5, 11, 0.8);
-  backdrop-filter: blur(8px);
+  background: rgb(3 7 14 / 0.78);
 }
 
 .ad-dialog-body {
@@ -245,7 +242,7 @@
   width: 18px;
   height: 18px;
   margin-top: 2px;
-  accent-color: var(--ja-blue);
+  accent-color: var(--ja-fill);
 }
 
 .ad-roles label span,

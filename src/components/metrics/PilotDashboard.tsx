@@ -2,6 +2,7 @@
 
 import React from "react";
 import type { MatterQueueItem } from "@/lib/domain/types";
+import { words } from "@/lib/text/words";
 
 interface PilotDashboardProps {
   queue: MatterQueueItem[];
@@ -48,7 +49,7 @@ export function PilotDashboard({ queue, onSelectMatter }: PilotDashboardProps) {
             Human review time, quote-grounding verification rates, and caught AI issues.
           </p>
         </div>
-        <span className="lot-mono text-[10.5px] uppercase tracking-[0.12em] text-[#5F7398]">
+        <span className="text-[14px] text-[var(--ja-muted)]">
           Avg AI prep: {avgPipelineSec}s / case
         </span>
       </div>
@@ -75,7 +76,7 @@ export function PilotDashboard({ queue, onSelectMatter }: PilotDashboardProps) {
       <div className="lot-panel overflow-hidden">
         <div className="lot-panel-head">
           <span className="lot-panel-title">Per-Matter Quality &amp; Timing Breakdown</span>
-          <span className="lot-mono text-[10.5px] text-[#5F7398]">
+          <span className="text-[14px] text-[var(--ja-muted)]">
             {queue.length} tracked
           </span>
         </div>
@@ -96,7 +97,7 @@ export function PilotDashboard({ queue, onSelectMatter }: PilotDashboardProps) {
             <tbody>
               {queue.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-[#5F7398]">
+                  <td colSpan={8} className="py-8 text-center text-[var(--ja-dim)]">
                     No matters recorded yet.
                   </td>
                 </tr>
@@ -112,13 +113,13 @@ export function PilotDashboard({ queue, onSelectMatter }: PilotDashboardProps) {
                     </td>
                     <td>
                       <span className="lot-chip ai">
-                        {item.matter.stage.replace(/_/g, " ")}
+                        {words(item.matter.stage)}
                       </span>
                     </td>
-                    <td className="lot-mono text-[11.5px]">
+                    <td className="tabular-nums">
                       {item.matter.extractionProvider}
                     </td>
-                    <td className="lot-mono text-[11.5px]">
+                    <td className="tabular-nums">
                       {item.metrics.coverage.parsedOk +
                         item.metrics.coverage.ocrCompleted}
                       /{item.metrics.coverage.totalFiles}
@@ -128,13 +129,13 @@ export function PilotDashboard({ queue, onSelectMatter }: PilotDashboardProps) {
                         {item.metrics.provenancePassRate}%
                       </span>
                     </td>
-                    <td className="lot-mono text-[11.5px]">
+                    <td className="tabular-nums">
                       {item.metrics.unresolvedContradictions}
                     </td>
-                    <td className="lot-mono text-[11.5px]">
+                    <td className="tabular-nums">
                       {item.metrics.attorneyApprovedFacts}/{item.metrics.totalFacts}
                     </td>
-                    <td className="lot-mono text-[11.5px]">
+                    <td className="tabular-nums">
                       {(item.totalAttorneyReviewMs / 1000).toFixed(1)}s
                     </td>
                   </tr>

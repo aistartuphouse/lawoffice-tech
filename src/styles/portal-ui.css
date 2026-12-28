@@ -9,15 +9,15 @@
   background: var(--ja-bg0);
   color: var(--ja-ink);
   font-family: var(--font-public-sans), -apple-system, "Segoe UI", sans-serif;
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.55;
   font-size: 14.5px;
   -webkit-font-smoothing: antialiased;
 }
 
 .lot-scope ::selection {
-  background: var(--ja-blue);
-  color: #fff;
+  background: var(--ja-fill);
+  color: var(--ja-on-fill);
 }
 
 .lot-mono {
@@ -31,29 +31,52 @@
 /* ---------- Role Accent Overrides ---------- */
 .lot-theme-client {
   --lot-accent: var(--ja-cyan);
-  --lot-accent-soft: rgba(0, 168, 255, 0.25);
-  --lot-accent-bg: rgba(8, 124, 255, 0.1);
+  --lot-accent-soft: color-mix(in srgb, var(--ja-cyan) 25%, transparent);
+  --lot-accent-bg: color-mix(in srgb, var(--ja-blue) 10%, transparent);
 }
 
 .lot-theme-attorney {
   --lot-accent: var(--ja-gold);
-  --lot-accent-soft: rgba(201, 164, 92, 0.38);
-  --lot-accent-bg: rgba(201, 164, 92, 0.09);
+  --lot-accent-soft: color-mix(in srgb, var(--ja-gold) 38%, transparent);
+  --lot-accent-bg: color-mix(in srgb, var(--ja-gold) 9%, transparent);
 }
 
 .lot-theme-admin {
   --lot-accent: var(--ja-cyan);
-  --lot-accent-soft: rgba(0, 168, 255, 0.28);
-  --lot-accent-bg: rgba(8, 124, 255, 0.1);
+  --lot-accent-soft: color-mix(in srgb, var(--ja-cyan) 28%, transparent);
+  --lot-accent-bg: color-mix(in srgb, var(--ja-blue) 10%, transparent);
 }
 
 /* ---------- App Shell (Collapsible Icon-Rail + Pin) ---------- */
 .lot-shell {
   display: grid;
   grid-template-rows: 58px 1fr;
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   background: var(--ja-bg0);
   color: var(--ja-ink);
+}
+
+/* Light falls from above the content, and faint column lines fill the space
+   beside it. Painted once: nothing here moves. */
+.lot-shell::before,
+.lot-shell::after {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: min(900px, 100%);
+  pointer-events: none;
+  content: "";
+}
+
+.lot-shell::before {
+  background: radial-gradient(60% 560px at 50% 0, var(--ja-ambient), transparent 75%);
+}
+
+.lot-shell::after {
+  background: repeating-linear-gradient(90deg, var(--ja-rule-line) 0 1px, transparent 1px 96px);
+  mask-image: linear-gradient(180deg, #000 20%, transparent);
 }
 
 @media (min-width: 960px) {
@@ -97,21 +120,20 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: linear-gradient(120deg, var(--ja-blue), var(--ja-cyan));
+  background: var(--ja-fill-primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  color: #fff;
+  color: var(--ja-on-fill);
   overflow: hidden;
   flex: none;
 }
 
 .lot-avatar.gold {
-  background: linear-gradient(120deg, var(--ja-gold), #8a6a2f);
-  color: #0b0b0b;
+  background: var(--ja-fill-gold);
+  color: var(--ja-on-gold);
 }
 
 /* ---------- Sidebar ---------- */
@@ -121,7 +143,7 @@
   /* Auto-expand strictly on :hover (no :focus-within trap after clicking) */
   .lot-sidebar:not(.pinned):hover {
     width: 248px;
-    box-shadow: 18px 0 44px -12px rgba(0, 0, 0, 0.78);
+    box-shadow: 18px 0 44px -12px rgb(0 0 0 / calc(0.78 * var(--ja-shade)));
   }
 
   /* Static icon positions: fade labels/badges only, never shift layout box */
@@ -156,17 +178,18 @@
 .lot-view-title {
   font-family: var(--font-big-shoulders), "Arial Narrow", sans-serif;
   font-weight: 700;
-  text-transform: uppercase;
-  font-size: clamp(26px, 3.2vw, 36px);
-  line-height: 1;
-  letter-spacing: 0.02em;
+  font-size: clamp(30px, 3.4vw, 40px);
+  line-height: 1.05;
+  letter-spacing: 0.005em;
+  text-wrap: balance;
   color: var(--ja-ink);
 }
 
 .lot-view-sub {
   margin-top: 6px;
-  color: var(--ja-dim);
-  font-size: 13px;
+  max-width: 70ch;
+  color: var(--ja-muted);
+  font-size: 14px;
 }
 
 /* ---------- Buttons ---------- */
@@ -174,18 +197,17 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   min-height: 38px;
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
   padding: 9px 16px;
-  border-radius: 7px;
+  border-radius: var(--ja-radius-s);
   border: 1px solid transparent;
   white-space: nowrap;
   cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
 .lot-btn:disabled {
@@ -196,69 +218,54 @@
 
 .lot-btn-sm {
   min-height: 30px;
-  padding: 6px 11px;
-  font-size: 10px;
-  letter-spacing: 0.09em;
+  padding: 6px 12px;
+  font-size: 13px;
 }
 
 .lot-btn-primary {
-  background: linear-gradient(100deg, var(--ja-blue), var(--ja-cyan));
-  color: #fff;
-  box-shadow: 0 8px 24px -10px var(--ja-glow);
-}
-
-.lot-btn-primary:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-
-.lot-btn-success:hover:not(:disabled) {
-  background: #10b981;
-  transform: translateY(-1px);
+  background: var(--ja-fill-primary);
+  color: var(--ja-on-fill);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 8px 22px -12px var(--ja-blue);
 }
 
 .lot-btn-ai:hover:not(:disabled) {
   border-color: var(--ja-cyan);
-  color: #fff;
-  background: rgba(8, 124, 255, 0.16);
+  color: var(--ja-ink);
+  background: color-mix(in srgb, var(--ja-blue) 16%, transparent);
 }
 
 .lot-btn-gold {
-  background: linear-gradient(100deg, var(--ja-gold), #e8cd93);
-  color: #0b0b0b;
-  font-weight: 600;
-}
-
-.lot-btn-gold:hover:not(:disabled) {
-  transform: translateY(-1px);
+  background: var(--ja-fill-gold);
+  color: var(--ja-on-gold);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
 }
 
 .lot-btn-ghost {
   border-color: var(--ja-line-strong);
-  color: var(--ja-muted);
-  background: rgba(8, 28, 56, 0.35);
+  color: var(--ja-ink);
+  background: color-mix(in srgb, var(--ja-bg2) 45%, transparent);
 }
 
 .lot-btn-ghost:hover:not(:disabled) {
-  border-color: var(--lot-accent, var(--ja-cyan));
-  color: var(--lot-accent, var(--ja-cyan));
-  background: rgba(8, 28, 56, 0.7);
+  border-color: color-mix(in srgb, var(--lot-accent, var(--ja-cyan)) 70%, transparent);
+  background: var(--ja-bg2);
 }
 
 .lot-btn-ghost.active {
-  border-color: rgba(0, 168, 255, 0.5);
+  border-color: color-mix(in srgb, var(--ja-cyan) 50%, transparent);
   color: var(--ja-cyan);
-  background: rgba(8, 28, 56, 0.85);
+  background: color-mix(in srgb, var(--ja-bg2) 85%, transparent);
 }
 
 .lot-btn-danger {
-  border-color: rgba(255, 107, 107, 0.35);
+  border-color: color-mix(in srgb, var(--ja-bad) 35%, transparent);
   color: var(--ja-bad);
-  background: rgba(255, 107, 107, 0.06);
+  background: color-mix(in srgb, var(--ja-bad) 6%, transparent);
 }
 
 .lot-btn-danger:hover:not(:disabled) {
-  border-color: rgba(255, 107, 107, 0.65);
-  background: rgba(255, 107, 107, 0.12);
+  border-color: color-mix(in srgb, var(--ja-bad) 65%, transparent);
+  background: color-mix(in srgb, var(--ja-bad) 12%, transparent);
 }
 
 /* ---------- Chips ---------- */
@@ -266,52 +273,52 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
+  font-size: 12.5px;
+  font-weight: 500;
   border: 1px solid var(--ja-line);
   border-radius: 100px;
   padding: 3px 10px;
   color: var(--ja-muted);
-  background: rgba(8, 28, 56, 0.45);
+  background: color-mix(in srgb, var(--ja-bg2) 45%, transparent);
   white-space: nowrap;
 }
 
 .lot-chip.ok {
   color: var(--ja-good);
-  border-color: rgba(43, 217, 160, 0.35);
-  background: rgba(43, 217, 160, 0.06);
+  border-color: color-mix(in srgb, var(--ja-good) 35%, transparent);
+  background: color-mix(in srgb, var(--ja-good) 6%, transparent);
 }
 
 .lot-chip.warn {
   color: var(--ja-warn);
-  border-color: rgba(255, 180, 84, 0.35);
-  background: rgba(255, 180, 84, 0.06);
+  border-color: color-mix(in srgb, var(--ja-warn) 35%, transparent);
+  background: color-mix(in srgb, var(--ja-warn) 6%, transparent);
 }
 
 .lot-chip.bad {
   color: var(--ja-bad);
-  border-color: rgba(255, 107, 107, 0.35);
-  background: rgba(255, 107, 107, 0.06);
+  border-color: color-mix(in srgb, var(--ja-bad) 35%, transparent);
+  background: color-mix(in srgb, var(--ja-bad) 6%, transparent);
 }
 
 .lot-chip.ai {
   color: var(--ja-cyan);
-  border-color: rgba(0, 168, 255, 0.35);
-  background: rgba(0, 168, 255, 0.06);
+  border-color: color-mix(in srgb, var(--ja-cyan) 35%, transparent);
+  background: color-mix(in srgb, var(--ja-cyan) 6%, transparent);
 }
 
 .lot-chip.gold {
   color: var(--ja-gold);
-  border-color: rgba(201, 164, 92, 0.4);
-  background: rgba(201, 164, 92, 0.07);
+  border-color: color-mix(in srgb, var(--ja-gold) 40%, transparent);
+  background: color-mix(in srgb, var(--ja-gold) 7%, transparent);
 }
 
 /* ---------- Panels & Stats ---------- */
 .lot-panel {
   border: 1px solid var(--ja-line);
-  border-radius: 10px;
+  border-radius: var(--ja-radius);
   background: var(--ja-bg1);
+  box-shadow: var(--ja-top-light), var(--ja-shadow-1);
 }
 
 .lot-panel-head {
@@ -324,11 +331,9 @@
 }
 
 .lot-panel-title {
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 10.5px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--ja-dim);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ja-muted);
 }
 
 .lot-panel-body {
@@ -350,8 +355,9 @@
 
 .lot-stat {
   border: 1px solid var(--ja-line);
-  border-radius: 10px;
+  border-radius: var(--ja-radius);
   background: var(--ja-bg1);
+  box-shadow: var(--ja-top-light);
   padding: 16px 18px;
 }
 
@@ -386,8 +392,8 @@
 
 .lot-stat .l {
   margin-top: 6px;
-  font-size: 12px;
-  color: var(--ja-dim);
+  font-size: 13px;
+  color: var(--ja-muted);
 }
 
 .lot-grid-2 {
@@ -414,19 +420,17 @@
 }
 
 .lot-tbl th {
-  font-family: var(--font-plex-mono), monospace;
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ja-dim);
+  font-size: 13px;
+  color: var(--ja-muted);
   text-align: left;
   padding: 10px 14px;
   border-bottom: 1px solid var(--ja-line-strong);
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .lot-tbl td {
+  font-variant-numeric: tabular-nums;
   padding: 12px 14px;
   border-bottom: 1px solid var(--ja-line);
   color: var(--ja-muted);
@@ -438,7 +442,7 @@
 }
 
 .lot-tbl tr:hover td {
-  background: rgba(8, 28, 56, 0.25);
+  background: color-mix(in srgb, var(--ja-bg2) 25%, transparent);
 }
 
 .lot-tbl td b {
@@ -457,14 +461,14 @@
   width: 64px;
   height: 5px;
   border-radius: 3px;
-  background: rgba(130, 170, 255, 0.14);
+  background: var(--ja-line);
   overflow: hidden;
 }
 
 .lot-prep-bar i {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, var(--ja-gold), #e8cd93);
+  background: var(--ja-fill-gold);
 }
 
 /* ---------- Banners & Empty States ---------- */
@@ -473,22 +477,21 @@
   border-radius: 12px;
   padding: 40px 24px;
   text-align: center;
-  color: var(--ja-dim);
-  background: rgba(8, 28, 56, 0.25);
+  color: var(--ja-muted);
+  background: color-mix(in srgb, var(--ja-bg1) 55%, transparent);
 }
 
 .lot-empty-card .big {
   font-family: var(--font-big-shoulders), "Arial Narrow", sans-serif;
   font-weight: 700;
-  text-transform: uppercase;
-  font-size: 22px;
-  color: var(--ja-muted);
-  letter-spacing: 0.04em;
+  font-size: 24px;
+  color: var(--ja-ink);
+  letter-spacing: 0.012em;
 }
 
 .lot-empty-card p {
   margin: 8px auto 0;
-  font-size: 13px;
+  font-size: 15px;
   max-width: 48ch;
   line-height: 1.6;
 }
@@ -497,9 +500,9 @@
 
 .lot-input {
   width: 100%;
-  background: var(--ja-bg1);
+  background: color-mix(in srgb, var(--ja-bg0) 45%, var(--ja-bg1));
   border: 1px solid var(--ja-line-strong);
-  border-radius: 7px;
+  border-radius: var(--ja-radius-s);
   padding: 10px 13px;
   color: var(--ja-ink);
   font-size: 13.5px;
@@ -512,6 +515,10 @@
 
 .lot-input::placeholder {
   color: var(--ja-dim);
+}
+
+.lot-input:hover:not(:focus, :disabled) {
+  border-color: color-mix(in srgb, var(--ja-edge) 45%, transparent);
 }
 
 .lot-input:focus {
@@ -528,17 +535,15 @@
   align-items: center;
   justify-content: center;
   padding: 18px;
-  background: rgba(2, 5, 11, 0.8);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgb(3 7 14 / 0.78);
 }
 
 .lot-modal {
   width: 100%;
   border: 1px solid var(--ja-line-strong);
-  border-radius: 14px;
+  border-radius: var(--ja-radius-l);
   background: var(--ja-bg1);
-  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.82);
+  box-shadow: var(--ja-top-light), var(--ja-shadow-3);
 }
 
 /* ---------- Attached Panel Tab Bar (Clio / Gmail / Harvey unified style) ---------- */
@@ -549,7 +554,7 @@
   width: 100%;
   padding: 0 10px;
   border-bottom: 1px solid var(--ja-line);
-  background: rgba(2, 5, 11, 0.45);
+  background: color-mix(in srgb, var(--ja-bg0) 45%, transparent);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -583,13 +588,13 @@
 
 .lot-panel-tab:hover {
   color: var(--ja-ink);
-  background: rgba(8, 28, 56, 0.45);
+  background: color-mix(in srgb, var(--ja-bg2) 45%, transparent);
 }
 
 .lot-panel-tab.active {
   color: var(--lot-accent, var(--ja-cyan));
   border-bottom-color: var(--lot-accent, var(--ja-cyan));
-  background: var(--lot-accent-bg, rgba(8, 124, 255, 0.08));
+  background: var(--lot-accent-bg, color-mix(in srgb, var(--ja-blue) 8%, transparent));
   font-weight: 600;
 }
 
@@ -657,41 +662,41 @@
 @keyframes lotPulseRing {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(0, 168, 255, 0.35);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ja-cyan) 35%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 5px rgba(0, 168, 255, 0);
+    box-shadow: 0 0 0 5px transparent;
   }
 }
 
 /* Smooth view/page transition wrapper (backwards fill-mode so fixed descendants never get trapped) */
 .lot-view-enter {
-  animation: lotFadeUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: lotFadeUp var(--mo-panel) var(--mo-out) backwards;
 }
 
 /* View headings & primary containers glide in smoothly */
 .lot-view-head {
-  animation: lotFadeUp 0.26s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: lotFadeUp var(--mo-panel) var(--mo-out) backwards;
 }
 
 .lot-panel {
-  animation: lotFadeUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: lotFadeUp var(--mo-panel) var(--mo-out) backwards;
   transition: border-color 0.2s ease, background-color 0.2s ease,
     box-shadow 0.24s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .lot-empty-card {
-  animation: lotFadeUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: lotFadeUp var(--mo-panel) var(--mo-out) backwards;
   transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .lot-empty-card:hover {
-  border-color: rgba(0, 168, 255, 0.38);
+  border-color: color-mix(in srgb, var(--ja-cyan) 38%, transparent);
 }
 
 /* Staggered stat-card wave entrance + gentle hover lift */
 .lot-stat {
-  animation: lotFadeUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: lotFadeUp var(--mo-panel) var(--mo-out) backwards;
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
     border-color 0.2s ease, box-shadow 0.22s ease;
 }
@@ -699,7 +704,7 @@
 .lot-stat:hover {
   transform: translateY(-2px);
   border-color: var(--ja-line-strong);
-  box-shadow: 0 10px 26px -14px rgba(8, 124, 255, 0.32);
+  box-shadow: 0 10px 26px -14px color-mix(in srgb, var(--ja-blue) 32%, transparent);
 }
 
 .lot-stat-row > .lot-stat:nth-child(1) {
@@ -722,27 +727,25 @@
   }
 }
 
-/* Smooth buttons, tabs & chips */
+/* Buttons brighten under the pointer and give a little when pressed. */
 .lot-btn {
-  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease,
-    box-shadow 0.2s ease;
-}
-
-.lot-btn:hover:not(:disabled) {
-  transform: translateY(-1.5px);
+  transition: scale var(--mo-press) ease-out, border-color var(--mo-hover) ease,
+    color var(--mo-hover) ease, background-color var(--mo-hover) ease,
+    box-shadow var(--mo-hover) ease, filter var(--mo-hover) ease;
 }
 
 .lot-btn:active:not(:disabled) {
-  transform: translateY(0) scale(0.97);
+  scale: 0.975;
 }
 
 .lot-btn-primary:hover:not(:disabled) {
-  box-shadow: 0 10px 26px -8px rgba(0, 168, 255, 0.48);
+  filter: brightness(1.09);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 10px 26px -10px var(--ja-blue);
 }
 
 .lot-btn-gold:hover:not(:disabled) {
-  box-shadow: 0 10px 26px -10px rgba(201, 164, 92, 0.42);
+  filter: brightness(1.05);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 10px 26px -12px var(--ja-gold);
 }
 
 .lot-chip {
@@ -756,7 +759,7 @@
 }
 
 .lot-tbl tbody tr:hover td {
-  background: rgba(8, 28, 56, 0.4);
+  background: color-mix(in srgb, var(--ja-bg2) 40%, transparent);
 }
 
 /* Timeline item stagger + subtle dot highlight */
@@ -768,7 +771,7 @@
 }
 
 .lot-input:focus {
-  box-shadow: 0 0 0 3px rgba(0, 168, 255, 0.14);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ja-cyan) 14%, transparent);
 }
 
 /* Smooth progress bar fill */
@@ -780,7 +783,7 @@
 
 .lot-hover-card:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px -16px rgba(8, 124, 255, 0.35);
+  box-shadow: 0 12px 28px -16px color-mix(in srgb, var(--ja-blue) 35%, transparent);
 }
 
 .lot-hover-card:active:not(:disabled) {
@@ -820,7 +823,7 @@
 }
 
 .lot-modal {
-  animation: lotScaleIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: lotScaleIn var(--mo-modal) var(--mo-out) both;
 }
 
 /* Respect accessibility preference */
@@ -919,7 +922,7 @@
 
 .lot-compact .lot-view-sub {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .lot-compact .lot-stat-row {

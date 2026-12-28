@@ -4,6 +4,7 @@
  */
 import {
   currentDocuments,
+  openTasks,
   requestAction,
   workStatusLabel,
 } from "@/lib/client/case-story";
@@ -24,12 +25,27 @@ export interface SteveNotice {
   matterId: string;
   /** The reader has seen it, though it may still need doing. */
   read?: boolean;
+  /** Useful, but nobody is waiting for it, so it comes last and is never counted. */
+  optional?: boolean;
   action: {
     label: string;
     target: "timeline" | "upload" | "question" | "messages" | "review" | "case";
     refId?: string;
   };
 }
+
+const RANK: Record<NoticeLevel, number> = { urgent: 0, important: 1, standard: 2 };
+
+/** The most pressing first, and what is optional last. */
+export const byUrgency = (a: SteveNotice, b: SteveNotice) =>
+  Number(a.optional ?? false) - Number(b.optional ?? false) ||
+  RANK[a.level] - RANK[b.level] ||
+  (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999");
+
+const place = (n: SteveNotice) => (n.optional ? 2 : n.key === "messages" ? 1 : 0);
+
+/** For arriving: what has to be done, then new messages, then what can wait. */
+export const byTodo = (a: SteveNotice, b: SteveNotice) => place(a) - place(b) || byUrgency(a, b);
 
 export interface SteveQuestion {
   key: string;
@@ -42,7 +58,7 @@ export interface SteveQuestion {
   workItemId?: string;
 }
 
-/** Something to offer when nothing is waiting: a question to ask him, or a first file. */
+/** Offered inside his panel when nothing is waiting: a question to ask him, or a first file. */
 export interface SteveSuggestion {
   text: string;
   label: string;
@@ -52,7 +68,12 @@ export interface SteveSuggestion {
 
 export interface SteveGuidance {
   notices: SteveNotice[];
-  /** Never empty, so there is always something to say on entering a case. */
+  /**
+   * What to bring up when the reader arrives, most urgent first. Closing a
+   * prompt doesn't get the thing done, so what was waved away is still here.
+   */
+  todos: SteveNotice[];
+  /** Never empty, so his panel always has a place to start. */
   suggestions: SteveSuggestion[];
   question: SteveQuestion | null;
   answered: number;
@@ -256,6 +277,9 @@ export function buildGuidance(
       text: `I have a question: ${question.question}`,
       caseTitle,
       matterId,
+      // Only a question someone asked about this case is a to-do. What the legal
+      // team requested already has a notice of its own.
+      optional: !question.clarificationId,
       action: { label: "Answer", target: "question", refId: question.key },
     });
   } else if (isClient && !state.paused && currentDocuments(ws).length === 0) {
@@ -266,6 +290,7 @@ export function buildGuidance(
       text: "Upload a document and I will start building your case summary.",
       caseTitle,
       matterId,
+      optional: true,
       action: { label: "Upload a file", target: "upload" },
     });
   }
@@ -306,17 +331,43 @@ export function buildGuidance(
               },
         ];
 
+  // The rest of the case's own to-do list: later dates, and things with no date.
+  const covered = new Set(notices.map((n) => n.action.refId));
+  const suggested = new Set(
+    (ws.deadlines ?? []).filter((d) => d.suggestionStatus === "pending_review").map((d) => d.id)
+  );
+  const later = openTasks(ws, { audience: isClient ? "client" : "counsel", userId: "", now })
+    .filter(
+      (t) =>
+        // Every request that is this reader's to do already has a notice.
+        t.kind !== "request" &&
+        !covered.has(t.sourceId) &&
+        !(isClient && suggested.has(t.sourceId)) &&
+        (!t.date || (daysUntil(t.date, now) ?? -1) >= 0)
+    )
+    .map((t): SteveNotice => ({
+      key: `task:${t.key}`,
+      signature: t.date,
+      level: "standard",
+      text: `${t.title}${/[.?!]$/.test(t.title) ? "" : "."}${t.date ? ` Due ${formatDay(t.date, { now })}.` : ""}`,
+      dueDate: t.date || undefined,
+      caseTitle,
+      matterId,
+      optional: true,
+      action:
+        t.action === "upload"
+          ? { label: "Upload a file", target: "upload", refId: t.sourceId }
+          : { label: "Show me", target: "timeline", refId: t.sourceId },
+    }));
+
   const acknowledged = state.acknowledged ?? {};
-  const rank: Record<NoticeLevel, number> = { urgent: 0, important: 1, standard: 2 };
+  const marked = (n: SteveNotice) => ({ ...n, read: state.read?.[n.key] === n.signature });
   return {
     notices: notices
       .filter((n) => acknowledged[n.key] !== n.signature)
-      .map((n) => ({ ...n, read: state.read?.[n.key] === n.signature }))
-      .sort(
-        (a, b) =>
-          rank[a.level] - rank[b.level] ||
-          (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999")
-      ),
+      .map(marked)
+      .sort(byUrgency),
+    todos: [...notices.filter((n) => !n.optional), ...later].map(marked).sort(byTodo),
     suggestions,
     question,
     answered:

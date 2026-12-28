@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Calendar as CalendarIcon,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -13,6 +12,7 @@ import {
   Plus,
   SlidersHorizontal,
 } from "lucide-react";
+import { DrawnCheck } from "@/components/ui/Brand";
 import { buildCalendarIcs, sanitizeIcsFilename } from "@/lib/export/ics";
 import { formatDay } from "@/lib/client/case-overview";
 import { CALENDAR_STORAGE_KEY, optionalCookiesAllowed } from "@/lib/cookie-choice";
@@ -120,27 +120,27 @@ function parseIsoParts(iso: string): { year: number; month: number; day: number 
 
 function itemPillClass(item: CalendarEventItem): string {
   if (item.completed) {
-    return "border-emerald-500/30 bg-emerald-950/40 text-emerald-300 line-through opacity-75";
+    return "border-[var(--ja-good)]/30 bg-[var(--ja-good)]/10 text-[var(--ja-good)] line-through opacity-75";
   }
   if (item.kind === "deadline") {
     if (item.priority === "critical") {
-      return "border-rose-400/55 bg-rose-500/25 text-rose-100";
+      return "border-[var(--ja-bad)]/55 bg-[var(--ja-bad)]/25 text-[var(--ja-bad)]";
     }
-    return "border-amber-400/50 bg-amber-500/20 text-amber-100";
+    return "border-[var(--ja-warn)]/50 bg-[var(--ja-warn)]/20 text-[var(--ja-warn)]";
   }
-  if (item.kind === "notice") return "border-purple-400/45 bg-purple-500/20 text-purple-100";
-  if (item.kind === "payment") return "border-emerald-400/45 bg-emerald-500/20 text-emerald-100";
-  if (item.kind === "step") return "border-sky-400/45 bg-sky-500/20 text-sky-100";
-  return "border-sky-400/30 bg-[#081C38] text-slate-200";
+  if (item.kind === "notice") return "border-[var(--ja-gold)]/45 bg-[var(--ja-gold)]/15 text-[var(--ja-gold)]";
+  if (item.kind === "payment") return "border-[var(--ja-good)]/45 bg-[var(--ja-good)]/20 text-[var(--ja-good)]";
+  if (item.kind === "step") return "border-[var(--ja-cyan)]/45 bg-[var(--ja-blue)]/20 text-[var(--ja-cyan)]";
+  return "border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] text-[var(--ja-ink)]";
 }
 
 function dotColorClass(item: CalendarEventItem): string {
-  if (item.completed) return "bg-emerald-400";
-  if (item.kind === "deadline" && item.priority === "critical") return "bg-rose-400";
-  if (item.kind === "deadline") return "bg-amber-400";
-  if (item.kind === "notice") return "bg-purple-400";
-  if (item.kind === "payment") return "bg-emerald-400";
-  return "bg-[#00A8FF]";
+  if (item.completed) return "bg-[var(--ja-good)]";
+  if (item.kind === "deadline" && item.priority === "critical") return "bg-[var(--ja-bad)]";
+  if (item.kind === "deadline") return "bg-[var(--ja-warn)]";
+  if (item.kind === "notice") return "bg-[var(--ja-gold)]";
+  if (item.kind === "payment") return "bg-[var(--ja-good)]";
+  return "bg-[var(--ja-cyan)]";
 }
 
 function prefsFromAccount(accountPrefs?: UserPreferences): Partial<CalendarPrefs> {
@@ -607,20 +607,20 @@ export function DeadlineCalendarTab({
   const selectedDayItems = itemsByDate.get(selectedDate) || [];
 
   return (
-    <div className="min-w-0 space-y-3">
+    <div className="cal min-w-0 space-y-3">
       {/* Calendar Header & View Switcher */}
-      <div className="rounded-lg border border-sky-400/20 bg-[#02050B]/75 p-3">
+      <div className="rounded-lg border border-[var(--ja-line)] bg-[var(--ja-bg0)]/75 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => stepNav(-1)}
               aria-label="Previous period"
-              className="rounded border border-sky-400/25 bg-[#081C38] p-1.5 text-slate-200 hover:border-[#00A8FF]"
+              className="rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] p-1.5 text-[var(--ja-ink)] hover:border-[var(--ja-cyan)]"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
-            <h3 className="min-w-[130px] text-center text-sm font-bold text-white">
+            <h3 className="min-w-[130px] text-center text-sm font-bold text-[var(--ja-ink)]">
               {prefs.view === "year"
                 ? `${cursorParts.year}`
                 : `${MONTH_NAMES[cursorParts.month]} ${cursorParts.year}`}
@@ -629,7 +629,7 @@ export function DeadlineCalendarTab({
               type="button"
               onClick={() => stepNav(1)}
               aria-label="Next period"
-              className="rounded border border-sky-400/25 bg-[#081C38] p-1.5 text-slate-200 hover:border-[#00A8FF]"
+              className="rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] p-1.5 text-[var(--ja-ink)] hover:border-[var(--ja-cyan)]"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
@@ -639,7 +639,7 @@ export function DeadlineCalendarTab({
           <div
             role="group"
             aria-label="Calendar view mode"
-            className="flex items-center rounded-lg border border-sky-400/20 bg-[#061329] p-0.5 text-[13px]"
+            className="flex items-center rounded-lg border border-[var(--ja-line)] bg-[var(--ja-bg1)] p-0.5 text-[13px]"
           >
             {(
               [
@@ -656,8 +656,8 @@ export function DeadlineCalendarTab({
                 onClick={() => updatePrefs({ view: v.id })}
                 className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
                   prefs.view === v.id
-                    ? "bg-[#087CFF] text-white"
-                    : "text-[#93A6C7] hover:text-white"
+                    ? "bg-[var(--ja-fill)] text-white"
+                    : "text-[var(--ja-muted)] hover:text-[var(--ja-ink)]"
                 }`}
               >
                 {v.label}
@@ -667,7 +667,7 @@ export function DeadlineCalendarTab({
         </div>
 
         {/* Quick actions & View Preferences trigger */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-sky-400/15 pt-2 text-[13px]">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ja-line)] pt-2 text-[13px]">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -675,16 +675,16 @@ export function DeadlineCalendarTab({
                 setCursorDate(today);
                 setSelectedDate(today);
               }}
-              className="rounded border border-sky-400/25 bg-[#081C38] px-2 py-1 font-medium text-slate-200 hover:border-[#00A8FF]"
+              className="rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] px-2 py-1 font-medium text-[var(--ja-ink)] hover:border-[var(--ja-cyan)]"
             >
               Today
             </button>
             <button
               type="button"
               onClick={jumpToNextDeadline}
-              className="rounded border border-rose-400/35 bg-rose-500/15 px-2 py-1 font-medium text-rose-200 hover:border-rose-300"
+              className="rounded border border-[var(--ja-bad)]/35 bg-[var(--ja-bad)]/15 px-2 py-1 font-medium text-[var(--ja-bad)] hover:border-[var(--ja-bad)]"
             >
-              Next Deadline
+              Next deadline
             </button>
             <button
               type="button"
@@ -695,12 +695,12 @@ export function DeadlineCalendarTab({
               }
               className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-medium ${
                 prefs.scope === "deadlines_only"
-                  ? "border-amber-400/45 bg-amber-500/20 text-amber-100"
-                  : "border-sky-400/25 bg-[#081C38] text-[#93A6C7] hover:text-white"
+                  ? "border-[var(--ja-warn)]/45 bg-[var(--ja-warn)]/20 text-[var(--ja-warn)]"
+                  : "border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] text-[var(--ja-muted)] hover:text-[var(--ja-ink)]"
               }`}
             >
               <ListFilter className="h-3 w-3" />
-              {prefs.scope === "deadlines_only" ? "Deadlines Only" : "All Case Dates"}
+              {prefs.scope === "deadlines_only" ? "Deadlines only" : "All case dates"}
             </button>
           </div>
 
@@ -710,7 +710,7 @@ export function DeadlineCalendarTab({
               disabled={visibleItems.length === 0}
               onClick={handleExportIcs}
               title="Export visible dates as a universal .ics file for Apple Calendar, Google Calendar, Outlook, and more"
-              className="inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-1 font-medium text-[#00A8FF] hover:border-[#00A8FF] disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] px-2 py-1 font-medium text-[var(--ja-cyan)] hover:border-[var(--ja-cyan)] disabled:opacity-40"
             >
               <Download className="h-3 w-3" />
               {exportedCount !== null
@@ -723,12 +723,12 @@ export function DeadlineCalendarTab({
               onClick={() => setPrefsOpen((v) => !v)}
               className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-medium ${
                 prefsOpen
-                  ? "border-[#00A8FF] bg-[#087CFF]/20 text-white"
-                  : "border-sky-400/25 bg-[#081C38] text-[#00A8FF]"
+                  ? "border-[var(--ja-cyan)] bg-[var(--ja-blue)]/20 text-[var(--ja-ink)]"
+                  : "border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] text-[var(--ja-cyan)]"
               }`}
             >
               <SlidersHorizontal className="h-3 w-3" />
-              View Preferences
+              View options
             </button>
           </div>
         </div>
@@ -739,10 +739,10 @@ export function DeadlineCalendarTab({
           className={`lot-accordion${prefsOpen ? " open" : ""}`}
         >
           <div className="lot-accordion-inner">
-            <div className="mt-2.5 grid grid-cols-2 gap-2.5 rounded-lg border border-sky-400/25 bg-[#061329] p-3 text-[13px] sm:grid-cols-4">
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5 rounded-lg border border-[var(--ja-line-strong)] bg-[var(--ja-bg1)] p-3 text-[13px] sm:grid-cols-4">
               <div>
-                <span className="block font-mono-code text-[13px] uppercase text-[#93A6C7]">
-                  Week Starts On
+                <span className="block tabular-nums text-[13px] text-[var(--ja-muted)]">
+                  Week starts on
                 </span>
                 <div className="mt-1 flex gap-1">
                   {(
@@ -758,8 +758,8 @@ export function DeadlineCalendarTab({
                       onClick={() => updatePrefs({ weekStartsOn: opt.v })}
                       className={`rounded border px-2 py-0.5 ${
                         prefs.weekStartsOn === opt.v
-                          ? "border-[#00A8FF] bg-[#087CFF]/25 text-white"
-                          : "border-sky-400/20 text-[#93A6C7]"
+                          ? "border-[var(--ja-cyan)] bg-[var(--ja-blue)]/25 text-[var(--ja-ink)]"
+                          : "border-[var(--ja-line)] text-[var(--ja-muted)]"
                       }`}
                     >
                       {opt.label}
@@ -769,8 +769,8 @@ export function DeadlineCalendarTab({
               </div>
 
               <div>
-                <span className="block font-mono-code text-[13px] uppercase text-[#93A6C7]">
-                  Cell Density
+                <span className="block tabular-nums text-[13px] text-[var(--ja-muted)]">
+                  Cell density
                 </span>
                 <div className="mt-1 flex gap-1">
                   {(["detailed", "compact"] as const).map((d) => (
@@ -781,8 +781,8 @@ export function DeadlineCalendarTab({
                       onClick={() => updatePrefs({ density: d })}
                       className={`rounded border px-2 py-0.5 capitalize ${
                         prefs.density === d
-                          ? "border-[#00A8FF] bg-[#087CFF]/25 text-white"
-                          : "border-sky-400/20 text-[#93A6C7]"
+                          ? "border-[var(--ja-cyan)] bg-[var(--ja-blue)]/25 text-[var(--ja-ink)]"
+                          : "border-[var(--ja-line)] text-[var(--ja-muted)]"
                       }`}
                     >
                       {d}
@@ -791,18 +791,18 @@ export function DeadlineCalendarTab({
                 </div>
               </div>
 
-              <label className="flex items-center gap-1.5 text-slate-200">
+              <label className="flex items-center gap-1.5 text-[var(--ja-ink)]">
                 <input
                   type="checkbox"
                   tabIndex={prefsOpen ? 0 : -1}
                   checked={prefs.showCompleted}
                   onChange={(e) => updatePrefs({ showCompleted: e.target.checked })}
-                  className="accent-[#00A8FF]"
+                  className="accent-[var(--ja-cyan)]"
                 />
                 Show completed
               </label>
 
-              <label className="flex items-center gap-1.5 text-slate-200">
+              <label className="flex items-center gap-1.5 text-[var(--ja-ink)]">
                 <input
                   type="checkbox"
                   tabIndex={prefsOpen ? 0 : -1}
@@ -810,7 +810,7 @@ export function DeadlineCalendarTab({
                   onChange={(e) =>
                     updatePrefs({ highlightWeekends: e.target.checked })
                   }
-                  className="accent-[#00A8FF]"
+                  className="accent-[var(--ja-cyan)]"
                 />
                 Shade weekends
               </label>
@@ -820,28 +820,28 @@ export function DeadlineCalendarTab({
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[13px] text-[#93A6C7]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[13px] text-[var(--ja-muted)]">
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-rose-400" /> Critical Deadline
+          <span className="h-2 w-2 rounded-full bg-[var(--ja-bad)]" /> Critical deadline
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-amber-400" /> Deadline / Due
+          <span className="h-2 w-2 rounded-full bg-[var(--ja-warn)]" /> Deadline or due date
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-purple-400" /> Notice
+          <span className="h-2 w-2 rounded-full bg-[var(--ja-gold)]" /> Notice
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-emerald-400" /> Payment / Done
+          <span className="h-2 w-2 rounded-full bg-[var(--ja-good)]" /> Payment or done
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-[#00A8FF]" /> Case Event / Step
+          <span className="h-2 w-2 rounded-full bg-[var(--ja-cyan)]" /> Case event or step
         </span>
       </div>
 
       {/* VIEW 1: MONTH GRID */}
       {prefs.view === "month" && (
-        <div key="view-month" className="ja-fade-in overflow-hidden rounded-lg border border-sky-400/20 bg-[#02050B]/70">
-          <div className="grid grid-cols-7 border-b border-sky-400/15 bg-[#061329] text-center font-mono-code text-[13px] uppercase text-[#93A6C7]">
+        <div key="view-month" className="ja-fade-in overflow-hidden rounded-lg border border-[var(--ja-line)] bg-[var(--ja-bg0)]/70">
+          <div className="grid grid-cols-7 border-b border-[var(--ja-line)] bg-[var(--ja-bg1)] text-center tabular-nums text-[13px] text-[var(--ja-muted)]">
             {weekdayHeaders.map((w) => (
               <div key={w} className="py-1.5">
                 {w}
@@ -860,26 +860,31 @@ export function DeadlineCalendarTab({
                   key={cell.iso}
                   type="button"
                   onClick={() => setSelectedDate(cell.iso)}
-                  className={`flex min-h-[68px] flex-col items-stretch border-b border-r border-sky-400/10 p-1 text-left transition-colors ${
+                  aria-pressed={isSelected}
+                  aria-current={isToday ? "date" : undefined}
+                  aria-label={`${formatDay(cell.iso, { alwaysYear: true })}${
+                    dayItems.length > 0 ? `: ${dayItems.map((it) => it.title).join(", ")}` : ""
+                  }`}
+                  className={`flex min-h-[68px] flex-col items-stretch border-b border-r border-[var(--ja-line)] p-1 text-left transition-colors ${
                     isSelected
-                      ? "bg-[#087CFF]/20 ring-1 ring-inset ring-[#00A8FF]"
+                      ? "bg-[var(--ja-blue)]/20 ring-1 ring-inset ring-[var(--ja-cyan)]"
                       : prefs.highlightWeekends && isWeekend
-                      ? "bg-[#061329]/55 hover:bg-[#081C38]"
-                      : "hover:bg-[#081C38]/80"
+                      ? "bg-[var(--ja-bg1)]/55 hover:bg-[var(--ja-bg2)]"
+                      : "hover:bg-[var(--ja-bg2)]/80"
                   } ${!cell.inMonth ? "opacity-40" : ""}`}
                 >
                   <div className="flex items-center justify-between">
                     <span
-                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono-code text-[13px] ${
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full tabular-nums text-[13px] ${
                         isToday
-                          ? "bg-[#00A8FF] font-bold text-[#02050B]"
-                          : "text-slate-200"
+                          ? "bg-[var(--ja-cyan)] font-bold text-[var(--ja-bg0)]"
+                          : "text-[var(--ja-ink)]"
                       }`}
                     >
                       {cell.day}
                     </span>
                     {dayItems.length > 0 && prefs.density === "compact" && (
-                      <span className="rounded bg-[#081C38] px-1 font-mono-code text-[13px] text-[#00A8FF]">
+                      <span className="rounded bg-[var(--ja-bg2)] px-1 tabular-nums text-[13px] text-[var(--ja-cyan)]">
                         {dayItems.length}
                       </span>
                     )}
@@ -907,7 +912,7 @@ export function DeadlineCalendarTab({
                         </div>
                       ))}
                       {dayItems.length > 2 && (
-                        <div className="px-0.5 font-mono-code text-[13px] text-[#93A6C7]">
+                        <div className="px-0.5 tabular-nums text-[13px] text-[var(--ja-muted)]">
                           +{dayItems.length - 2} more
                         </div>
                       )}
@@ -933,21 +938,21 @@ export function DeadlineCalendarTab({
                 onClick={() => setSelectedDate(wc.iso)}
                 className={`cursor-pointer rounded-lg border p-2.5 transition-colors ${
                   isSelected
-                    ? "border-[#00A8FF] bg-[#081C38]/80"
-                    : "border-sky-400/20 bg-[#02050B]/70 hover:border-sky-400/40"
+                    ? "border-[var(--ja-cyan)] bg-[var(--ja-bg2)]/80"
+                    : "border-[var(--ja-line)] bg-[var(--ja-bg0)]/70 hover:border-[var(--ja-cyan)]/40"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono-code text-[14px] font-semibold text-white">
+                  <span className="tabular-nums text-[14px] font-semibold text-[var(--ja-ink)]">
                     {wc.label}
                     {isToday && (
-                      <span className="ml-2 rounded bg-[#00A8FF]/20 px-1.5 py-0.5 text-[13px] text-[#00A8FF]">
+                      <span className="ml-2 rounded bg-[var(--ja-cyan)]/20 px-1.5 py-0.5 text-[13px] text-[var(--ja-cyan)]">
                         Today
                       </span>
                     )}
                   </span>
-                  <span className="font-mono-code text-[13px] text-[#93A6C7]">
-                    {dayItems.length} item(s)
+                  <span className="tabular-nums text-[13px] text-[var(--ja-muted)]">
+                    {dayItems.length === 0 ? "Nothing" : dayItems.length === 1 ? "1 date" : `${dayItems.length} dates`}
                   </span>
                 </div>
                 {dayItems.length > 0 && (
@@ -974,7 +979,7 @@ export function DeadlineCalendarTab({
       {prefs.view === "agenda" && (
         <div key="view-agenda" className="ja-fade-in space-y-2">
           {visibleItems.length === 0 ? (
-            <div className="rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-4 text-[14px] text-[#93A6C7]">
+            <div className="rounded-lg border border-[var(--ja-line)] bg-[var(--ja-bg0)]/70 p-4 text-[14px] text-[var(--ja-muted)]">
               No dates or deadlines match your current filter.
             </div>
           ) : (
@@ -998,29 +1003,29 @@ export function DeadlineCalendarTab({
                 }}
                 className={`cursor-pointer rounded-lg border p-3 ja-card ${
                   selectedAgendaItemId === it.id
-                    ? "border-[#00A8FF] bg-[#081C38]/80"
-                    : "border-sky-400/20 bg-[#02050B]/70"
+                    ? "border-[var(--ja-cyan)] bg-[var(--ja-bg2)]/80"
+                    : "border-[var(--ja-line)] bg-[var(--ja-bg0)]/70"
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#061329] px-2 py-0.5 font-mono-code text-[13px] font-semibold text-[#00A8FF]">
-                      {it.date}
+                    <span className="rounded bg-[var(--ja-bg1)] px-2 py-0.5 tabular-nums text-[13px] font-semibold text-[var(--ja-cyan)]">
+                      {formatDay(it.date, { alwaysYear: true })}
                     </span>
-                    <span className={`rounded border px-1.5 py-0.5 text-[13px] uppercase ${itemPillClass(it)}`}>
+                    <span className={`rounded border px-1.5 py-0.5 text-[13px] ${itemPillClass(it)}`}>
                       {it.kind}
                     </span>
                   </div>
                   {it.anchor && (
-                    <span className="inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-[13px] text-[#00A8FF]">
+                    <span className="inline-flex items-center gap-1 rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] px-2 py-0.5 text-[13px] text-[var(--ja-cyan)]">
                       <FileSearch className="h-3 w-3" />
                       p.{it.anchor.pageNumber}
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-[14px] font-semibold text-white">{it.title}</p>
+                <p className="mt-1 text-[14px] font-semibold text-[var(--ja-ink)]">{it.title}</p>
                 {it.subtitle && (
-                  <p className="ja-wrap mt-0.5 text-[13px] text-slate-300">
+                  <p className="ja-wrap mt-0.5 text-[13px] text-[var(--ja-muted)]">
                     {it.subtitle}
                   </p>
                 )}
@@ -1050,19 +1055,19 @@ export function DeadlineCalendarTab({
                   setCursorDate(toIsoDate(cursorParts.year, mIdx, 1));
                   updatePrefs({ view: "month" });
                 }}
-                className="rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-2 text-left hover:border-[#00A8FF]"
+                className="rounded-lg border border-[var(--ja-line)] bg-[var(--ja-bg0)]/70 p-2 text-left hover:border-[var(--ja-cyan)]"
               >
                 <div className="mb-1.5 flex items-center justify-between">
-                  <span className="text-[13px] font-bold text-white">
+                  <span className="text-[13px] font-bold text-[var(--ja-ink)]">
                     {SHORT_MONTHS[mIdx]}
                   </span>
                   {monthCount > 0 && (
-                    <span className="rounded bg-[#087CFF]/25 px-1.5 py-px font-mono-code text-[13px] text-[#00A8FF]">
+                    <span className="rounded bg-[var(--ja-blue)]/25 px-1.5 py-px tabular-nums text-[13px] text-[var(--ja-cyan)]">
                       {monthCount}
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-7 gap-0.5 text-center font-mono-code text-[8px]">
+                <div className="grid grid-cols-7 gap-0.5 text-center tabular-nums text-[11px]">
                   {Array.from({ length: offset }).map((_, i) => (
                     <span key={`pad-${i}`} />
                   ))}
@@ -1079,12 +1084,12 @@ export function DeadlineCalendarTab({
                           key={day}
                           className={`rounded-sm py-0.5 ${
                             hasCritical
-                              ? "bg-rose-500/70 font-bold text-white"
+                              ? "bg-[var(--ja-bad)]/70 font-bold text-[var(--ja-ink)]"
                               : hasAny
-                              ? "bg-[#00A8FF]/50 font-bold text-white"
+                              ? "bg-[var(--ja-cyan)]/50 font-bold text-[var(--ja-ink)]"
                               : iso === today
-                              ? "ring-1 ring-[#00A8FF] text-[#00A8FF]"
-                              : "text-[#93A6C7]"
+                              ? "ring-1 ring-[var(--ja-cyan)] text-[var(--ja-cyan)]"
+                              : "text-[var(--ja-muted)]"
                           }`}
                         >
                           {day}
@@ -1100,24 +1105,24 @@ export function DeadlineCalendarTab({
       )}
 
       {/* Selected Day Inspector Drawer */}
-      <div className="rounded-lg border border-sky-400/25 bg-[#02050B]/80 p-3">
+      <div className="rounded-lg border border-[var(--ja-line-strong)] bg-[var(--ja-bg0)]/80 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <CalendarIcon className="h-3.5 w-3.5 text-[#00A8FF]" />
-            <span className="font-mono-code text-[14px] font-semibold text-white">
+            <CalendarIcon className="h-3.5 w-3.5 text-[var(--ja-cyan)]" />
+            <span className="tabular-nums text-[14px] font-semibold text-[var(--ja-ink)]">
               {formatDay(selectedDate, { alwaysYear: true })}
             </span>
-            <span className="text-[13px] text-[#93A6C7]">
+            <span className="text-[13px] text-[var(--ja-muted)]">
               ({selectedDayItems.length} item{selectedDayItems.length === 1 ? "" : "s"})
             </span>
           </div>
           <button
             type="button"
             onClick={() => setAddingForSelected((v) => !v)}
-            className="inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-1 text-[13px] font-medium text-[#00A8FF] hover:border-[#00A8FF]"
+            className="inline-flex items-center gap-1 rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] px-2 py-1 text-[13px] font-medium text-[var(--ja-cyan)] hover:border-[var(--ja-cyan)]"
           >
             <Plus className="h-3 w-3" />
-            Mark Deadline Here
+            Add a deadline here
           </button>
         </div>
 
@@ -1128,12 +1133,12 @@ export function DeadlineCalendarTab({
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
               placeholder={`New deadline on ${formatDay(selectedDate, { alwaysYear: true })}`}
-              className="min-w-0 flex-1 rounded border border-sky-400/30 bg-[#061329] px-2.5 py-1 text-[14px] text-white focus:border-[#00A8FF] focus:outline-none"
+              className="min-w-0 flex-1 rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg1)] px-2.5 py-1 text-[14px] text-[var(--ja-ink)] focus:border-[var(--ja-cyan)] focus:outline-none"
             />
             <button
               type="submit"
               disabled={busy === "quick-add"}
-              className="rounded bg-[#087CFF] px-3 py-1 text-[14px] font-semibold text-white hover:bg-[#00A8FF] disabled:opacity-50"
+              className="rounded bg-[var(--ja-fill)] px-3 py-1 text-[14px] font-semibold text-white hover:bg-[var(--ja-cyan)] disabled:opacity-50"
             >
               Save
             </button>
@@ -1141,15 +1146,15 @@ export function DeadlineCalendarTab({
         )}
 
         {selectedDayItems.length === 0 ? (
-          <p className="mt-2 text-[14px] text-[#93A6C7]">
+          <p className="mt-2 text-[14px] text-[var(--ja-muted)]">
             No deadlines or case events on {formatDay(selectedDate, { alwaysYear: true })}.
           </p>
         ) : (
-          <div className="mt-2 space-y-2">
+          <div key={selectedDate} className="ja-fade-in mt-2 space-y-2">
             {selectedDayItems.map((it) => (
               <div
                 key={it.id}
-                className="flex items-start justify-between gap-2 rounded border border-sky-400/15 bg-[#061329]/80 px-2.5 py-2 text-[14px]"
+                className="flex items-start justify-between gap-2 rounded border border-[var(--ja-line)] bg-[var(--ja-bg1)]/80 px-2.5 py-2 text-[14px]"
               >
                 <div className="flex min-w-0 flex-1 items-start gap-2">
                   {it.deadlineRecord &&
@@ -1157,26 +1162,28 @@ export function DeadlineCalendarTab({
                     <button
                       type="button"
                       disabled={busy === it.deadlineRecord.id}
+                      aria-pressed={it.completed}
+                      aria-label={`Mark ${it.title} as done`}
                       onClick={() => void toggleDeadlineComplete(it.deadlineRecord!)}
-                      className="mt-0.5 shrink-0 text-[#00A8FF]"
+                      className="mt-0.5 shrink-0 text-[var(--ja-cyan)]"
                     >
                       {it.completed ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                        <DrawnCheck size={20} />
                       ) : (
-                        <Circle className="h-3.5 w-3.5" />
+                        <Circle className="h-5 w-5" />
                       )}
                     </button>
                   )}
                   <div className="min-w-0">
                     <p
                       className={`ja-wrap font-semibold ${
-                        it.completed ? "line-through text-slate-400" : "text-white"
+                        it.completed ? "line-through text-[var(--ja-muted)]" : "text-[var(--ja-ink)]"
                       }`}
                     >
                       {it.title}
                     </p>
                     {it.subtitle && (
-                      <p className="ja-wrap mt-0.5 text-[13px] text-slate-300">
+                      <p className="ja-wrap mt-0.5 text-[13px] text-[var(--ja-muted)]">
                         {it.subtitle}
                       </p>
                     )}
@@ -1186,7 +1193,7 @@ export function DeadlineCalendarTab({
                   <button
                     type="button"
                     onClick={() => onInspectAnchor(it.anchor!)}
-                    className="shrink-0 inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-[13px] text-[#00A8FF] hover:border-[#00A8FF]"
+                    className="shrink-0 inline-flex items-center gap-1 rounded border border-[var(--ja-line-strong)] bg-[var(--ja-bg2)] px-2 py-0.5 text-[13px] text-[var(--ja-cyan)] hover:border-[var(--ja-cyan)]"
                   >
                     <FileSearch className="h-3 w-3" />
                     Inspect

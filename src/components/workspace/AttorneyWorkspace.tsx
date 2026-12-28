@@ -34,6 +34,7 @@ import { ATTORNEY_TAB_OPTIONS, attorneyTab } from "@/lib/auth/preferences";
 import type { CaseCommand } from "@/lib/client/case-command";
 import { caseReference, formatDay } from "@/lib/client/case-overview";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
+import { useTabLine } from "@/lib/client/use-tab-line";
 import type {
   AttorneyWorkspaceTab,
   MatterStage,
@@ -115,8 +116,10 @@ export function AttorneyWorkspace({
     onWorkspaceUpdated,
     command,
     delivered,
-    afterUpload: "The case will update as soon as it has been read.",
+    afterUpload: "The case updates by itself once everything has been read.",
+    caseName: "this case",
   });
+  const tabsRef = useTabLine(tab, "[aria-current]");
   const { running, apply, files, unread, uploading, setProblem, openDocument, inspect, chooseFiles } = page;
 
   /** Review time per action, measured for the pilot and capped so breaks don't count. */
@@ -172,7 +175,7 @@ export function AttorneyWorkspace({
   const openReviews = (workspace.workItems ?? []).filter((w) => w.status !== "completed").length;
 
   return (
-    <div className={`cw cw-counsel${page.layout}`}>
+    <div className={`cw cw-counsel${page.layout}`} {...page.dropArea}>
       <div className="cw-status">
         <p>
           <span className={`cp-status ${stageTone}`}>
@@ -368,7 +371,7 @@ export function AttorneyWorkspace({
       {running ? (
         <div role="status" className="cp-notice">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Reading the documents. This page updates by itself.</span>
+          <span>Reviewing the documents… This page updates by itself.</span>
         </div>
       ) : (
         unread > 0 && (
@@ -390,7 +393,7 @@ export function AttorneyWorkspace({
       )}
 
       {tabbed ? (
-        <nav aria-label="Case sections" className="cw-tabs">
+        <nav ref={tabsRef} aria-label="Case sections" className="cw-tabs">
           {ATTORNEY_TAB_OPTIONS.map((t) => (
             <button
               key={t.id}

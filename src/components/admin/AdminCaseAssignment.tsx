@@ -93,7 +93,7 @@ export function AssignCaseDialog({
         ) : data.cases.length === 0 ? (
           <p className="ad-dialog-text">
             {search
-              ? "No other case matches this search."
+              ? "We couldn't find another case matching that search."
               : `${profile.fullName} is already part of every case.`}
           </p>
         ) : (

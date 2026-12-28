@@ -62,7 +62,8 @@ export function ClientWorkspace({
     command,
     delivered,
     readOnly,
-    afterUpload: "Your case will update as soon as it has been read.",
+    afterUpload: "Your case updates by itself once everything has been read.",
+    caseName: "your case",
   });
   const { running, apply, files, unread, uploading, setProblem, openDocument, inspect, chooseFiles } = page;
 
@@ -89,7 +90,7 @@ export function ClientWorkspace({
   const stage = getClientStageDisplay(matter.stage);
 
   return (
-    <div className={`cw${page.layout}`}>
+    <div className={`cw${page.layout}`} {...page.dropArea}>
       <div className="cw-status">
         <p>
           {stage && (
@@ -132,7 +133,7 @@ export function ClientWorkspace({
       {running ? (
         <div role="status" className="cp-notice">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span>Reading your documents. This page updates by itself.</span>
+          <span>Reviewing your documents… This page updates by itself.</span>
         </div>
       ) : (
         unread > 0 &&
@@ -156,7 +157,6 @@ export function ClientWorkspace({
             workspace={workspace}
             audience="client"
             onViewPdf={() => openDocument(SUMMARY_ID)}
-            onAskSteve={readOnly ? undefined : () => onAskSteve()}
           />
           <StrengthPanel workspace={workspace} />
           <TodoPanel
@@ -212,6 +212,7 @@ export function ClientWorkspace({
           delivered={delivered}
           readOnly={readOnly}
           uploading={uploading}
+          justAdded={page.justAdded}
           onOpen={openDocument}
           onInspectAnchor={inspect}
           onUpload={() => chooseFiles()}

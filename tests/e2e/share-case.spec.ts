@@ -19,6 +19,7 @@ function seed() {
      VALUES (?, ?, ?, ?, '${hash}', ?, ?)`
   );
   try {
+    db.exec(`DELETE FROM assistant_state WHERE matter_id LIKE '${PREFIX}%'`);
     db.exec(`DELETE FROM matters WHERE id LIKE '${PREFIX}%'`);
     db.exec(`DELETE FROM users WHERE id LIKE '${PREFIX}%'`);
     addUser.run(`${PREFIX}client`, "share-client@example.com", "Nora Hale", "client", now, now);
@@ -121,13 +122,37 @@ test("a client asks to share a case and the attorney gets in only after approval
   await expect(client.getByRole("dialog", { name: "Share with an attorney" })).toContainText("Approved");
 });
 
-test("Steve speaks up on every case, falls quiet after ten seconds and leaves a badge", async ({ browser }) => {
+/** Something the legal team has to do on the case. */
+function addTask() {
+  const db = new DatabaseSync(path.resolve("./data-e2e/e2e.db"));
+  db.exec("PRAGMA busy_timeout = 5000");
+  const now = new Date().toISOString();
+  try {
+    db.prepare(
+      `INSERT INTO work_items (id, matter_id, kind, title, detail, status, created_at, updated_at)
+       VALUES (?, ?, 'review_client_responses', 'Review the client''s answers', '', 'awaiting_attorney', ?, ?)`
+    ).run(`${PREFIX}task`, CASE, now, now);
+  } finally {
+    db.close();
+  }
+}
+
+test("Steve speaks up only when something needs doing, falls quiet after ten seconds and leaves a badge", async ({ browser }) => {
   test.setTimeout(90_000);
   const page = await signIn(browser, "counsel");
   const prompt = page.getByTestId("steve-prompt");
   const steve = page.getByTestId("open-steve");
+  // Nothing to do on this case, so he has nothing to say.
+  const looked = page.waitForResponse((r) => r.url().endsWith(`/api/matters/${CASE}/assistant`));
   await page.goto(`/portal?matter=${CASE}`);
-  await expect(prompt).toBeVisible();
+  await looked;
+  await page.waitForTimeout(1_000);
+  await expect(prompt).toHaveCount(0);
+  await expect(steve).toHaveAccessibleName("Ask Steve");
+
+  addTask();
+  await page.reload();
+  await expect(prompt).toContainText("Review the client's answers");
   const shownAt = Date.now();
   await expect(steve).toHaveAccessibleName("Ask Steve, 1 unread");
   await shot(page, "steve-prompt");
@@ -140,21 +165,38 @@ test("Steve speaks up on every case, falls quiet after ten seconds and leaves a 
   // Opening him is reading it, and what he said is there.
   await steve.click();
   await expect(page.getByTestId("steve-panel").getByRole("list", { name: "From Steve" })).toBeVisible();
+  // With something to read, he doesn't introduce himself as well.
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("steve-greeting")).toHaveCount(0);
   await shot(page, "steve-panel");
   await page.getByRole("button", { name: "Close Steve" }).click();
   await expect(steve).toHaveAccessibleName("Ask Steve");
   await expect(prompt).toHaveCount(0);
 
   // The next visit starts with a prompt again, and closing it leaves no badge.
+  // Going back to the list isn't signing in, so he says nothing there.
   await page.getByRole("banner").getByRole("link", { name: "Client's cases" }).click();
   await expect(page.getByRole("banner").getByText("Hale v. Ashford")).toHaveCount(0);
+  await page.waitForTimeout(1_000);
+  await expect(prompt).toHaveCount(0);
   await page.goBack();
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "Dismiss" }).click();
   await expect(prompt).toHaveCount(0);
   await expect(steve).toHaveAccessibleName("Ask Steve");
 
-  // With something to read, he offers to do it, and one click asks him.
+  // It still isn't done, so he brings it up at the next visit and the next sign-in.
+  await page.reload();
+  await expect(prompt).toContainText("Review the client's answers");
+  const later = await signIn(browser, "counsel");
+  await expect(later.getByTestId("steve-prompt")).toContainText("Review the client's answers");
+  await later.reload();
+  await expect(later.getByTestId("open-steve")).toBeVisible();
+  await later.waitForTimeout(1_000);
+  await expect(later.getByTestId("steve-prompt")).toHaveCount(0);
+  await later.context().close();
+
+  // With something to read, he answers from it.
   const upload = await page.request.post(`/api/matters/${CASE}/upload`, {
     multipart: {
       files: {
@@ -166,8 +208,10 @@ test("Steve speaks up on every case, falls quiet after ten seconds and leaves a 
   });
   expect(upload.ok()).toBe(true);
   await page.reload();
-  await prompt.getByRole("button", { name: "Summarize it" }).click();
+  await steve.click();
   const panel = page.getByTestId("steve-panel");
+  await panel.getByLabel("Ask Steve a question").fill("Give me a short summary of this case.");
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
   await expect(panel.getByText("Give me a short summary of this case.")).toHaveCount(1);
   await expect(panel.getByRole("article")).toHaveCount(2, { timeout: 15_000 });
   await shot(page, "steve-answer");

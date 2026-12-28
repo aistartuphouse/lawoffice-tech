@@ -52,7 +52,7 @@ export default function RootLayout({
       lang="en"
       className={`${publicSans.variable} ${plexMono.variable} ${displayFont.variable} ${bigShoulders.variable}`}
     >
-      <body className="min-h-screen bg-[#02050B] text-[#F2F6FF]">
+      <body className="min-h-screen">
         {children}
         <SiteFooter contact={getSiteContact()} />
         <PublicSteve />

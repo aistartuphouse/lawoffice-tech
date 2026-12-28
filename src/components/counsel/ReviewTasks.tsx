@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Check, Plus } from "lucide-react";
 import { CaseDetailsDialog } from "@/components/client/CaseDetailsDialog";
+import { DrawnCheck } from "@/components/ui/Brand";
 import { Dialog } from "@/components/ui/Dialog";
 import { formatDay } from "@/lib/client/case-overview";
 import { workStatusLabel } from "@/lib/client/case-story";
@@ -87,7 +88,12 @@ export function ReviewTasks({
           {error}
         </p>
       )}
-      {open.length === 0 && <p className="cp-quiet">Nothing is waiting on this case.</p>}
+      {open.length === 0 && (
+        <p className="cw-caught-up">
+          <DrawnCheck />
+          <span>Nothing is waiting on this case.</span>
+        </p>
+      )}
       <ul>
         {[...open, ...(showDone ? done : [])].map((w) => {
           const label = workStatusLabel(w);

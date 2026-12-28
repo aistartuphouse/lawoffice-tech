@@ -1,0 +1,151 @@
+/* ============================================================================
+ * The balance, used sparingly: see components/ui/Brand.tsx.
+ * Everything here plays once when it appears. Only the loader repeats.
+ * ========================================================================= */
+.br-rule {
+  display: block;
+  width: 132px;
+  height: 12px;
+  margin-top: 12px;
+  overflow: visible;
+}
+
+.br-beam {
+  stroke: var(--ja-gold);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.br-fulcrum {
+  fill: var(--ja-gold);
+}
+
+:is(.br-balance, .br-art, .br-seal, .br-check) {
+  flex: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.br-balance {
+  overflow: visible;
+  stroke: var(--ja-blue);
+  stroke-width: 2.4;
+}
+
+.br-balance .pan {
+  stroke: var(--ja-cyan);
+  stroke-width: 2;
+}
+
+.br-balance .gold {
+  stroke: var(--ja-gold);
+}
+
+.br-arm {
+  transform-origin: 24px 12px;
+}
+
+.br-art {
+  stroke: color-mix(in srgb, var(--ja-edge) 60%, var(--ja-muted));
+  stroke-width: 2;
+}
+
+.br-art .gold {
+  stroke: var(--ja-gold);
+  stroke-width: 2.4;
+}
+
+.br-seal .ring {
+  stroke: var(--ja-gold);
+  stroke-width: 2;
+}
+
+.br-seal .dots {
+  stroke: color-mix(in srgb, var(--ja-gold) 55%, transparent);
+  stroke-width: 2;
+  stroke-dasharray: 0.1 6;
+}
+
+.br-seal .mark {
+  stroke: var(--ja-gold-bright);
+  stroke-width: 2.4;
+}
+
+.br-check {
+  stroke: var(--ja-good);
+  stroke-width: 1.8;
+}
+
+.br-check circle {
+  fill: color-mix(in srgb, var(--ja-good) 14%, transparent);
+}
+
+.br-check path {
+  stroke-width: 2.2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .br-beam {
+    stroke-dasharray: 1;
+    transform-origin: 66px 3px;
+    animation: brDraw 0.7s var(--mo-out) 0.12s backwards, brSettle 0.9s ease-out 0.3s;
+  }
+
+  .br-fulcrum {
+    animation: brAppear 0.3s ease 0.3s backwards;
+  }
+
+  .br-arm {
+    animation: brBalance 2.4s ease-in-out infinite;
+  }
+
+  .br-check circle,
+  .br-seal .ring {
+    stroke-dasharray: 1;
+    animation: brDraw var(--mo-done) var(--mo-out) backwards;
+  }
+
+  .br-check path {
+    stroke-dasharray: 1;
+    animation: brDraw 0.28s ease-out 0.16s backwards;
+  }
+
+  .br-seal .ring {
+    animation-duration: 0.9s;
+  }
+
+  .br-seal :is(.dots, .mark) {
+    animation: brAppear 0.5s ease 0.35s backwards;
+  }
+}
+
+@keyframes brDraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes brAppear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes brSettle {
+  30% {
+    transform: rotate(-1.4deg);
+  }
+  65% {
+    transform: rotate(0.7deg);
+  }
+}
+
+@keyframes brBalance {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(6deg);
+  }
+}

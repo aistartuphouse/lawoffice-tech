@@ -43,10 +43,10 @@ export function IntakeParticipantPicker({
     >
       <legend className="sr-only">People on this case</legend>
       <div>
-        <h3 className="text-[19px] font-semibold text-white">
+        <h3 className="text-[19px] font-semibold text-[var(--ja-ink)]">
           People on this case
         </h3>
-        <p className="text-[15px] text-[#93A6C7]">
+        <p className="text-[15px] text-[var(--ja-muted)]">
           You will own the case. Everyone listed here can open it as soon as it is
           created.
         </p>
@@ -59,13 +59,13 @@ export function IntakeParticipantPicker({
             return (
               <li
                 key={user.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[#00A8FF]/40 bg-[#02050B] px-3 py-2"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--ja-cyan)]/40 bg-[var(--ja-bg0)] px-3 py-2"
               >
                 <div className="min-w-0 flex-1 basis-48">
-                  <p className="ja-wrap text-base font-semibold text-white">
+                  <p className="ja-wrap text-base font-semibold text-[var(--ja-ink)]">
                     {user.fullName}
                   </p>
-                  <p className="ja-wrap text-[15px] text-[#93A6C7]">
+                  <p className="ja-wrap text-[15px] text-[var(--ja-muted)]">
                     {user.email} · {ROLE_LABEL[user.role]}
                   </p>
                 </div>
@@ -82,7 +82,7 @@ export function IntakeParticipantPicker({
                         )
                       )
                     }
-                    className="min-h-9 rounded-lg border border-sky-400/25 bg-[#02050B] px-2 text-[15px] text-white"
+                    className="min-h-9 rounded-lg border border-[var(--ja-line-strong)] bg-[var(--ja-bg0)] px-2 text-[15px] text-[var(--ja-ink)]"
                   >
                     {choices.map((choice) => (
                       <option key={choice} value={choice}>
@@ -91,7 +91,7 @@ export function IntakeParticipantPicker({
                     ))}
                   </select>
                 ) : (
-                  <span className="text-[15px] text-[#93A6C7]">
+                  <span className="text-[15px] text-[var(--ja-muted)]">
                     {relationshipLabel(choices[0], user.role)}
                   </span>
                 )}
@@ -117,7 +117,7 @@ export function IntakeParticipantPicker({
         <div>
           <div className="relative">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#93A6C7]"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ja-muted)]"
               aria-hidden="true"
             />
             <input
@@ -180,10 +180,10 @@ function Matches({
   return (
     <ul
       aria-label="Matching accounts"
-      className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-sky-400/20 bg-[#02050B]"
+      className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-[var(--ja-line)] bg-[var(--ja-bg0)]"
     >
       {message ? (
-        <li role="status" className="px-3 py-3 text-[15px] text-[#93A6C7]">
+        <li role="status" className="px-3 py-3 text-[15px] text-[var(--ja-muted)]">
           {message}
         </li>
       ) : (
@@ -192,12 +192,12 @@ function Matches({
             <button
               type="button"
               onClick={() => onPick(user)}
-              className="flex min-h-11 w-full flex-wrap items-center gap-x-3 px-3 py-2 text-left hover:bg-[#081C38]"
+              className="flex min-h-11 w-full flex-wrap items-center gap-x-3 px-3 py-2 text-left hover:bg-[var(--ja-bg2)]"
             >
-              <span className="ja-wrap text-base font-semibold text-[#00A8FF]">
+              <span className="ja-wrap text-base font-semibold text-[var(--ja-cyan)]">
                 {user.fullName}
               </span>
-              <span className="ja-wrap text-[15px] text-[#93A6C7]">
+              <span className="ja-wrap text-[15px] text-[var(--ja-muted)]">
                 {user.email} · {ROLE_LABEL[user.role]}
               </span>
             </button>

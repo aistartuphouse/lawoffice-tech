@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CookieSettingsButton } from "@/components/shell/CookieNotice";
 import { PrivacyText } from "@/components/legal/PrivacyText";
 import { TermsText } from "@/components/legal/TermsText";
+import { GoldRule } from "@/components/ui/Brand";
 import { BrandLockup } from "@/components/ui/PortalPrimitives";
 import { PLANS, PRICING_NOTE, RECURRING_TERMS, formatPlanPrice } from "@/lib/billing/plans";
 import { getSiteContact } from "@/lib/config/site";
@@ -41,6 +42,7 @@ export default function LegalPage() {
 
       <main className="lg-main">
         <h1>Terms &amp; Privacy Policy</h1>
+        <GoldRule />
         <p className="lg-date">Last updated {LAST_UPDATED}</p>
 
         <nav aria-label="On this page" className="lg-nav">

@@ -1,12 +1,16 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, PanelRightOpen, RefreshCw } from "lucide-react";
+import { AlertTriangle, PanelRightOpen, RefreshCw, Upload } from "lucide-react";
 import type { DeliveredDocument } from "@/components/client/CasePanels";
 import { DocumentPreviewPanel } from "@/components/client/DocumentPreviewPanel";
+import { UploadTray } from "@/components/client/UploadTray";
 import type { CaseCommand } from "@/lib/client/case-command";
 import { currentDocuments } from "@/lib/client/case-story";
-import { uploadMatterFiles } from "@/lib/client/upload-files";
+import { fromFileList } from "@/lib/client/dropped-files";
+import { uploadMatterFiles, type ClientUploadItem } from "@/lib/client/upload-files";
+import { finishBatch, startBatch, type UploadBatch } from "@/lib/client/upload-results";
+import { useFileDrop } from "@/lib/client/use-file-drop";
 import { sendCaseChange, useAnalysisSync } from "@/lib/client/use-analysis-sync";
 import type { MatterWorkspace, SourceQuoteAnchor, UploadedDocument } from "@/lib/domain/types";
 
@@ -40,8 +44,10 @@ interface CasePageInput {
   /** Prepared documents this person can open in the viewer. */
   delivered: DeliveredDocument[];
   readOnly?: boolean;
-  /** Said after an upload, for example what happens next. */
+  /** Said after files were added: what happens next. */
   afterUpload: string;
+  /** What to call the case in a sentence, such as "your case". */
+  caseName: string;
 }
 
 /** The files, viewer, uploads and notices that every view of a case shares. */
@@ -52,6 +58,7 @@ export function useCasePage({
   delivered,
   readOnly = false,
   afterUpload,
+  caseName,
 }: CasePageInput) {
   const { matter, documents, pagesByDocument } = workspace;
   const { running, apply } = useAnalysisSync(workspace, onWorkspaceUpdated);
@@ -66,8 +73,8 @@ export function useCasePage({
   const [heldWidth, setHeldWidth] = useState<number | null>(null);
   const columnRef = useRef<HTMLDivElement>(null);
   const [filesOpen, setFilesOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [batch, setBatch] = useState<UploadBatch | null>(null);
+  const uploading = batch !== null && batch.phase !== "done";
   const [problem, setProblem] = useState<{ text: string; retry: () => void } | null>(null);
   const [timelineFocus, setTimelineFocus] = useState<{ refId?: string; smooth?: boolean } | null>(
     null
@@ -98,11 +105,12 @@ export function useCasePage({
     [delivered, matter.id, matter.updatedAt]
   );
 
+  // Good news leaves by itself. Anything worth reading twice waits to be closed.
   useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 9000);
+    if (batch?.phase !== "done" || batch.files.some((f) => f.state !== "added")) return;
+    const timer = setTimeout(() => setBatch(null), 12_000);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [batch]);
 
   useEffect(() => {
     if (collapsed || heldWidth === null) return;
@@ -149,11 +157,11 @@ export function useCasePage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [command?.id]);
 
-  async function upload(chosen: File[], target: { replaces?: string; workItemId?: string }) {
+  async function upload(chosen: ClientUploadItem[], target: { replaces?: string; workItemId?: string }) {
     if (chosen.length === 0) return;
-    setUploading(true);
+    const names = chosen.map((c) => ({ name: c.file.name, relativePath: c.relativePath }));
+    setBatch(startBatch(names.map((n) => n.name)));
     setProblem(null);
-    setNotice(null);
     const retry = () => void upload(chosen, target);
     const failure =
       chosen.length === 1
@@ -162,13 +170,25 @@ export function useCasePage({
     try {
       const res = await uploadMatterFiles(
         matter.id,
-        chosen.map((file) => ({
-          file,
-          relativePath:
-            (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
-        })),
+        chosen,
         undefined,
-        target.replaces
+        target.replaces,
+        (step) =>
+          setBatch((b) =>
+            b && {
+              ...b,
+              phase: step.phase,
+              files: b.files.map((f, i) => ({
+                ...f,
+                state:
+                  step.phase === "saving" || i < step.index
+                    ? "sent"
+                    : i === step.index
+                      ? "sending"
+                      : "waiting",
+              })),
+            }
+          )
       );
       const data = (await res.json().catch(() => ({}))) as {
         workspace?: MatterWorkspace;
@@ -176,6 +196,7 @@ export function useCasePage({
       };
       if (!res.ok) {
         setProblem({ text: res.status < 500 && data.error ? data.error : failure, retry });
+        setBatch(null);
       } else {
         if (data.workspace) apply(data.workspace);
         if (target.workItemId) {
@@ -187,17 +208,17 @@ export function useCasePage({
           );
           if (done.workspace) apply(done.workspace);
         }
-        setNotice(
-          chosen.length === 1
-            ? `${chosen[0].name} was uploaded. ${afterUpload}`
-            : `${chosen.length} files were uploaded. ${afterUpload}`
+        setBatch(
+          data.workspace ? finishBatch(names, documents, data.workspace.documents) : null
         );
       }
     } catch {
       setProblem({ text: failure, retry });
+      setBatch(null);
     }
-    setUploading(false);
   }
+
+  const drop = useFileDrop((items) => void upload(items, {}), readOnly || uploading);
 
   const unread = files.filter((d) =>
     ["pending_ai_scan", "ai_scan_failed"].includes(d.ingestionStatus)
@@ -213,7 +234,7 @@ export function useCasePage({
         data-testid="case-upload-input"
         onChange={(e) => {
           const target = uploadFor.current;
-          const chosen = Array.from(e.target.files ?? []);
+          const chosen = fromFileList(e.target.files);
           e.target.value = "";
           void upload(target.replaces ? chosen.slice(0, 1) : chosen, target);
         }}
@@ -229,10 +250,21 @@ export function useCasePage({
           </button>
         </div>
       )}
-      {notice && (
-        <div role="status" className="cp-notice good">
-          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-          <span>{notice}</span>
+      {batch && (
+        <UploadTray
+          batch={batch}
+          caseName={caseName}
+          after={afterUpload}
+          onOpenFiles={() => setFilesOpen(true)}
+          onClose={() => setBatch(null)}
+        />
+      )}
+      {drop.over && (
+        <div className="cw-drop" aria-hidden="true">
+          <p>
+            <Upload />
+            Drop to add to {caseName}
+          </p>
         </div>
       )}
     </>
@@ -290,6 +322,10 @@ export function useCasePage({
     filesOpen,
     setFilesOpen,
     uploading,
+    /** Documents from the upload that just finished. */
+    justAdded: batch?.addedIds,
+    /** Lets files be dropped anywhere on the case. */
+    dropArea: { ...drop.handlers, "data-drop": drop.over || undefined },
     setProblem,
     timelineFocus,
     timelineFocused: () => setTimelineFocus(null),

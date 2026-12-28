@@ -3,7 +3,65 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { PLANS, PRICING_NOTE, formatPlanPrice } from "@/lib/billing/plans";
+import { BrandMark } from "@/components/ui/PortalPrimitives";
 import "./marketing.css";
+
+/** What a case is made of, around the scales. The last stop, in gold, is a person. */
+const CASE_MAP: Array<{ label: string; x: number; y: number; icon: string }> = [
+  { label: "Your case", x: 230, y: 63, icon: "M-11 9V-7h8l3 3h11V9zM-11 -1h22" },
+  { label: "Timeline", x: 392, y: 156, icon: "M-12 0h24M-7 0v-6M0 0v6M7 0v-6" },
+  { label: "Research", x: 392, y: 344, icon: "M4 4l7 7M-2 -10a8 8 0 1 0 .01 0z" },
+  { label: "Attorney review", x: 230, y: 437, icon: "M0 -10a5 5 0 1 0 .01 0zM-10 11a10 9 0 0 1 20 0" },
+  { label: "Evidence", x: 68, y: 344, icon: "M-9 0l6 6L9 -7" },
+  { label: "Documents", x: 68, y: 156, icon: "M-8 -11H3l5 5v17H-8zM-4 1h8M-4 6h8" },
+];
+
+function CaseMap() {
+  return (
+    <svg viewBox="0 0 460 500" fill="none">
+      {CASE_MAP.map(({ label, x, y }, i) => {
+        const length = Math.hypot(x - 230, y - 250);
+        const at = (r: number) => [230 + ((x - 230) * r) / length, 250 + ((y - 250) * r) / length];
+        const [x1, y1] = at(72);
+        const [x2, y2] = at(length - 28);
+        return (
+          <line
+            key={label}
+            className="map-line"
+            style={{ "--i": i } as React.CSSProperties}
+            pathLength={1}
+            {...{ x1, y1, x2, y2 }}
+          />
+        );
+      })}
+      <circle
+        cx="230"
+        cy="250"
+        r="68"
+        fill="color-mix(in srgb, var(--ja-blue) 12%, var(--ja-bg0))"
+        stroke="color-mix(in srgb, var(--ja-gold) 60%, transparent)"
+        strokeWidth="1.4"
+      />
+      <g className="map-scales" transform="translate(230 250)">
+        <path d="M0 -34v62M-32 -24h64M-15 32h30" />
+        <path d="M-32 -24l-10 24a10.6 10.6 0 0 0 20 0zM32 -24l-10 24a10.6 10.6 0 0 0 20 0z" />
+      </g>
+      {CASE_MAP.map(({ label, x, y, icon }, i) => (
+        <g
+          key={label}
+          className={`map-node${label === "Attorney review" ? " person" : ""}`}
+          style={{ "--i": i } as React.CSSProperties}
+        >
+          <circle cx={x} cy={y} r="27" />
+          <path d={icon} transform={`translate(${x} ${y})`} />
+          <text x={x} y={y < 100 ? y - 40 : y + 50} textAnchor="middle">
+            {label}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+}
 
 /** The disclosures used to be on this page. Old links go to where each one is now. */
 const MOVED_LEGAL: Record<string, string> = {
@@ -38,11 +96,14 @@ export function MarketingLanding({
 
     let io: IntersectionObserver | null = null;
     if (!reduce && "IntersectionObserver" in window) {
+      for (const el of revealEls) {
+        if (el.getBoundingClientRect().top > window.innerHeight) el.classList.add("wait");
+      }
       io = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
             if (entry.isIntersecting) {
-              entry.target.classList.add("in");
+              entry.target.classList.remove("wait");
               io?.unobserve(entry.target);
             }
           });
@@ -50,8 +111,6 @@ export function MarketingLanding({
         { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
       );
       revealEls.forEach((el) => io?.observe(el));
-    } else {
-      revealEls.forEach((el) => el.classList.add("in"));
     }
 
     const spyLinks = Array.from(
@@ -99,23 +158,7 @@ export function MarketingLanding({
       <header className="nav">
         <div className="wrap nav-inner">
           <a className="logo" href="#top" aria-label="lawoffice.tech home">
-            <svg className="logo-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <path d="M16 3v22" stroke="#087CFF" strokeWidth="2" />
-              <path d="M6 8h20" stroke="#087CFF" strokeWidth="2" />
-              <path
-                d="M6 8l-3.5 8a4.5 4.5 0 0 0 9 0L8 8"
-                stroke="#00A8FF"
-                strokeWidth="1.6"
-                fill="none"
-              />
-              <path
-                d="M26 8l-3.5 8a4.5 4.5 0 0 0 9 0L28 8"
-                stroke="#00A8FF"
-                strokeWidth="1.6"
-                fill="none"
-              />
-              <path d="M11 28h10" stroke="#C9A45C" strokeWidth="2" />
-            </svg>
+            <BrandMark className="logo-mark" />
             <span className="logo-word">
               LawOffice<span>.tech</span>
             </span>
@@ -178,7 +221,7 @@ export function MarketingLanding({
             className="nav-burger"
             aria-expanded={menuOpen}
             aria-controls="mobileMenu"
-            aria-label="Open menu"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
             onClick={() => setMenuOpen((prev) => !prev)}
           >
             <span />
@@ -258,74 +301,7 @@ export function MarketingLanding({
             </div>
           </div>
           <div className="hero-visual" aria-hidden="true">
-            <svg viewBox="0 0 460 480" fill="none">
-              <g stroke="rgba(0,168,255,0.25)" strokeWidth="1">
-                <line className="dash" x1="230" y1="70" x2="80" y2="180" />
-                <line className="dash" x1="230" y1="70" x2="380" y2="180" />
-                <line className="dash" x1="80" y1="180" x2="150" y2="330" />
-                <line className="dash" x1="380" y1="180" x2="310" y2="330" />
-                <line className="dash" x1="150" y1="330" x2="310" y2="330" />
-                <line className="dash" x1="230" y1="70" x2="230" y2="240" />
-                <line className="dash" x1="150" y1="330" x2="230" y2="240" />
-                <line className="dash" x1="310" y1="330" x2="230" y2="240" />
-                <line className="dash" x1="150" y1="330" x2="230" y2="430" />
-                <line className="dash" x1="310" y1="330" x2="230" y2="430" />
-              </g>
-              <g transform="translate(230,225)">
-                <circle
-                  r="58"
-                  fill="rgba(8,124,255,0.08)"
-                  stroke="rgba(0,168,255,0.5)"
-                  strokeWidth="1.2"
-                />
-                <circle
-                  r="76"
-                  fill="none"
-                  stroke="rgba(0,168,255,0.18)"
-                  strokeWidth="1"
-                />
-                <g stroke="#C9A45C" strokeWidth="1.8" fill="none">
-                  <path d="M0 -30 v52" />
-                  <path d="M-26 -18 h52" />
-                  <path d="M-26 -18 l-9 20 a11 11 0 0 0 22 0 l-9 -20" />
-                  <path d="M26 -18 l-9 20 a11 11 0 0 0 22 0 l-9 -20" />
-                  <path d="M-13 26 h26" />
-                </g>
-              </g>
-              <g>
-                <circle cx="230" cy="70" r="7" fill="#087CFF" />
-                <circle cx="80" cy="180" r="5.5" fill="#00A8FF" />
-                <circle cx="380" cy="180" r="5.5" fill="#00A8FF" />
-                <circle cx="150" cy="330" r="5.5" fill="#087CFF" />
-                <circle cx="310" cy="330" r="5.5" fill="#087CFF" />
-                <circle cx="230" cy="430" r="7" fill="#00A8FF" />
-              </g>
-              <g
-                fontFamily="'IBM Plex Mono', monospace"
-                fontSize="10"
-                fill="#5F7398"
-                letterSpacing="1.5"
-              >
-                <text x="230" y="48" textAnchor="middle">
-                  YOUR CASE
-                </text>
-                <text x="80" y="163" textAnchor="middle">
-                  DOCUMENTS
-                </text>
-                <text x="380" y="163" textAnchor="middle">
-                  TIMELINE
-                </text>
-                <text x="150" y="358" textAnchor="middle">
-                  EVIDENCE
-                </text>
-                <text x="310" y="358" textAnchor="middle">
-                  RESEARCH
-                </text>
-                <text x="230" y="456" textAnchor="middle">
-                  ATTORNEY REVIEW
-                </text>
-              </g>
-            </svg>
+            <CaseMap />
           </div>
         </div>
       </section>
@@ -1076,28 +1052,7 @@ export function MarketingLanding({
           <div className="foot-top">
             <div className="foot-brand">
               <a className="logo" href="#top">
-                <svg
-                  className="logo-mark"
-                  viewBox="0 0 32 32"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path d="M16 3v22" stroke="#087CFF" strokeWidth="2" />
-                  <path d="M6 8h20" stroke="#087CFF" strokeWidth="2" />
-                  <path
-                    d="M6 8l-3.5 8a4.5 4.5 0 0 0 9 0L8 8"
-                    stroke="#00A8FF"
-                    strokeWidth="1.6"
-                    fill="none"
-                  />
-                  <path
-                    d="M26 8l-3.5 8a4.5 4.5 0 0 0 9 0L28 8"
-                    stroke="#00A8FF"
-                    strokeWidth="1.6"
-                    fill="none"
-                  />
-                  <path d="M11 28h10" stroke="#C9A45C" strokeWidth="2" />
-                </svg>
+                <BrandMark className="logo-mark" />
                 <span className="logo-word">
                   LawOffice<span>.tech</span>
                 </span>

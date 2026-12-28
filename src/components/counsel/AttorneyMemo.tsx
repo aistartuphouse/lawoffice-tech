@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { FileText, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { EmptyArt } from "@/components/ui/Brand";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import type { MatterWorkspace, SourceQuoteAnchor, UserRole } from "@/lib/domain/types";
 import { DraftDocument } from "./DraftDocument";
@@ -41,7 +42,7 @@ export function AttorneyMemo({
   if (!memo) {
     return (
       <div className="at-state">
-        <FileText className="at-state-icon" aria-hidden="true" />
+        <EmptyArt name="documents" />
         <h2>No memo yet</h2>
         <p>
           Prepare a short memo with the facts, the issues and the conclusions, each linked to its

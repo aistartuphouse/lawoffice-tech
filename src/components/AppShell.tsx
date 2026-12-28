@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, RefreshCw } from "lucide-react";
 import { AdminToolsMenu } from "@/components/admin/AdminNavigation";
 import { emptyCaseList, type UserCaseListState } from "@/components/admin/AdminUserCaseList";
 import { EMPTY_DIRECTORY, type UserDirectoryState } from "@/components/admin/AdminUserDirectory";
@@ -18,6 +18,7 @@ import { MessagesPanel, useInbox } from "@/components/messages/MessagesPanel";
 import { SettingsDialog, type SettingsMessage } from "@/components/settings/SettingsDialog";
 import { PortalHeader } from "@/components/shell/PortalHeader";
 import { SteveWidget } from "@/components/steve/SteveWidget";
+import { BalanceLoader } from "@/components/ui/Brand";
 import { AttorneyWorkspace } from "@/components/workspace/AttorneyWorkspace";
 import { ClientWorkspace } from "@/components/workspace/ClientWorkspace";
 import { ADMIN_TOOLS, adminHref, parseAdminRoute, type AdminRoute } from "@/lib/admin/directory";
@@ -100,6 +101,7 @@ export function AppShell({ user }: AppShellProps) {
   /** What to show once the case it belongs to has loaded. */
   const pending = useRef<{ matterId: string; command: NewCaseCommand | "ask" } | null>(null);
   const commandId = useRef(0);
+  /** Everything still open on this person's cases, as Steve last heard it. */
   const [steveRequest, setSteveRequest] = useState<{ refId?: string } | null>(null);
 
   const saveUserPreferences = useCallback(async (patch: Partial<UserPreferences>) => {
@@ -493,8 +495,8 @@ export function AppShell({ user }: AppShellProps) {
       );
     }
     return (
-      <div className="at-state" role="status">
-        <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+      <div className="at-state sh-opening" role="status">
+        <BalanceLoader size={52} />
         <p>Opening the case…</p>
       </div>
     );
@@ -503,8 +505,8 @@ export function AppShell({ user }: AppShellProps) {
   return (
     <div
       className={`lot-scope lot-shell cp-shell at-shell sh-shell ${theme}${
-        !isClient && prefs?.compactMode ? " lot-compact" : ""
-      }${prefs?.reducedMotion ? " lot-reduced-motion" : ""}`}
+        prefs?.compactMode ? " lot-compact" : ""
+      }${prefs?.reducedMotion ? " lot-reduced-motion" : ""} lot-look-${prefs?.theme ?? "midnight"}`}
     >
       <a href="#main" className="sh-skip">
         Skip to content
@@ -601,6 +603,7 @@ export function AppShell({ user }: AppShellProps) {
                 loadFailed={Boolean(shellError)}
                 onNavigate={navigate}
                 onDeleteCase={handleDeleteCase}
+                onUpdatePreferences={saveUserPreferences}
               />
             ) : (
               <AttorneyDashboardView
@@ -681,7 +684,10 @@ export function AppShell({ user }: AppShellProps) {
             : undefined
         }
         request={steveRequest}
+        signIn={`${user.id}|${user.lastLoginAt ?? user.createdAt}`}
         quiet={settingsOpen || mode === "intake"}
+        reserved={prefs?.steveQuiet}
+        reviewing={Boolean(openCase?.analysisJob?.running)}
         onNotice={followNotice}
         onInspectAnchor={(anchor) => openCaseId && runInCase(openCaseId, { kind: "evidence", anchor })}
         onOpenFile={(docId) => openCaseId && runInCase(openCaseId, { kind: "document", docId })}

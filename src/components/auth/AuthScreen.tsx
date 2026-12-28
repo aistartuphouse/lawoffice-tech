@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
 import type { OAuthProviderPublicInfo } from "@/lib/domain/types";
 import { openContact } from "@/components/shell/SiteFooter";
+import { GoldRule } from "@/components/ui/Brand";
 import { BrandLockup } from "@/components/ui/PortalPrimitives";
 import { OAuthProviderIcon } from "./OAuthProviderIcon";
 import "./auth.css";
@@ -99,7 +100,10 @@ export function AuthScreen({
       </header>
 
       <main className="lot-auth-main">
-        <h1>{registering ? "Create your account" : "Sign in"}</h1>
+        <div>
+          <h1>{registering ? "Create your account" : "Sign in"}</h1>
+          <GoldRule />
+        </div>
 
         <div className="lot-auth-modes">
           <button type="button" aria-pressed={!registering} onClick={() => changeMode("login")}>

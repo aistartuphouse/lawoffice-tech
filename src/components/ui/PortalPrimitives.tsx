@@ -10,21 +10,21 @@ export function BrandMark({ className = "h-6 w-6" }: { className?: string }) {
       fill="none"
       aria-hidden="true"
     >
-      <path d="M16 3v22" stroke="#087CFF" strokeWidth="2" />
-      <path d="M6 8h20" stroke="#087CFF" strokeWidth="2" />
+      <path d="M16 3v22" stroke="var(--ja-blue)" strokeWidth="2" />
+      <path d="M6 8h20" stroke="var(--ja-blue)" strokeWidth="2" />
       <path
         d="M6 8l-3.5 8a4.5 4.5 0 0 0 9 0L8 8"
-        stroke="#00A8FF"
+        stroke="var(--ja-cyan)"
         strokeWidth="1.6"
         fill="none"
       />
       <path
         d="M26 8l-3.5 8a4.5 4.5 0 0 0 9 0L28 8"
-        stroke="#00A8FF"
+        stroke="var(--ja-cyan)"
         strokeWidth="1.6"
         fill="none"
       />
-      <path d="M11 28h10" stroke="#C9A45C" strokeWidth="2" />
+      <path d="M11 28h10" stroke="var(--ja-gold)" strokeWidth="2" />
     </svg>
   );
 }

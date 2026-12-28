@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "../styles/tokens.css";
+@import "../styles/brand.css";
 /* Shared pieces first, then one file per portal. */
 @import "../styles/portal-ui.css";
 @import "../styles/client-portal.css";
@@ -6,24 +8,6 @@
 @import "../styles/admin-portal.css";
 @import "../styles/shell.css";
 @import "../styles/motion.css";
-
-:root {
-  --ja-bg0: #02050b;
-  --ja-bg1: #061329;
-  --ja-bg2: #081c38;
-  --ja-ink: #f2f6ff;
-  --ja-muted: #93a6c7;
-  --ja-dim: #5f7398;
-  --ja-blue: #087cff;
-  --ja-cyan: #00a8ff;
-  --ja-gold: #c9a45c;
-  --ja-good: #2bd9a0;
-  --ja-warn: #ffb454;
-  --ja-bad: #ff6b6b;
-  --ja-line: rgba(130, 170, 255, 0.14);
-  --ja-line-strong: rgba(130, 170, 255, 0.28);
-  --ja-glow: rgba(8, 124, 255, 0.22);
-}
 
 body {
   background-color: var(--ja-bg0);
@@ -40,13 +24,14 @@ body {
   font-family: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* A highlighter pen: see-through, heavier at the foot of the line. Always on paper. */
 mark.ja-quote-highlight {
-  background-color: #fef08a;
-  color: #0f172a;
-  padding: 2px 4px;
+  padding: 1px 2px;
   border-radius: 3px;
-  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.5);
-  font-weight: 500;
+  background: linear-gradient(180deg, rgb(255 221 87 / 0.34), rgb(255 208 60 / 0.6));
+  color: inherit;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* Interactive cursor feedback across buttons, links, checkboxes, and pickers */
@@ -154,12 +139,11 @@ button:disabled,
 }
 
 .ja-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(0, 168, 255, 0.14);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--ja-cyan) 14%, transparent);
 }
 
 .ja-btn:active:not(:disabled) {
-  transform: translateY(0) scale(0.97);
+  transform: scale(0.98);
 }
 
 .lot-reduced-motion .ja-btn:hover:not(:disabled),
@@ -175,6 +159,6 @@ button:disabled,
 }
 
 .ja-card:hover {
-  border-color: rgba(0, 168, 255, 0.45);
-  box-shadow: 0 8px 24px rgba(8, 124, 255, 0.1);
+  border-color: color-mix(in srgb, var(--ja-cyan) 45%, transparent);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ja-blue) 10%, transparent);
 }

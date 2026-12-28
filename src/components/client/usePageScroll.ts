@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { prefersLessMotion } from "@/lib/client/motion";
 
 const PAGE = "[data-preview-page]";
+const GLIDE_MS = 320;
 /** The space above a page that stays in view when it is brought to the top. */
 const LEAD = 16;
 
@@ -55,11 +57,36 @@ export function usePageScroll({ stage, docId, page, request, layout, onPageChang
     [stage, remember]
   );
 
+  const gliding = useRef(0);
+  /** Moves there smoothly. Touching the pages stops it, and so does any other move. */
+  const glideTo = useCallback(
+    (top: number) => {
+      cancelAnimationFrame(gliding.current);
+      if (!stage) return;
+      const from = stage.scrollTop;
+      const to = Math.min(Math.max(top, 0), stage.scrollHeight - stage.clientHeight);
+      if (prefersLessMotion() || document.hidden || Math.abs(to - from) < 4) return setTop(to);
+      const start = performance.now();
+      const step = (now: number) => {
+        // Someone took over, or the viewer was asked for something else.
+        if (own.current === null || Math.abs(stage.scrollTop - own.current) >= 2) return;
+        const t = Math.min(1, Math.max(0, (now - start) / GLIDE_MS));
+        setTop(from + (to - from) * (1 - (1 - t) ** 3));
+        if (t < 1) gliding.current = requestAnimationFrame(step);
+      };
+      own.current = stage.scrollTop;
+      gliding.current = requestAnimationFrame(step);
+    },
+    [stage, setTop]
+  );
+  useEffect(() => () => cancelAnimationFrame(gliding.current), []);
+
   /** Brings a point of a page to the top of the view. False when the page isn't there yet. */
   const showPage = useCallback(
     (n: number, part = 0) => {
       const el = stage?.querySelector<HTMLElement>(`[data-preview-page="${n}"]`);
       if (!el) return false;
+      cancelAnimationFrame(gliding.current);
       setTop(el.offsetTop + part * el.offsetHeight - LEAD);
       return true;
     },
@@ -74,9 +101,9 @@ export function usePageScroll({ stage, docId, page, request, layout, onPageChang
     (n: number, part: number) => {
       if (!stage || own.current === null || Math.abs(stage.scrollTop - own.current) >= 2) return;
       const el = stage?.querySelector<HTMLElement>(`[data-preview-page="${n}"]`);
-      if (el) setTop(el.offsetTop + part * el.offsetHeight - stage.clientHeight / 3);
+      if (el) glideTo(el.offsetTop + part * el.offsetHeight - stage.clientHeight / 3);
     },
-    [stage, setTop]
+    [stage, glideTo]
   );
 
   useLayoutEffect(() => {

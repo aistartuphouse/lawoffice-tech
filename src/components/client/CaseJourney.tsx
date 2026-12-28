@@ -25,11 +25,13 @@ import { DeadlineCalendarTab } from "@/components/workspace/DeadlineCalendarTab"
 import { Dialog } from "@/components/ui/Dialog";
 import {
   buildTimeline,
+  openTasks,
   undatedTasks,
   type TimelineItem,
   type TimelineTone,
 } from "@/lib/client/case-story";
-import { formatDay, type CaseAudience } from "@/lib/client/case-overview";
+import { daysUntil, formatDay, type CaseAudience } from "@/lib/client/case-overview";
+import { DrawnCheck, EmptyArt } from "@/components/ui/Brand";
 import { EASE_OUT, prefersLessMotion } from "@/lib/client/motion";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import { useRevealOnce } from "./useRevealOnce";
@@ -91,6 +93,17 @@ const TRACK_HEIGHT = 362;
 const NARROW = "(max-width: 767px)";
 const REVEAL_START_MS = 250;
 const REVEAL_LINE_MS = 1200;
+
+/** "Today", "Tomorrow" or "In 5 days" for what is close. Nothing for the past or far ahead. */
+function howSoon(item: TimelineItem): string | undefined {
+  const days = item.completed ? null : daysUntil(item.date);
+  if (days === null || days < 0 || days > 14) return undefined;
+  return days === 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`;
+}
+
+/** Something due within a week, which is worth a second look. */
+const isClose = (item: TimelineItem) =>
+  item.tone !== "event" && !item.completed && !item.past && (daysUntil(item.date) ?? 99) <= 7;
 
 /** A wave through every event, entering and leaving at mid height. */
 function wavePath(places: number[], width: number): string {
@@ -166,6 +179,8 @@ export function CaseJourney({
   const [listOpen, setListOpen] = useState(false);
   /** The item someone was sent here for. It lights up on arrival, after the delay. */
   const [called, setCalled] = useState<{ key: string; delay?: number } | null>(null);
+  /** The item just marked as done here. */
+  const [finished, setFinished] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const reveal = useRevealOnce(scroller, matterId, items.length > 0 && room > 0);
   const detailRef = useRef<HTMLDivElement>(null);
@@ -203,6 +218,16 @@ export function CaseJourney({
       width: natural * stretch,
     };
   }, [items, spacing, room]);
+
+  /** How many events are over. Today sits between the last of them and the next. */
+  const over = useMemo(() => {
+    const next = items.findIndex((i) => !i.past);
+    return next < 0 ? items.length : next;
+  }, [items]);
+  const step = places.length > 1 ? places[1] - places[0] : EDGE * 1.3;
+  const todayX =
+    over === 0 ? places[0] - Math.min(step, EDGE * 1.4) / 2 : places[over - 1] + Math.min(step, EDGE * 1.4) / 2;
+  const between = over > 0 && over < items.length;
 
   function checkEnds() {
     const el = scroller.current;
@@ -358,6 +383,7 @@ export function CaseJourney({
 
   function select(item: TimelineItem) {
     setCalled(null);
+    setFinished(null);
     setSelectedKey(item.key);
     setError(null);
   }
@@ -373,13 +399,16 @@ export function CaseJourney({
   }
 
   const base = `/api/matters/${matterId}`;
-  const setDone = (item: TimelineItem, completed: boolean) =>
-    change(
+  async function setDone(item: TimelineItem, completed: boolean) {
+    const saved = await change(
       item.key.startsWith("step-") ? `${base}/next-steps` : `${base}/deadlines/${item.sourceId}`,
       "PATCH",
       item.key.startsWith("step-") ? { stepId: item.sourceId, completed } : { completed },
       "That change wasn't saved. Please try again."
     );
+    setFinished(saved && completed ? item.key : null);
+  }
+  const left = openTasks(workspace, { audience, userId }).length;
 
   const corrections = (workspace.timelineEntries ?? []).filter(
     (e) => e.kind === "correction" && e.status === "pending_review"
@@ -438,11 +467,14 @@ export function CaseJourney({
       </header>
 
       {items.length === 0 ? (
-        <p className="jr-empty">
-          {workspace.analysisJob?.running
-            ? "Dates from your files will appear here as they are read."
-            : "No dated events yet. Upload a document, or add what happened and when."}
-        </p>
+        <div className="jr-empty">
+          <EmptyArt name="timeline" />
+          <p>
+            {workspace.analysisJob?.running
+              ? "Dates from your files will appear here as they are read."
+              : "Your timeline starts with the first date. Upload a document, or add what happened and when."}
+          </p>
+        </div>
       ) : (
         <div className={`jr-track${atEnd.start && atEnd.end ? " fits" : ""}`}>
           <button
@@ -487,8 +519,27 @@ export function CaseJourney({
                     <stop offset="1" stopColor="var(--ja-cyan)" stopOpacity="0" />
                   </linearGradient>
                 </defs>
-                <path d={wavePath(places, width)} fill="none" stroke="url(#jr-stroke)" strokeWidth="2.5" />
+                {/* Solid for what has happened, dotted for what is still to come. */}
+                <clipPath id="jr-over">
+                  <rect x="0" y="0" width={Math.max(0, todayX)} height={TRACK_HEIGHT} />
+                </clipPath>
+                <clipPath id="jr-ahead">
+                  <rect x={todayX} y="0" width={Math.max(0, width - todayX)} height={TRACK_HEIGHT} />
+                </clipPath>
+                <g fill="none" stroke="url(#jr-stroke)" strokeWidth="2.5" strokeLinecap="round">
+                  <path d={wavePath(places, width)} clipPath="url(#jr-over)" />
+                  <path d={wavePath(places, width)} clipPath="url(#jr-ahead)" strokeDasharray="0.1 9" strokeWidth="3.5" />
+                </g>
               </svg>
+            )}
+            {room > 0 && (
+              <span
+                className="jr-today"
+                aria-hidden="true"
+                style={{ left: todayX, top: between ? MID_Y : over === 0 ? HIGH_Y + 30 : MID_Y + (over % 2 ? -14 : 14) }}
+              >
+                Today
+              </span>
             )}
             <ol className="jr-path" style={{ "--jr-width": `${width}px` } as React.CSSProperties}>
               {items.map((item, i) => {
@@ -501,7 +552,9 @@ export function CaseJourney({
                 return (
                   <li
                     key={item.key}
-                    className={`jr-stop ${i % 2 === 0 ? "high" : "low"} ${toneOf(item)}`}
+                    className={`jr-stop ${i % 2 === 0 ? "high" : "low"} ${toneOf(item)}${
+                      i >= over ? " ahead" : ""
+                    }${i === over && over > 0 ? " next" : ""}${isClose(item) ? " close" : ""}`}
                     style={
                       {
                         "--jr-x": `${places[i]}px`,
@@ -525,7 +578,16 @@ export function CaseJourney({
                         <span className="jr-title" title={item.title}>
                           {item.title}
                         </span>
-                        <span className="jr-label">{item.completed ? "Done" : item.label}</span>
+                        <span className="jr-label">
+                          {item.completed ? "Done" : item.label}
+                          {howSoon(item) && <b>{howSoon(item)}</b>}
+                          {item.anchor && (
+                            <>
+                              <FileText aria-hidden="true" />
+                              <span className="sr-only">, from a document</span>
+                            </>
+                          )}
+                        </span>
                       </span>
                     </button>
                   </li>
@@ -604,9 +666,12 @@ export function CaseJourney({
 
         {selected && (
           <div ref={detailRef} tabIndex={-1} className="jr-detail" aria-live="polite" {...callOut(selected.key)}>
-            <div>
+            <div key={selected.key}>
               <p className="jr-detail-date">
                 {selected.date ? formatDay(selected.date, { alwaysYear: true }) : "No date set"}
+                {howSoon(selected) && (
+                  <span className={`jr-soon${isClose(selected) ? " close" : ""}`}>{howSoon(selected)}</span>
+                )}
                 <span className={`jr-chip ${selected.completed ? "good" : selected.tone}`}>
                   {selected.completed ? "Done" : selected.label}
                 </span>
@@ -616,6 +681,15 @@ export function CaseJourney({
                 <p>{selected.description}</p>
               )}
               {selected.entry?.responseNote && <p>Note: {selected.entry.responseNote}</p>}
+              {finished === selected.key && selected.completed && (
+                <p className="jr-finished">
+                  <DrawnCheck />
+                  <span>
+                    <strong>{left === 0 && isClient ? "You\u2019re all caught up." : "Done."}</strong>{" "}
+                    {left > 0 ? `${left} left to do on this case.` : "Nothing else is waiting on this case."}
+                  </span>
+                </p>
+              )}
               {error && (
                 <p role="alert" className="ad-inline-error">
                   {error}
