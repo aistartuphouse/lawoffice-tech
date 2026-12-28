@@ -1,29 +1,62 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Activity,
   AlertTriangle,
+  ArrowLeft,
+  Bot,
+  Briefcase,
+  CalendarClock,
+  Check,
   ChevronDown,
+  Clock,
+  CreditCard,
+  FilePlus2,
+  FileText,
+  FolderOpen,
+  Headphones,
+  LayoutDashboard,
   Loader2,
+  MessageSquare,
+  Pin,
+  PinOff,
   RefreshCw,
   Scale,
   Settings,
   Shield,
+  ShieldAlert,
+  ShieldCheck,
+  TrendingUp,
+  Users,
 } from "lucide-react";
 import type {
   MatterQueueItem,
   MatterWorkspace,
   UserAccount,
+  UserPreferences,
 } from "@/lib/domain/types";
-import { AdminView } from "@/components/admin/AdminView";
+import { AdminView, type AdminTab } from "@/components/admin/AdminView";
 import { AttorneyDashboardView } from "@/components/dashboard/AttorneyDashboardView";
 import { ClientDashboardView } from "@/components/dashboard/ClientDashboardView";
 import { IntakeWizard } from "@/components/intake/IntakeWizard";
-import { AttorneyWorkspace } from "@/components/workspace/AttorneyWorkspace";
-import { ClientWorkspace } from "@/components/workspace/ClientWorkspace";
+import {
+  AttorneyWorkspace,
+  type AttorneyTab,
+} from "@/components/workspace/AttorneyWorkspace";
+import {
+  ClientWorkspace,
+  type ClientTab,
+} from "@/components/workspace/ClientWorkspace";
 import { AccountPortalModal } from "@/components/settings/AccountPortalModal";
+import {
+  ClientSettingsModal,
+  type SettingsMessage,
+} from "@/components/client/ClientSettingsModal";
+import { BrandLockup } from "@/components/ui/PortalPrimitives";
+import { ClientTopbar } from "@/components/client/ClientTopbar";
 
 type AppMode = "dashboard" | "attorney" | "intake" | "admin";
 
@@ -43,12 +76,96 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<UserAccount>(user);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState<boolean>(
+    () => user.preferences?.sidebarPinned ?? false
+  );
+  const [matterMenuOpen, setMatterMenuOpen] = useState(false);
+  const matterMenuRef = useRef<HTMLDivElement>(null);
+
+  const saveUserPreferences = useCallback(
+    async (patch: Partial<UserPreferences>) => {
+      setCurrentUser((prev) => ({
+        ...prev,
+        preferences: { ...(prev.preferences || {}), ...patch },
+      }));
+      try {
+        const res = await fetch("/api/auth/me", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ preferences: patch }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { user?: UserAccount };
+          if (data.user) {
+            setCurrentUser(data.user);
+          }
+        }
+      } catch {
+        // ignore transient network errors; local state stays responsive
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!matterMenuOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (!matterMenuRef.current?.contains(e.target as Node)) {
+        setMatterMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMatterMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [matterMenuOpen]);
+
+  // Restore user's pin preference: prefer synced account setting, fallback to localStorage
+  useEffect(() => {
+    if (currentUser.preferences?.sidebarPinned !== undefined) {
+      setSidebarPinned(currentUser.preferences.sidebarPinned);
+      return;
+    }
+    try {
+      if (localStorage.getItem("lot-sidebar-pinned") === "1") {
+        setSidebarPinned(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [currentUser.preferences?.sidebarPinned]);
+
+  function togglePin() {
+    const next = !sidebarPinned;
+    setSidebarPinned(next);
+    try {
+      localStorage.setItem("lot-sidebar-pinned", next ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+    void saveUserPreferences({ sidebarPinned: next });
+  }
+
   const [mode, setMode] = useState<AppMode>(
     initialMatterId ? "attorney" : user.role === "admin" ? "admin" : "dashboard"
   );
   const [returnMode, setReturnMode] = useState<"admin" | "dashboard">(
     user.role === "admin" ? "admin" : "dashboard"
   );
+
+  // Controlled sidebar tabs matching lawoffice-tech/main
+  const [adminTab, setAdminTab] = useState<AdminTab>("cases");
+  const [clientTab, setClientTab] = useState<ClientTab>("dashboard");
+  const [attorneyTab, setAttorneyTab] = useState<AttorneyTab>(
+    user.preferences?.defaultAttorneyTab ?? "packet"
+  );
+
   const [queue, setQueue] = useState<MatterQueueItem[]>([]);
   const [activeMatterId, setActiveMatterId] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<MatterWorkspace | null>(null);
@@ -59,15 +176,51 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
     retry: () => void;
   } | null>(null);
 
+  // Clients get the simplified shell: a slim top bar and no sidebar.
+  const isClient = currentUser.role === "client";
+
+  // Connecting a social sign-in leaves the site and returns here with the
+  // result in the address, so reopen settings to show how it went.
+  const [connectionMessage, setConnectionMessage] = useState<SettingsMessage>();
+  useEffect(() => {
+    if (!isClient) return;
+    const url = new URL(window.location.href);
+    const linked = url.searchParams.get("oauthLinked");
+    const failed = url.searchParams.get("oauthError");
+    if (!linked && !failed) return;
+    url.searchParams.delete("oauthLinked");
+    url.searchParams.delete("oauthError");
+    window.history.replaceState(null, "", url);
+    // Anyone can write a link with an error in it, so never show its own words.
+    setConnectionMessage(
+      !failed
+        ? { tone: "good", text: "Your account is connected. You can sign in with it from now on." }
+        : /already linked/i.test(failed)
+        ? { tone: "bad", text: "That account is already connected to a different LawOffice.tech login." }
+        : /cancelled/i.test(failed)
+        ? { tone: "bad", text: "Connecting was cancelled. Nothing changed." }
+        : { tone: "bad", text: "We couldn't connect that account. Please try again." }
+    );
+    setAccountOpen(true);
+  }, [isClient]);
+  const isAttorneyTheme =
+    currentUser.role === "attorney" || currentUser.role === "staff";
+  const themeClass =
+    currentUser.role === "admin" && mode === "admin"
+      ? "lot-theme-admin"
+      : isAttorneyTheme
+      ? "lot-theme-attorney"
+      : "lot-theme-client";
+
   const loadMatterWorkspace = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean> => {
       setLoadingWorkspace(true);
       setShellError(null);
       try {
         const res = await fetch(`/api/matters/${id}`);
         if (res.status === 401) {
           router.push("/login");
-          return;
+          return false;
         }
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -76,18 +229,20 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
             message: "Something went wrong while loading this task. Please try again.",
             retry: () => void loadMatterWorkspace(id),
           });
-          return;
+          return false;
         }
         if (data.workspace) {
           setWorkspace(data.workspace);
           setActiveMatterId(id);
         }
+        return Boolean(data.workspace);
       } catch (err) {
         console.error(`[AppShell] Failed loading matter ${id}:`, err);
         setShellError({
           message: "Something went wrong while loading this task. Please try again.",
           retry: () => void loadMatterWorkspace(id),
         });
+        return false;
       } finally {
         setLoadingWorkspace(false);
       }
@@ -136,7 +291,7 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
         setLoadingQueue(false);
       }
     },
-    [activeMatterId, loadMatterWorkspace, router]
+    [activeMatterId, currentUser.role, loadMatterWorkspace, router]
   );
 
   useEffect(() => {
@@ -208,132 +363,494 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
     );
   }
 
+  async function openMatter(id: string, backTo: "admin" | "dashboard") {
+    setReturnMode(backTo);
+    setSidebarOpen(false);
+    if (isClient) {
+      // Only leave the current screen once the case is here: switching early
+      // would show a different case under the name the client just clicked.
+      if (!(await loadMatterWorkspace(id))) {
+        setShellError({
+          message: "We couldn't open that case. Please try again.",
+          retry: () => void openMatter(id, backTo),
+        });
+        return;
+      }
+      setClientTab("dashboard");
+      setMode("attorney");
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    setClientTab("dashboard");
+    setAttorneyTab(currentUser.preferences?.defaultAttorneyTab ?? "packet");
+    await loadMatterWorkspace(id);
+    setMode("attorney");
+  }
+
+  // Dynamic counts for open workspace sidebar items
+  const wsCounts = workspace
+    ? {
+        docs: workspace.documents.length,
+        dated: workspace.facts.filter((f) => Boolean(f.eventDate)).length,
+        evidence: workspace.facts.filter(
+          (f) => f.verificationStatus !== "attorney_rejected"
+        ).length,
+        issues:
+          workspace.elements.length +
+          workspace.contradictions.filter((c) => !c.resolved).length,
+        questions: workspace.questions.filter((q) => q.status === "pending").length,
+        tasks: (workspace.deadlines || []).filter((d) => !d.completed).length,
+        drafts: workspace.drafts?.length || 0,
+      }
+    : null;
+
+  function navSec(label: string) {
+    return (
+      <div className="lot-nav-sec" aria-hidden="true">
+        <span className="lot-nav-sec-text">{label}</span>
+      </div>
+    );
+  }
+
+  function navBtn(
+    id: string,
+    label: string,
+    active: boolean,
+    onClick: () => void,
+    options?: { icon?: React.ReactNode; count?: number | string }
+  ) {
+    return (
+      <button
+        key={id}
+        type="button"
+        title={label}
+        aria-label={label}
+        aria-pressed={active}
+        onClick={(e) => {
+          onClick();
+          setSidebarOpen(false);
+          e.currentTarget.blur();
+        }}
+        className={`lot-nav-item${active ? " active" : ""}`}
+      >
+        <span className="flex h-4 w-4 shrink-0 items-center justify-center opacity-85">
+          {options?.icon || <Briefcase className="h-3.5 w-3.5" />}
+        </span>
+        <span className="lot-nav-label">{label}</span>
+        {options?.count !== undefined && (
+          <span className="lot-n">{options.count}</span>
+        )}
+      </button>
+    );
+  }
+
+  function renderSidebar() {
+    if (mode === "attorney" && workspace && wsCounts) {
+      // Attorney / Staff / Admin case view — merged from lawoffice-tech/main/attorney/index.html
+      return (
+        <>
+          {navBtn(
+            "back-matters",
+            returnMode === "admin" ? "All Cases (Admin)" : "All Matters",
+            false,
+            () => setMode(returnMode),
+            { icon: <ArrowLeft className="h-3.5 w-3.5" /> }
+          )}
+
+          {navSec("Casework")}
+          {navBtn("packet", "Case Packet", attorneyTab === "packet", () => setAttorneyTab("packet"), {
+            icon: <Briefcase className="h-3.5 w-3.5" />,
+          })}
+          {navBtn("issues", "Issue Spotting", attorneyTab === "issues", () => setAttorneyTab("issues"), {
+            icon: <ShieldAlert className="h-3.5 w-3.5" />,
+            count: wsCounts.issues,
+          })}
+          {navBtn("timeline", "Timeline", attorneyTab === "timeline", () => setAttorneyTab("timeline"), {
+            icon: <Clock className="h-3.5 w-3.5" />,
+            count: wsCounts.dated,
+          })}
+          {navBtn("documents", "Documents", attorneyTab === "documents", () => setAttorneyTab("documents"), {
+            icon: <FolderOpen className="h-3.5 w-3.5" />,
+            count: wsCounts.docs,
+          })}
+          {navBtn("tasks", "Tasks & Deadlines", attorneyTab === "tasks", () => setAttorneyTab("tasks"), {
+            icon: <CalendarClock className="h-3.5 w-3.5" />,
+            count: wsCounts.tasks,
+          })}
+          {navBtn("drafts", "Drafts", attorneyTab === "drafts", () => setAttorneyTab("drafts"), {
+            icon: <Scale className="h-3.5 w-3.5" />,
+            count: wsCounts.drafts,
+          })}
+
+          {navSec("Firm & AI")}
+          {navBtn("ai", "AI Workspace", attorneyTab === "ai", () => setAttorneyTab("ai"), {
+            icon: <Bot className="h-3.5 w-3.5" />,
+          })}
+          {navBtn("messages", "Messages", attorneyTab === "messages", () => setAttorneyTab("messages"), {
+            icon: <MessageSquare className="h-3.5 w-3.5" />,
+            count: wsCounts.questions || undefined,
+          })}
+        </>
+      );
+    }
+
+    if (mode === "admin" && currentUser.role === "admin") {
+      return (
+        <>
+          {navSec("Operations")}
+          {navBtn("cases", "All Cases", adminTab === "cases", () => setAdminTab("cases"), {
+            icon: <FolderOpen className="h-3.5 w-3.5" />,
+            count: queue.length,
+          })}
+          {navBtn("users", "Users & Roles", adminTab === "users", () => setAdminTab("users"), {
+            icon: <Users className="h-3.5 w-3.5" />,
+          })}
+
+          {navSec("Revenue")}
+          {navBtn("purchases", "Purchases", adminTab === "purchases", () => setAdminTab("purchases"), {
+            icon: <CreditCard className="h-3.5 w-3.5" />,
+          })}
+          {navBtn("sales", "Sales Pipeline", adminTab === "sales", () => setAdminTab("sales"), {
+            icon: <TrendingUp className="h-3.5 w-3.5" />,
+          })}
+
+          {navSec("Service")}
+          {navBtn("support", "Support", adminTab === "support", () => setAdminTab("support"), {
+            icon: <Headphones className="h-3.5 w-3.5" />,
+          })}
+          {navBtn("network", "Attorney Network", adminTab === "network", () => setAdminTab("network"), {
+            icon: <Scale className="h-3.5 w-3.5" />,
+          })}
+
+          {navSec("Governance")}
+          {navBtn("security", "Security Audit Log", adminTab === "security", () => setAdminTab("security"), {
+            icon: <ShieldCheck className="h-3.5 w-3.5" />,
+          })}
+          {navBtn("telemetry", "Pilot Telemetry", adminTab === "telemetry", () => setAdminTab("telemetry"), {
+            icon: <Activity className="h-3.5 w-3.5" />,
+          })}
+        </>
+      );
+    }
+
+    // Default Dashboard / Intake sidebar
+    return (
+      <>
+        {navSec(isAttorneyTheme ? "Practice" : "Workspace")}
+        {navBtn("dashboard", "Dashboard", mode === "dashboard", () => setMode("dashboard"), {
+          icon: <LayoutDashboard className="h-3.5 w-3.5" />,
+          count:
+            currentUser.role === "admin"
+              ? queue.filter((q) => q.matter.ownerUserId === currentUser.id).length
+              : queue.length,
+        })}
+        {navBtn("intake", "New Case", mode === "intake", () => {
+          setReturnMode("dashboard");
+          setMode("intake");
+        }, {
+          icon: <FilePlus2 className="h-3.5 w-3.5" />,
+        })}
+
+        {queue.length > 0 && (
+          <>
+            {navSec("Recent Matters")}
+            {queue.slice(0, 5).map((q) =>
+              navBtn(
+                `matter-${q.matter.id}`,
+                q.matter.title,
+                activeMatterId === q.matter.id && mode === "attorney",
+                () =>
+                  void openMatter(
+                    q.matter.id,
+                    currentUser.role === "admin" ? "admin" : "dashboard"
+                  ),
+                { icon: <Briefcase className="h-3.5 w-3.5" /> }
+              )
+            )}
+          </>
+        )}
+
+        {navSec("Account")}
+        {navBtn("settings", "Account & Settings", false, () => setAccountOpen(true), {
+          icon: <Settings className="h-3.5 w-3.5" />,
+        })}
+      </>
+    );
+  }
+
+  // Clients can't change this any more, so an old choice must not stick.
+  const isCompactMode = !isClient && Boolean(currentUser.preferences?.compactMode);
+  const isReducedMotion = Boolean(currentUser.preferences?.reducedMotion);
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#02050B] text-[#F2F6FF]">
-      {/* Sticky Executive Brand Navigation */}
-      <header className="sticky top-0 z-40 border-b border-sky-400/15 bg-[#02050B]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+    <div
+      className={`lot-scope lot-shell ${themeClass}${isClient ? " cp-shell" : ""}${
+        sidebarPinned && !isClient ? " sidebar-pinned" : ""
+      }${isCompactMode ? " lot-compact" : ""}${
+        isReducedMotion ? " lot-reduced-motion" : ""
+      }`}
+    >
+      {isClient ? (
+        <ClientTopbar
+          user={currentUser}
+          initials={getInitials(currentUser.fullName)}
+          showBackToCases={mode !== "dashboard"}
+          messages={
+            mode === "attorney" && workspace && wsCounts
+              ? {
+                  unanswered: wsCounts.questions,
+                  active: clientTab === "messages",
+                  onOpen: () => setClientTab("messages"),
+                }
+              : undefined
+          }
+          onGoToCases={() => setMode("dashboard")}
+          onOpenAccount={() => setAccountOpen(true)}
+          onSignOut={() => void handleSignOut()}
+        />
+      ) : (
+        <>
+      {/* Sticky 58px frosted topbar */}
+      <header className="lot-topbar">
+        <button
+          type="button"
+          className="lot-menu-btn"
+          aria-label="Toggle navigation"
+          onClick={() => setSidebarOpen((p) => !p)}
+        >
+          <span />
+          <span />
+          <span />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMode(currentUser.role === "admin" ? "admin" : "dashboard");
+            setSidebarOpen(false);
+          }}
+          className="lot-brand"
+          title="Go to dashboard"
+        >
+          <BrandLockup size="md" />
+        </button>
+
+        {isAttorneyTheme && <span className="lot-role-tag pro">PRO</span>}
+        {currentUser.role === "admin" && (
+          <span className="lot-role-tag admin">ADMIN</span>
+        )}
+
+        <div className="ml-auto flex items-center gap-2.5">
+          {queue.length > 1 && mode === "attorney" && (
+            <div ref={matterMenuRef} className="relative hidden sm:block">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={matterMenuOpen}
+                aria-label="Switch active matter"
+                onClick={() => setMatterMenuOpen((v) => !v)}
+                className="lot-matter-select inline-flex items-center gap-2 hover:border-[#00A8FF]"
+              >
+                <span className="max-w-[230px] truncate">
+                  {queue.find((q) => q.matter.id === activeMatterId)?.matter.title ||
+                    "Switch matter"}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 shrink-0 text-[#93A6C7] transition-transform duration-200 ${
+                    matterMenuOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {matterMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Switch active matter"
+                  className="ja-dropdown-in absolute right-0 z-50 mt-1.5 w-72 max-h-80 overflow-y-auto rounded-xl border border-sky-400/30 bg-[#061329] p-1.5 shadow-2xl"
+                >
+                  {queue.map((q) => {
+                    const isCurrent = q.matter.id === activeMatterId;
+                    return (
+                      <button
+                        key={q.matter.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMatterMenuOpen(false);
+                          void openMatter(q.matter.id, returnMode);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-[#081C38] ${
+                          isCurrent ? "font-semibold text-[#00A8FF]" : "text-slate-200"
+                        }`}
+                      >
+                        <span className="truncate">{q.matter.title}</span>
+                        {isCurrent && (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-[#00A8FF]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {currentUser.role === "admin" && (
+            <div
+              role="group"
+              aria-label="Admin workspace mode"
+              className="inline-flex rounded-md border border-[rgba(130,170,255,0.22)] bg-[#061329] p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setReturnMode("admin");
+                  setMode("admin");
+                }}
+                className={`lot-mono inline-flex items-center gap-1 rounded px-2.5 py-1 text-[10px] uppercase tracking-[0.08em] transition-colors ${
+                  mode === "admin"
+                    ? "bg-[#087CFF] text-white"
+                    : "text-[#93A6C7] hover:text-white"
+                }`}
+              >
+                <Shield className="h-3 w-3" />
+                <span className="hidden sm:inline">Admin View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReturnMode("dashboard");
+                  setMode("dashboard");
+                }}
+                className={`lot-mono rounded px-2.5 py-1 text-[10px] uppercase tracking-[0.08em] transition-colors ${
+                  mode !== "admin"
+                    ? "bg-[#C9A45C] text-[#02050B]"
+                    : "text-[#93A6C7] hover:text-white"
+                }`}
+              >
+                <span className="hidden sm:inline">My Workspace</span>
+                <span className="sm:hidden">Cases</span>
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={() => setMode(currentUser.role === "admin" ? "admin" : "dashboard")}
-            className="flex items-center gap-3 text-left"
+            onClick={() => setAccountOpen(true)}
+            aria-label="Open account and site settings"
+            title={currentUser.fullName}
+            data-testid="account-portal-trigger"
+            className="lot-user-chip"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-[#087CFF] to-[#00A8FF] text-white shadow-md">
-              <Scale className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-display text-2xl font-extrabold uppercase tracking-wide text-white">
-                  Justice Amplified
-                </span>
-                <span className="hidden rounded border border-[#C9A45C]/40 bg-[#C9A45C]/10 px-2 py-0.5 font-mono-code text-[10px] uppercase tracking-wider text-[#C9A45C] sm:inline-block">
-                  LawOffice.Tech
-                </span>
-              </div>
-              <p className="text-[11px] text-[#93A6C7]">
-                Friendly, source-linked case files &amp; guided review
-              </p>
-            </div>
+            <span className="hidden max-w-[140px] truncate text-[12.5px] md:inline">
+              {currentUser.fullName}
+            </span>
+            <span className={`lot-avatar${isAttorneyTheme ? " gold" : ""}`}>
+              {currentUser.avatarDataUrl ? (
+                <img
+                  src={currentUser.avatarDataUrl}
+                  alt={currentUser.fullName}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                getInitials(currentUser.fullName)
+              )}
+            </span>
           </button>
-
-          {/* User & Account Settings Portal Trigger */}
-          <div className="flex flex-wrap items-center gap-2">
-            {currentUser.role === "admin" && (
-              <div
-                role="group"
-                aria-label="Admin workspace mode"
-                className="inline-flex rounded-lg border border-sky-400/25 bg-[#061329] p-0.5 text-xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReturnMode("admin");
-                    setMode("admin");
-                  }}
-                  className={`ja-btn inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold ${
-                    mode === "admin"
-                      ? "bg-[#C9A45C] text-[#02050B]"
-                      : "text-[#93A6C7] hover:text-white"
-                  }`}
-                >
-                  <Shield className="h-3 w-3" />
-                  Admin View
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReturnMode("dashboard");
-                    setMode("dashboard");
-                  }}
-                  className={`ja-btn rounded-md px-2.5 py-1 font-semibold ${
-                    mode === "dashboard"
-                      ? "bg-[#087CFF] text-white"
-                      : "text-[#93A6C7] hover:text-white"
-                  }`}
-                >
-                  My Workspace
-                </button>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => setAccountOpen(true)}
-              aria-label="Open account and site settings"
-              title={currentUser.fullName}
-              data-testid="account-portal-trigger"
-              className="ja-btn flex items-center gap-1.5 rounded-full border border-sky-400/25 bg-[#061329] py-1 pl-1 pr-2 text-left text-xs hover:border-[#00A8FF] hover:bg-[#081C38]"
-            >
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-sky-400/35 bg-gradient-to-br from-[#087CFF]/40 to-[#00A8FF]/30 text-[11px] font-bold text-white">
-                {currentUser.avatarDataUrl ? (
-                  <img
-                    src={currentUser.avatarDataUrl}
-                    alt={currentUser.fullName}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <span>{getInitials(currentUser.fullName)}</span>
-                )}
-              </div>
-              <ChevronDown className="h-3.5 w-3.5 text-[#93A6C7]" />
-            </button>
-          </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6">
+      {/* Mobile Drawer Backdrop */}
+      {sidebarOpen && (
+        <div
+          className="lot-sidebar-backdrop"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Collapsible Icon-Rail Sidebar (auto-expands on hover, pinnable) */}
+      <nav
+        className={`lot-sidebar${sidebarOpen ? " open" : ""}${
+          sidebarPinned ? " pinned" : ""
+        }`}
+        aria-label="Workspace navigation"
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            togglePin();
+            e.currentTarget.blur();
+          }}
+          aria-pressed={sidebarPinned}
+          aria-label={sidebarPinned ? "Unpin sidebar" : "Pin sidebar"}
+          title={sidebarPinned ? "Unpin sidebar (collapse to icons)" : "Pin sidebar open"}
+          className={`lot-pin-btn${sidebarPinned ? " active" : ""}`}
+        >
+          <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+            {sidebarPinned ? (
+              <PinOff className="h-3.5 w-3.5" />
+            ) : (
+              <Pin className="h-3.5 w-3.5" />
+            )}
+          </span>
+          <span className="lot-pin-label whitespace-nowrap">
+            {sidebarPinned ? "Unpin Sidebar" : "Pin Sidebar"}
+          </span>
+        </button>
+
+        {renderSidebar()}
+      </nav>
+        </>
+      )}
+
+      {/* Main Content + Footer Column */}
+      <div className="lot-content-col">
+      <main className="lot-main flex-1">
+        <div
+          key={
+            // Client tabs share state (open document, highlighted quote, chat),
+            // so changing tab must not remount the workspace.
+            isClient
+              ? mode === "attorney"
+                ? `case-${activeMatterId || "none"}`
+                : mode
+              : `${mode}-${adminTab}-${clientTab}-${attorneyTab}-${activeMatterId || "none"}`
+          }
+          className="lot-view-enter"
+        >
         {shellError && (
           <div
             role="alert"
-            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-100"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(255,107,107,0.4)] bg-[rgba(255,107,107,0.08)] px-4 py-2.5 text-[12.5px] text-[#FF6B6B]"
           >
             <span className="inline-flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-300" />
+              <AlertTriangle className="h-4 w-4 shrink-0" />
               {shellError.message}
             </span>
             <button
               type="button"
               onClick={shellError.retry}
-              className="inline-flex items-center gap-1 rounded border border-rose-300/40 bg-rose-900/60 px-2.5 py-1 font-semibold text-white hover:bg-rose-800/70"
+              className="lot-btn lot-btn-sm lot-btn-danger"
             >
               <RefreshCw className="h-3 w-3" />
               Retry Task
             </button>
           </div>
         )}
+
         {mode === "admin" && currentUser.role === "admin" && (
           <AdminView
             currentUser={currentUser}
             queue={queue}
             loadingQueue={loadingQueue}
+            activeTab={adminTab}
+            onTabChange={setAdminTab}
+            hideInlineTabs
             onStartNewCase={() => {
               setReturnMode("admin");
               setMode("intake");
             }}
-            onOpenCase={async (id) => {
-              setReturnMode("admin");
-              await loadMatterWorkspace(id);
-              setMode("attorney");
-            }}
+            onOpenCase={(id) => void openMatter(id, "admin")}
             onDeleteCase={handleDeleteCase}
             onRefreshQueue={() => refreshQueue()}
           />
@@ -345,15 +862,12 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
               user={currentUser}
               queue={queue}
               loading={loadingQueue}
+              loadFailed={Boolean(shellError)}
               onStartNewCase={() => {
                 setReturnMode("dashboard");
                 setMode("intake");
               }}
-              onOpenCase={async (id) => {
-                setReturnMode("dashboard");
-                await loadMatterWorkspace(id);
-                setMode("attorney");
-              }}
+              onOpenCase={(id) => openMatter(id, "dashboard")}
               onDeleteCase={handleDeleteCase}
             />
           ) : (
@@ -369,11 +883,7 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
                 setReturnMode("dashboard");
                 setMode("intake");
               }}
-              onOpenCase={async (id) => {
-                setReturnMode("dashboard");
-                await loadMatterWorkspace(id);
-                setMode("attorney");
-              }}
+              onOpenCase={(id) => void openMatter(id, "dashboard")}
               onDeleteCase={handleDeleteCase}
             />
           ))}
@@ -392,9 +902,9 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
         {mode === "attorney" && (
           <div>
             {loadingWorkspace && !workspace ? (
-              <div className="flex items-center justify-center rounded-xl border border-sky-400/20 bg-[#061329] p-16 text-sm text-[#93A6C7]">
-                <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#00A8FF]" />
-                Loading source-linked matter workspace...
+              <div className="lot-panel flex items-center justify-center p-16 text-[13.5px] text-[#93A6C7]">
+                <Loader2 className="mr-2.5 h-4 w-4 animate-spin text-[#00A8FF]" />
+                {isClient ? "Opening your case..." : "Loading source-linked matter workspace..."}
               </div>
             ) : workspace ? (
               (() => {
@@ -411,12 +921,17 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
                   <ClientWorkspace
                     workspace={workspace}
                     currentUserId={currentUser.id}
+                    cases={queue.map((q) => ({
+                      id: q.matter.id,
+                      title: q.matter.title,
+                    }))}
+                    switchingCase={loadingWorkspace}
+                    onSwitchCase={(id) => void openMatter(id, "dashboard")}
+                    activeTab={clientTab}
+                    onTabChange={setClientTab}
                     onWorkspaceUpdated={handleWorkspaceUpdated}
-                    onBackToDashboard={() => setMode(returnMode)}
-                    defaultShowTextLayer={
-                      currentUser.preferences?.defaultShowTextLayer ?? true
-                    }
-                    compactMode={currentUser.preferences?.compactMode ?? false}
+                    preferences={currentUser.preferences}
+                    onUpdatePreferences={saveUserPreferences}
                   />
                 ) : (
                   <AttorneyWorkspace
@@ -425,80 +940,77 @@ export function AppShell({ user, initialMatterId }: AppShellProps) {
                     currentUserId={currentUser.id}
                     isAdminOversight={isAdminOversight}
                     ownerLabel={ownerLabel}
+                    activeTab={attorneyTab}
+                    onTabChange={setAttorneyTab}
+                    hideInlineTabs
                     onWorkspaceUpdated={handleWorkspaceUpdated}
                     onBackToDashboard={() => setMode(returnMode)}
                     defaultShowTextLayer={
                       currentUser.preferences?.defaultShowTextLayer ?? true
                     }
                     compactMode={currentUser.preferences?.compactMode ?? false}
+                    preferences={currentUser.preferences}
+                    onUpdatePreferences={saveUserPreferences}
                   />
                 );
               })()
             ) : (
-              <div className="rounded-xl border border-sky-400/20 bg-[#061329] p-12 text-center text-sm text-[#93A6C7]">
-                No matters selected. Go to{" "}
+              <div className="lot-empty-card">
+                <div className="big">No matter selected</div>
+                <p>Start a new case to upload files and folders into a private workspace.</p>
                 <button
                   type="button"
                   onClick={() => setMode("intake")}
-                  className="text-[#00A8FF] underline"
+                  className="lot-btn lot-btn-primary mt-5"
                 >
-                  New Case
-                </button>{" "}
-                to upload files and folders.
+                  Start New Case
+                </button>
               </div>
             )}
           </div>
         )}
+        </div>
       </main>
 
-      <footer className="border-t border-sky-400/15 bg-[#02050B]/95">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 text-[11px] text-[#93A6C7] sm:px-6">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-semibold text-white">Justice Amplified</span>
-            <span className="hidden text-sky-400/40 sm:inline">·</span>
-            <span className="font-mono-code text-[10px] uppercase tracking-wider text-[#C9A45C]">
-              LawOffice.Tech
-            </span>
-            <span className="hidden text-sky-400/40 md:inline">·</span>
-            <span>
-              Built to make case prep easier — always double-check key quotes against your original files before filing.
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            {currentUser.organization && (
-              <span className="hidden text-[#93A6C7] sm:inline">
-                {currentUser.organization}
-              </span>
-            )}
-            <Link
-              href="/"
-              className="ja-btn inline-flex items-center gap-1 rounded px-2 py-1 text-[#93A6C7] hover:bg-[#081C38] hover:text-white"
-            >
-              JusticeAmplified.com
-            </Link>
-            <button
-              type="button"
-              onClick={() => setAccountOpen(true)}
-              className="ja-btn inline-flex items-center gap-1 rounded px-2 py-1 text-[#00A8FF] hover:bg-[#081C38]"
-            >
-              <Settings className="h-3 w-3" />
-              Account &amp; Settings
-            </button>
-          </div>
-        </div>
+      <footer className="lot-footer">
+        <span>
+          {currentUser.role === "admin"
+            ? "Internal operations console. Cross-account actions are recorded in the audit log."
+            : isAttorneyTheme
+            ? "Independent attorneys. Engagements under your own terms and conflicts process."
+            : "Technology and legal-information tools, not legal advice."}
+        </span>
+        <span className="flex items-center gap-3">
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/terms">Terms</Link>
+          {currentUser.role !== "admin" && (
+            <Link href="/#legal">Disclosures</Link>
+          )}
+          <Link href="/">lawoffice.tech</Link>
+        </span>
       </footer>
+      </div>
 
-      {/* Mounted only while open, so each open starts from the saved values
-          rather than edits left over from a cancelled session. */}
-      {accountOpen && (
-        <AccountPortalModal
-          open
-          user={currentUser}
-          onClose={() => setAccountOpen(false)}
-          onUserUpdated={(updated) => setCurrentUser(updated)}
-          onSignOut={handleSignOut}
-        />
-      )}
+      {accountOpen &&
+        (isClient ? (
+          <ClientSettingsModal
+            user={currentUser}
+            connectionMessage={connectionMessage}
+            onClose={() => {
+              setAccountOpen(false);
+              setConnectionMessage(undefined);
+            }}
+            onUserUpdated={setCurrentUser}
+          />
+        ) : (
+          <AccountPortalModal
+            open
+            user={currentUser}
+            onClose={() => setAccountOpen(false)}
+            onUserUpdated={(updated) => setCurrentUser(updated)}
+            onSignOut={handleSignOut}
+          />
+        ))}
     </div>
   );
 }

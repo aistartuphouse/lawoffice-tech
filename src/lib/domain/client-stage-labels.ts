@@ -58,3 +58,11 @@ export function getClientStageDisplay(stage: MatterStage): ClientStageDisplay {
     }
   );
 }
+
+/** Status colour for client-facing badges; matches the `.lot-chip` tones. */
+export function getClientStageTone(stage: MatterStage): "ok" | "warn" | "ai" | "" {
+  if (stage === "accepted") return "ok";
+  if (stage === "client_clarification" || stage === "escalated_urgent") return "warn";
+  if (stage === "declined") return "";
+  return "ai";
+}

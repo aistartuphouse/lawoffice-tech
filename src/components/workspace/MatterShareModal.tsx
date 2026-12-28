@@ -119,9 +119,9 @@ export function MatterShareModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="ja-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="ja-backdrop-in lot-modal-wrap z-50"
     >
-      <div className="ja-modal-in w-full max-w-md rounded-2xl border border-sky-400/25 bg-[#061329] p-5 text-[#F2F6FF] shadow-2xl">
+      <div className="ja-modal-in lot-modal max-w-md p-5 text-[#F2F6FF]">
         <div className="flex items-start justify-between gap-3 border-b border-sky-400/15 pb-3">
           <div className="min-w-0">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-white">

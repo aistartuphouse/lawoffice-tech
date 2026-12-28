@@ -20,6 +20,7 @@
   "type": "module",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
+    "@google-cloud/cloud-sql-connector": "^1.13.2",
     "@google-cloud/storage": "^9.0.0",
     "@google/genai": "^3.6.1",
     "@vercel/oidc": "^6.0.0",

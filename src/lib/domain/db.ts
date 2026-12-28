@@ -8,6 +8,9 @@ import {
   createLocalSqliteClient,
   createPostgresClient,
   getDataDir,
+  resolveCloudSqlAuthType,
+  resolveCloudSqlIpType,
+  type CloudSqlConnectionInput,
   type DbClient,
   type SqlValue,
 } from "./db-client";
@@ -66,7 +69,7 @@ const globalForDb = globalThis as unknown as {
  * on globalThis and survives dev hot reloads, so without this a running server
  * would keep using the old schema until restarted.
  */
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 12;
 
 async function ensureColumns(
   db: DbClient,
@@ -241,6 +244,8 @@ async function initSchema(db: DbClient) {
       full_name TEXT NOT NULL,
       role TEXT NOT NULL,
       organization TEXT,
+      phone TEXT,
+      address TEXT,
       avatar_data_url TEXT,
       preferences_json TEXT,
       password_hash TEXT NOT NULL,
@@ -343,7 +348,32 @@ async function initSchema(db: DbClient) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS oauth_accounts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      provider_user_id TEXT NOT NULL,
+      provider_email TEXT,
+      provider_name TEXT,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      UNIQUE (provider, provider_user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS oauth_states (
+      state_hash TEXT PRIMARY KEY,
+      tx_id_hash TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      intent TEXT NOT NULL DEFAULT 'login',
+      link_user_id TEXT,
+      code_verifier TEXT NOT NULL,
+      next_path TEXT NOT NULL DEFAULT '/portal',
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash);
+    CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user_id ON oauth_accounts(user_id);
     CREATE INDEX IF NOT EXISTS idx_deadlines_matter_date ON matter_deadlines(matter_id, due_date);
     CREATE INDEX IF NOT EXISTS idx_chat_matter_user ON matter_chat_messages(matter_id, user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_drafts_matter_updated ON matter_drafts(matter_id, updated_at);
@@ -390,6 +420,8 @@ async function initSchema(db: DbClient) {
   ]);
 
   await ensureColumns(db, "users", [
+    { column: "phone", definition: "TEXT" },
+    { column: "address", definition: "TEXT" },
     { column: "avatar_data_url", definition: "TEXT" },
     { column: "preferences_json", definition: "TEXT" },
   ]);
@@ -409,11 +441,9 @@ async function initSchema(db: DbClient) {
   ]);
 }
 
-function resolveConnectionTarget(): {
-  key: string;
-  mode: "postgres" | "local";
-  urlOrPath: string;
-} {
+function resolveConnectionTarget():
+  | { key: string; mode: "local"; urlOrPath: string }
+  | { key: string; mode: "postgres"; target: string | CloudSqlConnectionInput } {
   // Explicit JA_DB_PATH always stays local (keeps unit tests isolated even if DATABASE_URL is set).
   const explicitLocal = process.env.JA_DB_PATH?.trim();
   if (explicitLocal) {
@@ -430,11 +460,51 @@ function resolveConnectionTarget(): {
     process.env.POSTGRES_URL?.trim() ||
     process.env.POSTGRES_PRISMA_URL?.trim() ||
     process.env.POSTGRES_URL_NON_POOLING?.trim();
+
+  const cloudSqlConnectionName = process.env.CLOUD_SQL_CONNECTION_NAME?.trim();
+  if (cloudSqlConnectionName) {
+    const user =
+      process.env.CLOUD_SQL_USER?.trim() || process.env.PGUSER?.trim();
+    const database =
+      process.env.CLOUD_SQL_DATABASE?.trim() || process.env.PGDATABASE?.trim();
+    const ipType = resolveCloudSqlIpType();
+    const authType = resolveCloudSqlAuthType();
+    const hasExplicitCloudSqlPassword =
+      process.env.CLOUD_SQL_PASSWORD !== undefined ||
+      process.env.PGPASSWORD !== undefined;
+    // Prefer DATABASE_URL when set; avoid pulling credentials from leftover SUPABASE_DB_URL
+    // if explicit Cloud SQL user/password vars were provided.
+    const credentialUrl =
+      process.env.DATABASE_URL?.trim() ||
+      (!user && !hasExplicitCloudSqlPassword ? postgresUrl : undefined);
+
+    return {
+      key: [
+        "cloudsql",
+        cloudSqlConnectionName,
+        ipType,
+        authType,
+        user || "",
+        database || "",
+        credentialUrl || "",
+      ].join(":"),
+      mode: "postgres",
+      target: {
+        instanceConnectionName: cloudSqlConnectionName,
+        connectionString: credentialUrl,
+        user,
+        database,
+        ipType,
+        authType,
+      },
+    };
+  }
+
   if (postgresUrl) {
     return {
       key: `postgres:${postgresUrl}`,
       mode: "postgres",
-      urlOrPath: postgresUrl,
+      target: postgresUrl,
     };
   }
 
@@ -474,7 +544,7 @@ export async function getDb(): Promise<DbClient> {
   const initPromise = (async () => {
     const db =
       target.mode === "postgres"
-        ? await createPostgresClient(target.urlOrPath)
+        ? await createPostgresClient(target.target)
         : await createLocalSqliteClient(target.urlOrPath);
     await initSchema(db);
     globalForDb.__jaDb = db;
@@ -2420,10 +2490,14 @@ export function mapUserRow(r: Record<string, unknown>): UserAccount {
     fullName: String(r.full_name),
     role: String(r.role) as UserRole,
     organization: r.organization ? String(r.organization) : undefined,
+    phone: r.phone ? String(r.phone) : undefined,
+    address: r.address ? String(r.address) : undefined,
     avatarDataUrl: r.avatar_data_url ? String(r.avatar_data_url) : undefined,
     preferences: r.preferences_json
       ? JSON.parse(String(r.preferences_json))
       : undefined,
+    hasPassword:
+      Boolean(r.password_hash) && String(r.password_algo || "") !== "oauth-only",
     isActive: Boolean(r.is_active),
     createdAt: String(r.created_at),
     lastLoginAt: r.last_login_at ? String(r.last_login_at) : undefined,

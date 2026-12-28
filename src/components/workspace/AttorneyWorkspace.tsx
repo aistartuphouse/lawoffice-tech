@@ -21,18 +21,22 @@ import {
   History,
   Loader2,
   MessageSquarePlus,
+  MoreHorizontal,
   Pencil,
   RefreshCw,
   Scale,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   UserPlus,
   X,
 } from "lucide-react";
 import type {
+  AttorneyWorkspaceTab,
   ExtractedFact,
   MatterWorkspace,
   SourceQuoteAnchor,
+  UserPreferences,
   UserRole,
   VerificationStatus,
 } from "@/lib/domain/types";
@@ -47,7 +51,10 @@ import { DeadlineCalendarTab } from "./DeadlineCalendarTab";
 import { DraftingStudioTab } from "./DraftingStudioTab";
 import { MatterChatBox } from "./MatterChatBox";
 import { FileIndexModal } from "./FileIndexModal";
+import { DocumentsVaultView } from "./DocumentsVaultView";
 import { MatterShareModal } from "./MatterShareModal";
+import { PlaceholderTab } from "@/components/shared/PlaceholderTab";
+import { MessageSquare } from "lucide-react";
 
 const AUDIT_ACTOR_LABELS: Record<string, string> = {
   ai_pipeline: "AI",
@@ -63,22 +70,21 @@ interface AttorneyWorkspaceProps {
   currentUserId?: string;
   isAdminOversight?: boolean;
   ownerLabel?: string;
+  activeTab?: AttorneyTab;
+  onTabChange?: (tab: AttorneyTab) => void;
+  hideInlineTabs?: boolean;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
   onBackToDashboard?: () => void;
   defaultShowTextLayer?: boolean;
   compactMode?: boolean;
+  preferences?: UserPreferences;
+  onUpdatePreferences?: (patch: Partial<UserPreferences>) => void;
 }
 
-type LeftTab =
-  | "brief"
-  | "drafting"
-  | "strategy"
-  | "next_steps"
-  | "elements"
-  | "timeline"
-  | "deadlines"
-  | "calendar"
-  | "audit";
+export type AttorneyTab = AttorneyWorkspaceTab;
+
+type IssueSubTab = "elements" | "brief" | "audit" | "strategy";
+type TaskSubTab = "deadlines" | "calendar" | "next_steps";
 
 function daysBetweenIso(a: string, b: string): number | null {
   const pa = a.slice(0, 10).split("-").map(Number);
@@ -166,17 +172,30 @@ export function AttorneyWorkspace({
   currentUserId,
   isAdminOversight = false,
   ownerLabel,
+  activeTab: controlledTab,
+  onTabChange,
+  hideInlineTabs = false,
   onWorkspaceUpdated,
   onBackToDashboard,
   defaultShowTextLayer = true,
   compactMode = false,
+  preferences,
+  onUpdatePreferences,
 }: AttorneyWorkspaceProps) {
   const isReviewer =
     userRole === "attorney" || userRole === "staff" || userRole === "admin";
   const { matter, documents, pagesByDocument, facts, elements, contradictions, questions, auditEvents, metrics } =
     workspace;
 
-  const [activeTab, setActiveTab] = useState<LeftTab>("brief");
+  const [internalTab, setInternalTab] = useState<AttorneyTab>("packet");
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (next: AttorneyTab) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
+  const [issueSubTab, setIssueSubTab] = useState<IssueSubTab>("elements");
+  const [taskSubTab, setTaskSubTab] = useState<TaskSubTab>("deadlines");
+  const [docViewerOpen, setDocViewerOpen] = useState(false);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(
     documents[0]?.id || null
   );
@@ -195,13 +214,34 @@ export function AttorneyWorkspace({
   const [askQuestionText, setAskQuestionText] = useState("");
   const [clientAnswers, setClientAnswers] = useState<Record<string, string>>({});
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [showPartyDetails, setShowPartyDetails] = useState(false);
+  const [contradictionsOpen, setContradictionsOpen] = useState(false);
+  const [factsOpen, setFactsOpen] = useState(false);
   const [fileIndexOpen, setFileIndexOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [timelineOrder, setTimelineOrder] = useState<"asc" | "desc">("asc");
+  const [timelineOrder, setTimelineOrder] = useState<"asc" | "desc">(
+    preferences?.defaultTimelineOrder ?? "asc"
+  );
   const [timelineCategory, setTimelineCategory] = useState<string>("all");
-  const [showUndatedInTimeline, setShowUndatedInTimeline] = useState(false);
+  const [showUndatedInTimeline, setShowUndatedInTimeline] = useState(
+    preferences?.defaultShowUndatedInTimeline ?? false
+  );
+
+  useEffect(() => {
+    if (preferences?.defaultTimelineOrder) {
+      setTimelineOrder(preferences.defaultTimelineOrder);
+    }
+  }, [preferences?.defaultTimelineOrder]);
+
+  useEffect(() => {
+    if (preferences?.defaultShowUndatedInTimeline !== undefined) {
+      setShowUndatedInTimeline(preferences.defaultShowUndatedInTimeline);
+    }
+  }, [preferences?.defaultShowUndatedInTimeline]);
   const [calendarFocusDate, setCalendarFocusDate] = useState<string | undefined>(undefined);
   const aiMenuRef = useRef<HTMLDivElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const lastLoggedFailureKeyRef = useRef<string>("");
 
   // Attorney review effort is still measured (sent with each review action
@@ -217,6 +257,10 @@ export function AttorneyWorkspace({
     setFileIndexOpen(false);
     setShareOpen(false);
     setAiMenuOpen(false);
+    setMoreMenuOpen(false);
+    setShowPartyDetails(false);
+    setContradictionsOpen(false);
+    setFactsOpen(false);
     lastSavedTickRef.current = Date.now();
   }, [matter.id]);
 
@@ -342,6 +386,8 @@ export function AttorneyWorkspace({
     setSelectedDocId(anchor.documentId);
     setSelectedPage(anchor.pageNumber);
     setActiveAnchor(anchor);
+    setDocViewerOpen(true);
+    setActiveTab("documents");
   }
 
   async function updateMatterDecision(patch: Record<string, unknown>, key: string) {
@@ -525,15 +571,19 @@ export function AttorneyWorkspace({
   }
 
   useEffect(() => {
-    if (!aiMenuOpen) return;
+    if (!aiMenuOpen && !moreMenuOpen) return;
     const onPointer = (e: MouseEvent) => {
       if (aiMenuOpen && !aiMenuRef.current?.contains(e.target as Node)) {
         setAiMenuOpen(false);
+      }
+      if (moreMenuOpen && !moreMenuRef.current?.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setAiMenuOpen(false);
+        setMoreMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", onPointer);
@@ -542,7 +592,7 @@ export function AttorneyWorkspace({
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [aiMenuOpen]);
+  }, [aiMenuOpen, moreMenuOpen]);
 
   function triggerAiAction(payload: Record<string, unknown>, actionKey: string) {
     setAiMenuOpen(false);
@@ -756,26 +806,33 @@ export function AttorneyWorkspace({
           )}
         </div>
 
-        {isAsking && (
-          <div className="ja-panel-in mt-2.5 flex flex-col gap-2 rounded-md border border-purple-400/35 bg-purple-950/35 p-2.5 sm:flex-row">
-            <input
-              value={askQuestionText}
-              onChange={(e) => setAskQuestionText(e.target.value)}
-              className="flex-1 rounded border border-purple-400/40 bg-[#02050B] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() =>
-                updateFactStatus(f.id, "needs_client_clarification", {
-                  clarificationQuestion: askQuestionText,
-                })
-              }
-              className="rounded bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-500"
-            >
-              Send Question
-            </button>
+        <div
+          aria-hidden={!isAsking}
+          className={`lot-accordion${isAsking ? " open" : ""}`}
+        >
+          <div className="lot-accordion-inner">
+            <div className="mt-2.5 flex flex-col gap-2 rounded-md border border-purple-400/35 bg-purple-950/35 p-2.5 sm:flex-row">
+              <input
+                tabIndex={isAsking ? 0 : -1}
+                value={askQuestionText}
+                onChange={(e) => setAskQuestionText(e.target.value)}
+                className="flex-1 rounded border border-purple-400/40 bg-[#02050B] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+              />
+              <button
+                type="button"
+                tabIndex={isAsking ? 0 : -1}
+                onClick={() =>
+                  updateFactStatus(f.id, "needs_client_clarification", {
+                    clarificationQuestion: askQuestionText,
+                  })
+                }
+                className="rounded bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-500"
+              >
+                Send Question
+              </button>
+            </div>
           </div>
-        )}
+        </div>
       </div>
     );
   }
@@ -806,28 +863,33 @@ export function AttorneyWorkspace({
               aria-expanded={showScanDetails}
               className="ja-btn inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-400/25 bg-[#02050B]/70 px-2.5 py-1 text-[11px] font-medium text-[#00A8FF] hover:border-[#00A8FF]"
             >
-              {showScanDetails ? (
-                <ChevronDown className="h-3.5 w-3.5 transition-transform duration-200" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5 transition-transform duration-200" />
-              )}
+              <ChevronRight
+                className={`h-3.5 w-3.5 transition-transform duration-300 ${
+                  showScanDetails ? "rotate-90" : "rotate-0"
+                }`}
+              />
               {showScanDetails ? "Hide details" : "Details"}
             </button>
           </div>
-          {showScanDetails && (
-            <div className="ja-panel-in mt-2.5 rounded-lg border border-sky-400/20 bg-[#02050B]/70 px-3 py-2 text-[11px] text-[#93A6C7]">
-              <p className="ja-wrap">
-                <strong className="text-slate-200">Current step:</strong>{" "}
-                {analysisJob.phase}
-              </p>
-              <p className="mt-0.5">
-                Started at {new Date(analysisJob.startedAt).toLocaleTimeString()}
-                {analysisJob.queuedRuns > 0
-                  ? ` · ${analysisJob.queuedRuns} more batch(es) queued`
-                  : ""}
-              </p>
+          <div
+            aria-hidden={!showScanDetails}
+            className={`lot-accordion${showScanDetails ? " open" : ""}`}
+          >
+            <div className="lot-accordion-inner">
+              <div className="mt-2.5 rounded-lg border border-sky-400/20 bg-[#02050B]/70 px-3 py-2 text-[11px] text-[#93A6C7]">
+                <p className="ja-wrap">
+                  <strong className="text-slate-200">Current step:</strong>{" "}
+                  {analysisJob.phase}
+                </p>
+                <p className="mt-0.5">
+                  Started at {new Date(analysisJob.startedAt).toLocaleTimeString()}
+                  {analysisJob.queuedRuns > 0
+                    ? ` · ${analysisJob.queuedRuns} more batch(es) queued`
+                    : ""}
+                </p>
+              </div>
             </div>
-          )}
+          </div>
         </div>
       )}
 
@@ -847,63 +909,63 @@ export function AttorneyWorkspace({
         </div>
       )}
 
-      {/* Top Trust, Conflict & Urgency Executive Bar */}
-      <div className="min-w-0 rounded-xl border border-sky-400/25 bg-[#061329] p-4 shadow-lg">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {onBackToDashboard && (
-                <button
-                  type="button"
-                  onClick={onBackToDashboard}
-                  className="ja-btn inline-flex items-center gap-1.5 rounded-lg border border-sky-400/25 bg-[#02050B]/80 px-2.5 py-1 text-xs font-medium text-[#F2F6FF] hover:border-[#00A8FF] hover:text-white"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5 text-[#00A8FF]" />
-                  Back to Dashboard
-                </button>
-              )}
-              <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 font-mono-code text-[11px] font-semibold uppercase text-[#00A8FF]">
-                {matter.stage.replace(/_/g, " ")}
-              </span>
-              <span
-                className={`rounded-full px-2.5 py-0.5 font-mono-code text-[11px] font-semibold uppercase ${
-                  matter.conflictStatus === "clear"
-                    ? "bg-emerald-500/20 text-emerald-300"
-                    : "bg-amber-500/25 text-amber-200"
-                }`}
-              >
-                Conflict: {matter.conflictStatus.replace(/_/g, " ")}
-              </span>
-              {matter.urgency === "critical_deadline" && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 px-2.5 py-0.5 font-mono-code text-[11px] font-semibold uppercase text-rose-200">
-                  <ShieldAlert className="h-3 w-3" />
-                  Urgent Deadline: {matter.hardDeadlineDate}
-                </span>
-              )}
+      {/* Case Packet Header — shown only on Case Packet tab so every other tab is a clean full-page view */}
+      {activeTab === "packet" && (
+        <div className="lot-panel min-w-0 p-5">
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  {onBackToDashboard && (
+                    <button
+                      type="button"
+                      onClick={onBackToDashboard}
+                      className="lot-btn lot-btn-ghost lot-btn-sm"
+                    >
+                      <ArrowLeft className="h-3 w-3" />
+                      Back
+                    </button>
+                  )}
+                  <span className="lot-chip ai">
+                    {matter.stage.replace(/_/g, " ")}
+                  </span>
+                  <span
+                    className={`lot-chip${
+                      matter.conflictStatus === "clear" ? " ok" : " warn"
+                    }`}
+                  >
+                    Conflict: {matter.conflictStatus.replace(/_/g, " ")}
+                  </span>
+                  {matter.urgency === "critical_deadline" && (
+                    <span className="lot-chip bad">
+                      Urgent: {matter.hardDeadlineDate}
+                    </span>
+                  )}
+                </div>
+                <h2 className="lot-display mt-3 text-[clamp(26px,3.2vw,36px)] font-bold uppercase leading-tight tracking-[0.02em] text-white">
+                  {matter.title}
+                </h2>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-[#93A6C7]">
+                  Client: <strong className="text-white">{matter.clientName}</strong>
+                  {matter.clientEmail ? ` (${matter.clientEmail})` : ""} · Opposing:{" "}
+                  <strong className="text-white">{matter.opposingParty}</strong> ·{" "}
+                  {matter.disputeType} · Jurisdiction: <strong className="text-white">{matter.jurisdiction}</strong> ·{" "}
+                  <span className="whitespace-nowrap">
+                    Claimed: <strong className="text-white">{formatUsd(matter.claimedAmountCents)}</strong>
+                  </span>
+                </p>
+              </div>
             </div>
-            <h2 className="ja-wrap mt-2.5 text-xl font-bold text-white">{matter.title}</h2>
-            <p className="ja-wrap mt-2 text-xs leading-relaxed text-[#93A6C7]">
-              Client: <strong className="text-white">{matter.clientName}</strong>
-              {matter.clientEmail ? ` (${matter.clientEmail})` : ""} · Opposing:{" "}
-              <strong className="text-white">{matter.opposingParty}</strong> ·{" "}
-              {matter.disputeType} · Jurisdiction: <strong className="text-white">{matter.jurisdiction}</strong> ·{" "}
-              <span className="whitespace-nowrap">
-                Claimed: <strong className="text-white">{formatUsd(matter.claimedAmountCents)}</strong>
-              </span>
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5 border-t border-[rgba(130,170,255,0.14)] pt-4">
 
             <button
               type="button"
-              onClick={() => setFileIndexOpen(true)}
-              aria-expanded={fileIndexOpen}
-              className={`ja-btn inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                fileIndexOpen
-                  ? "border-[#00A8FF] bg-[#087CFF]/25 text-white"
-                  : "border-sky-400/30 bg-[#081C38] text-slate-200 hover:border-[#00A8FF] hover:text-white"
-              }`}
+              onClick={() => {
+                setDocViewerOpen(false);
+                setActiveTab("documents");
+              }}
+              className="lot-btn lot-btn-ghost"
             >
               <FolderCheck className="h-3.5 w-3.5 text-[#00A8FF]" />
               File Index ({documents.length})
@@ -913,7 +975,7 @@ export function AttorneyWorkspace({
               <button
                 type="button"
                 onClick={() => setShareOpen(true)}
-                className="ja-btn inline-flex items-center gap-1.5 rounded-lg border border-sky-400/30 bg-[#081C38] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#00A8FF] hover:text-white"
+                className="lot-btn lot-btn-ghost"
               >
                 <UserPlus className="h-3.5 w-3.5 text-[#00A8FF]" />
                 Share
@@ -931,7 +993,7 @@ export function AttorneyWorkspace({
                   Boolean(busyAction?.startsWith("ai-"))
                 }
                 onClick={() => setAiMenuOpen((v) => !v)}
-                className="ja-btn inline-flex items-center gap-1.5 rounded-lg border border-sky-400/30 bg-[#081C38] px-3 py-1.5 text-xs font-medium text-[#00A8FF] hover:border-[#00A8FF] disabled:opacity-50"
+                className="lot-btn lot-btn-ai"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${
@@ -949,7 +1011,7 @@ export function AttorneyWorkspace({
                   </span>
                 )}
                 <ChevronDown
-                  className={`h-3 w-3 text-slate-400 transition-transform duration-200 ${
+                  className={`h-3.5 w-3.5 text-[#93A6C7] transition-transform duration-200 ${
                     aiMenuOpen ? "rotate-180" : ""
                   }`}
                 />
@@ -1066,7 +1128,7 @@ export function AttorneyWorkspace({
                       "accept"
                     )
                   }
-                  className="ja-btn inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                  className="lot-btn lot-btn-success"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   Accept Matter
@@ -1074,46 +1136,117 @@ export function AttorneyWorkspace({
 
                 <button
                   type="button"
-                  disabled={busyAction === "decline"}
-                  onClick={() =>
-                    updateMatterDecision(
-                      {
-                        stage: "declined",
-                        actionLabel: "MATTER_DECLINED",
-                        decisionNote: "Attorney declined representation after triage/conflict review.",
-                      },
-                      "decline"
-                    )
-                  }
-                  className="ja-btn rounded-lg border border-rose-400/35 bg-rose-950/40 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-900/50"
+                  onClick={() => setShowPartyDetails((v) => !v)}
+                  aria-expanded={showPartyDetails}
+                  className={`lot-btn lot-btn-ghost${showPartyDetails ? " active" : ""}`}
                 >
-                  Decline
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Parties &amp; Attribution
                 </button>
+
+                <div ref={moreMenuRef} className="relative">
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={moreMenuOpen}
+                    onClick={() => setMoreMenuOpen((v) => !v)}
+                    className={`lot-btn lot-btn-ghost${moreMenuOpen ? " active" : ""}`}
+                    title="More matter actions"
+                  >
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                    More
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-[#93A6C7] transition-transform duration-200 ${
+                        moreMenuOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  {moreMenuOpen && (
+                    <div
+                      role="menu"
+                      className="ja-dropdown-in absolute right-0 z-30 mt-1.5 w-56 overflow-hidden rounded-xl border border-sky-400/30 bg-[#061329] p-1.5 shadow-2xl"
+                    >
+                      <a
+                        role="menuitem"
+                        href={`/api/matters/${matter.id}/export?type=intake`}
+                        onClick={() => setMoreMenuOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs text-slate-200 hover:bg-[#081C38]"
+                      >
+                        Download Intake Packet (PDF)
+                      </a>
+                      <a
+                        role="menuitem"
+                        href={`/api/matters/${matter.id}/export?type=binder`}
+                        onClick={() => setMoreMenuOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs text-slate-200 hover:bg-[#081C38]"
+                      >
+                        Download Court Binder (PDF)
+                      </a>
+                      <div className="my-1 border-t border-sky-400/15" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={busyAction === "decline"}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          void updateMatterDecision(
+                            {
+                              stage: "declined",
+                              actionLabel: "MATTER_DECLINED",
+                              decisionNote: "Attorney declined representation after triage/conflict review.",
+                            },
+                            "decline"
+                          );
+                        }}
+                        className="block w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-rose-300 hover:bg-rose-950/50 disabled:opacity-50"
+                      >
+                        Decline Matter
+                      </button>
+                    </div>
+                  )}
+                </div>
               </>
             ) : (
-              <span className="rounded-lg border border-[#C9A45C]/40 bg-[#C9A45C]/10 px-3 py-1.5 text-xs font-medium text-[#C9A45C]">
+              <span className="rounded-lg border border-[#C9A45C]/40 bg-[#C9A45C]/10 px-3 py-2 text-xs font-medium text-[#C9A45C]">
                 Client View · Counsel Reviews Approvals
               </span>
             )}
           </div>
         </div>
 
-        {/* Full width, so it is not squeezed by the action buttons beside the title. */}
-        <ClientRolePanel
-          matterId={matter.id}
-          assessment={matter.clientRole}
-          onWorkspaceUpdated={applyActionResult}
-          onInspectAnchor={inspectAnchor}
-        />
-
-        <OpposingPartyPanel
-          matterId={matter.id}
-          opposingParty={matter.opposingParty}
-          opposingAliases={matter.opposingAliases}
-          assessment={matter.opposingPartyAssessment}
-          onWorkspaceUpdated={applyActionResult}
-          onInspectAnchor={inspectAnchor}
-        />
+        {/* Progressive disclosure: surface unconfirmed AI party guesses immediately, tuck full role/alias tools under toggle */}
+        {(() => {
+          const partiesOpen =
+            showPartyDetails ||
+            (isReviewer &&
+              Boolean(matter.opposingPartyAssessment) &&
+              matter.opposingPartyAssessment?.source !== "user");
+          return (
+            <div
+              aria-hidden={!partiesOpen}
+              className={`lot-accordion${partiesOpen ? " open" : ""}`}
+            >
+              <div className="lot-accordion-inner">
+                <div className="mt-3.5 space-y-2 border-t border-[rgba(130,170,255,0.12)] pt-3.5">
+                  <ClientRolePanel
+                    matterId={matter.id}
+                    assessment={matter.clientRole}
+                    onWorkspaceUpdated={applyActionResult}
+                    onInspectAnchor={inspectAnchor}
+                  />
+                  <OpposingPartyPanel
+                    matterId={matter.id}
+                    opposingParty={matter.opposingParty}
+                    opposingAliases={matter.opposingAliases}
+                    assessment={matter.opposingPartyAssessment}
+                    onWorkspaceUpdated={applyActionResult}
+                    onInspectAnchor={inspectAnchor}
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 4 Trust Metric Pills */}
         <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -1285,95 +1418,240 @@ export function AttorneyWorkspace({
             </div>
           </div>
         )}
-      </div>
+        </div>
+      )}
 
-      {/* Full-Width Equal-Sized Workspace Navigation Tabs */}
-      <nav
-        aria-label="Case workspace sections"
-        className="grid w-full grid-cols-2 gap-1.5 rounded-xl border border-sky-400/20 bg-[#061329]/95 p-1.5 shadow-md sm:grid-cols-4 lg:grid-flow-col lg:auto-cols-fr"
-      >
-        {[
-          {
-            id: "brief" as LeftTab,
-            label: `Brief & Red Flags (${contradictions.length})`,
-            icon: AlertTriangle,
-          },
-          {
-            id: "timeline" as LeftTab,
-            label: `Case Timeline (${datedTimelineFacts.length})`,
-            icon: Clock,
-          },
-          {
-            id: "elements" as LeftTab,
-            label: `Elements (${elements.length})`,
-            icon: Scale,
-          },
-          {
-            id: "audit" as LeftTab,
-            label: `Q&A / Audit (${questions.length})`,
-            icon: HelpCircle,
-          },
-          {
-            id: "next_steps" as LeftTab,
-            label: `Next Legal Steps (${clientSteps.length})`,
-            icon: ClipboardCheck,
-          },
-          {
-            id: "deadlines" as LeftTab,
-            label: `Dates & Deadlines (${openDeadlinesCount})`,
-            icon: CalendarClock,
-          },
-          {
-            id: "calendar" as LeftTab,
-            label: "Calendar",
-            icon: Calendar,
-          },
-          {
-            id: "strategy" as LeftTab,
-            label: `Action Plan (${matter.legalPlan?.steps?.length || 0})`,
-            icon: Compass,
-          },
-          {
-            id: "drafting" as LeftTab,
-            label: `Drafts (${workspace.drafts?.length || 0})`,
-            icon: FileText,
-          },
-        ]
-          // The AI strategy plan is attorney work product; clients never see it.
-          .filter((t) => isReviewer || t.id !== "strategy")
-          .map((t) => {
-          const Icon = t.icon;
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              aria-pressed={active}
-              type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`ja-btn inline-flex min-w-0 w-full items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-semibold xl:text-xs ${
-                active
-                  ? "bg-gradient-to-r from-[#087CFF] to-[#00A8FF] text-white shadow-md shadow-[#087CFF]/25"
-                  : "text-[#93A6C7] hover:bg-[#081C38] hover:text-white"
-              }`}
-            >
-              <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-white" : "text-[#00A8FF]"}`} />
-              <span className="truncate">{t.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Full-Page View Headers (matching lawoffice-tech/main/attorney) */}
+      {activeTab === "issues" && (
+        <div className="lot-view-head mb-2">
+          <div>
+            <h1 className="lot-view-title">Issue Spotting.</h1>
+            <p className="lot-view-sub">
+              AI-flagged elements, contradictions, Q&amp;A audit, and strategy notes — verify against record citations.
+            </p>
+          </div>
+        </div>
+      )}
 
-      {/* Split-Pane Attorney Review Surface (Dark Theme Matching Executive Workspace) */}
-      <div className={`grid min-w-0 ${compactMode ? "gap-3 lg:grid-cols-12" : "gap-4 lg:grid-cols-12"}`}>
-        {/* Left Pane: Active Tab Content */}
-        <div
-          className={`flex min-w-0 flex-col overflow-hidden rounded-xl border border-sky-400/20 bg-[#061329] text-[#F2F6FF] shadow-lg lg:col-span-5 ${
-            compactMode ? "lg:h-[680px]" : "lg:h-[760px]"
-          }`}
-        >
-          <div key={activeTab} className="ja-fade-in min-w-0 flex-1 space-y-4 overflow-y-auto p-4">
-            {/* TAB 1: BRIEF & RED FLAGS */}
-            {activeTab === "brief" && (
+      {activeTab === "timeline" && (
+        <div className="lot-view-head mb-2">
+          <div>
+            <h1 className="lot-view-title">Timeline.</h1>
+            <p className="lot-view-sub">
+              Chronological event sequence extracted from {documents.length} uploaded document{documents.length === 1 ? "" : "s"}.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "documents" && (
+        <div className="lot-view-head mb-2">
+          <div>
+            <h1 className="lot-view-title">Documents.</h1>
+            <p className="lot-view-sub">
+              Client uploads, original files, and highlighted source quotes kept cleanly linked.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFileIndexOpen(true)}
+            className="lot-btn lot-btn-gold lot-btn-sm"
+          >
+            <FolderCheck className="h-3.5 w-3.5" />
+            File Index &amp; Upload ({documents.length})
+          </button>
+        </div>
+      )}
+
+      {activeTab === "tasks" && (
+        <div className="lot-view-head mb-2">
+          <div>
+            <h1 className="lot-view-title">Tasks &amp; Deadlines.</h1>
+            <p className="lot-view-sub">
+              Official dates, client suggestions, calendar view, and recommended legal steps.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "drafts" && (
+        <div className="lot-view-head mb-2">
+          <div>
+            <h1 className="lot-view-title">Drafts.</h1>
+            <p className="lot-view-sub">
+              Submittable legal work-product drafting studio with PDF, DOCX, and TXT export.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "ai" && (
+        <div className="space-y-4">
+          <div className="lot-view-head mb-2">
+            <div>
+              <h1 className="lot-view-title">AI Workspace.</h1>
+              <p className="lot-view-sub">
+                Grounded Q&amp;A over uploaded files with direct page citations.
+              </p>
+            </div>
+            <span className="lot-chip ai">AI, not a lawyer</span>
+          </div>
+          <div className="lot-verify-banner">
+            <span>!</span>
+            <span>
+              AI-generated summaries and citations are drafting aids to verify against original source documents — never a substitute for independent legal judgment.
+            </span>
+          </div>
+          <MatterChatBox
+            embedded
+            matterId={matter.id}
+            matterTitle={matter.title}
+            onInspectAnchor={inspectAnchor}
+          />
+        </div>
+      )}
+
+      {activeTab === "messages" && (
+        <PlaceholderTab
+          title="Messages"
+          badge="Coming Soon · No Live Data"
+          icon={MessageSquare}
+          description="Client communication kept clearly separated from AI notifications and internal work product."
+          plannedItems={[
+            "Direct matter-scoped client messaging threads",
+            "Clear separation between human counsel and AI notes",
+            "Timestamped read receipts for audit compliance",
+            "Email notifications tied to matter activity",
+          ]}
+          note="Use Issue Spotting → Q&A / Audit to track structured clarification questions today. Real-time messaging is not connected yet."
+        />
+      )}
+
+      {/* Full-Page Documents Vault (List first, expands to viewer on click) */}
+      {activeTab === "documents" && (
+        <DocumentsVaultView
+          matterId={matter.id}
+          documents={documents}
+          pagesByDocument={pagesByDocument}
+          selectedDocId={selectedDocId}
+          selectedPage={selectedPage}
+          activeAnchor={activeAnchor}
+          viewerOpen={docViewerOpen}
+          analysisRunning={analysisRunning}
+          analysisPhase={analysisJob?.phase}
+          defaultShowTextLayer={defaultShowTextLayer}
+          compactMode={compactMode}
+          showRetryScanButtons={isReviewer}
+          busyAction={busyAction}
+          onOpenViewer={(docId, page) => {
+            setSelectedDocId(docId);
+            setSelectedPage(page || 1);
+            setActiveAnchor(null);
+            setDocViewerOpen(true);
+          }}
+          onCloseViewer={() => setDocViewerOpen(false)}
+          onSelectDoc={(docId, p) => {
+            setSelectedDocId(docId);
+            setSelectedPage(p || 1);
+          }}
+          onOpenUploadModal={() => setFileIndexOpen(true)}
+          onRetryScanDoc={(docId) =>
+            void updateMatterDecision(
+              { reanalyze: true, documentId: docId, scanOnly: true },
+              `scan-doc-${docId}`
+            )
+          }
+        />
+      )}
+
+      {/* Full-Page Tab Content Container (Packet, Issues, Timeline, Tasks, Drafts) */}
+      {(activeTab === "packet" ||
+        activeTab === "issues" ||
+        activeTab === "timeline" ||
+        activeTab === "tasks" ||
+        activeTab === "drafts") && (
+        <div className="lot-panel overflow-hidden min-w-0 text-[#F2F6FF]">
+          {activeTab === "issues" && (
+            <div className="lot-panel-tabs" role="tablist" aria-label="Issue Spotting sections">
+              {[
+                { id: "elements" as IssueSubTab, label: `Dispute Elements (${elements.length})` },
+                { id: "brief" as IssueSubTab, label: `Red Flags (${contradictions.length})` },
+                { id: "audit" as IssueSubTab, label: `Q&A / Audit (${questions.length})` },
+                ...(isReviewer
+                  ? [{ id: "strategy" as IssueSubTab, label: `Strategy Notes (${matter.legalPlan?.steps?.length || 0})` }]
+                  : []),
+              ].map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={issueSubTab === s.id}
+                  aria-pressed={issueSubTab === s.id}
+                  onClick={() => setIssueSubTab(s.id)}
+                  className={`lot-panel-tab${issueSubTab === s.id ? " active" : ""}`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeTab === "tasks" && (
+            <div className="lot-panel-tabs" role="tablist" aria-label="Tasks and Deadlines sections">
+              {[
+                { id: "deadlines" as TaskSubTab, label: `Dates & Deadlines (${openDeadlinesCount})` },
+                { id: "calendar" as TaskSubTab, label: "Calendar" },
+                { id: "next_steps" as TaskSubTab, label: `Next Legal Steps (${clientSteps.length})` },
+              ].map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={taskSubTab === s.id}
+                  aria-pressed={taskSubTab === s.id}
+                  onClick={() => setTaskSubTab(s.id)}
+                  className={`lot-panel-tab${taskSubTab === s.id ? " active" : ""}`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeTab === "timeline" && (
+            <div className="lot-panel-tabs" role="tablist" aria-label="Filter timeline categories">
+              {[
+                { id: "all", label: "All Dated" },
+                { id: "event", label: "Events" },
+                { id: "notice", label: "Notices" },
+                { id: "financial", label: "Payments & Damages" },
+                { id: "contract", label: "Contracts & Signatures" },
+                { id: "deadline", label: "Deadlines" },
+              ].map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={timelineCategory === cat.id}
+                  onClick={() => setTimelineCategory(cat.id)}
+                  className={`lot-panel-tab${
+                    timelineCategory === cat.id ? " active" : ""
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div
+            key={`${activeTab}-${issueSubTab}-${taskSubTab}-${timelineCategory}`}
+            className={`ja-fade-in min-w-0 ${
+              compactMode ? "space-y-2.5 p-3" : "space-y-4 p-5"
+            }`}
+          >
+            {/* CASE PACKET & ISSUE SPOTTING -> RED FLAGS */}
+            {(activeTab === "packet" || (activeTab === "issues" && issueSubTab === "brief")) && (
               <>
                 {/* Contractual Guardrails Strip */}
                 <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-3.5 text-xs sm:grid-cols-4">
@@ -1434,139 +1712,336 @@ export function AttorneyWorkspace({
                   </div>
                 </div>
 
-                {/* Red Flags & Contradictions */}
-                <div className="min-w-0 space-y-2.5">
-                  <h3 className="flex items-center gap-1.5 font-mono-code text-xs font-semibold uppercase tracking-wider text-[#93A6C7]">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-                    Automated Contradictions &amp; Risk Flags
-                  </h3>
-                  {contradictions.length === 0 ? (
-                    analysisRunning ? (
-                      <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-[#00A8FF]/35 bg-[#081C38]/80 p-3.5 text-xs text-sky-100">
-                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00A8FF]" />
-                        <span className="ja-wrap min-w-0 flex-1">
-                          AI running — checking your files for contradictions, gaps, and helpful risk notes...
-                        </span>
+                {/* Box 1: Automated Contradictions & Risk Flags (Documents-style expandable box) */}
+                <div
+                  className={`lot-panel overflow-hidden transition-all duration-300${
+                    contradictionsOpen ? " border-[rgba(0,168,255,0.42)] shadow-lg" : ""
+                  }`}
+                >
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={contradictionsOpen}
+                    onClick={() => setContradictionsOpen((v) => !v)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setContradictionsOpen((v) => !v);
+                      }
+                    }}
+                    className={`flex flex-wrap items-center justify-between transition-colors duration-200 cursor-pointer ${
+                      compactMode ? "gap-2.5 px-3.5 py-2.5" : "gap-4 px-5 py-4"
+                    } ${
+                      contradictionsOpen
+                        ? "border-b border-[rgba(130,170,255,0.16)] bg-[#081C38]/55"
+                        : "hover:bg-[#081C38]/35"
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[rgba(130,170,255,0.2)] bg-[#02050B] text-rose-400">
+                        <AlertTriangle className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[14.5px] font-medium text-[#F2F6FF]">
+                          Automated Contradictions &amp; Risk Flags
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-[#93A6C7]">
+                          {contradictions.length === 0 ? (
+                            <span>
+                              {analysisRunning
+                                ? "AI checking files for contradictions and gaps..."
+                                : "No contradictions or missing-evidence risks flagged"}
+                            </span>
+                          ) : (
+                            <>
+                              <span>
+                                {contradictions.length} item{contradictions.length === 1 ? "" : "s"}
+                              </span>
+                              <span>
+                                {metrics.unresolvedContradictions} open ·{" "}
+                                {contradictions.length - metrics.unresolvedContradictions} resolved
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
-                    ) : (
-                      <div className="rounded-lg border border-emerald-500/35 bg-emerald-950/35 p-3 text-xs text-emerald-200">
-                        Everything looks consistent so far — no contradictions or missing-evidence risks flagged!
-                      </div>
-                    )
-                  ) : (
-                    contradictions.map((c) => (
-                      <div
-                        key={c.id}
-                        className={`min-w-0 rounded-lg border p-3.5 ja-card ${
-                          c.resolved
-                            ? "border-sky-400/15 bg-[#02050B]/50 opacity-60"
-                            : c.severity === "critical"
-                            ? "border-rose-400/40 bg-rose-950/35"
-                            : c.severity === "warning"
-                            ? "border-amber-400/40 bg-amber-950/35"
-                            : "border-sky-400/30 bg-sky-950/35"
+                    </div>
+
+                    <div
+                      className="flex flex-wrap items-center gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span
+                        className={`lot-chip ${
+                          analysisRunning && contradictions.length === 0
+                            ? "ai"
+                            : metrics.unresolvedContradictions > 0
+                            ? "warn"
+                            : "ok"
                         }`}
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="flex min-w-0 flex-1 items-center gap-2">
-                            <span
-                              className={`shrink-0 rounded px-1.5 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
-                                c.severity === "critical"
-                                  ? "bg-rose-500/25 text-rose-200"
+                        {analysisRunning && contradictions.length === 0 && (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        )}
+                        {analysisRunning && contradictions.length === 0
+                          ? "Scanning"
+                          : metrics.unresolvedContradictions > 0
+                          ? `${metrics.unresolvedContradictions} open`
+                          : contradictions.length === 0
+                          ? "All clear"
+                          : "All resolved"}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => setContradictionsOpen((v) => !v)}
+                        className={`lot-btn lot-btn-sm ${
+                          contradictionsOpen ? "lot-btn-ghost" : "lot-btn-primary"
+                        }`}
+                      >
+                        <span>{contradictionsOpen ? "Close" : "Open"}</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform duration-300 ${
+                            contradictionsOpen ? "rotate-180" : "rotate-0"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={`lot-accordion${contradictionsOpen ? " open" : ""}`}>
+                    <div className="lot-accordion-inner">
+                      <div
+                        className={`bg-[#02050B]/55 ${
+                          compactMode ? "space-y-1.5 p-2.5" : "space-y-2.5 p-4"
+                        }`}
+                      >
+                        {contradictions.length === 0 ? (
+                          analysisRunning ? (
+                            <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-[#00A8FF]/35 bg-[#081C38]/80 p-3.5 text-xs text-sky-100">
+                              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00A8FF]" />
+                              <span className="ja-wrap min-w-0 flex-1">
+                                AI running — checking your files for contradictions, gaps, and helpful risk notes...
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="rounded-lg border border-emerald-500/35 bg-emerald-950/35 p-3 text-xs text-emerald-200">
+                              Everything looks consistent so far — no contradictions or missing-evidence risks flagged!
+                            </div>
+                          )
+                        ) : (
+                          contradictions.map((c) => (
+                            <div
+                              key={c.id}
+                              className={`min-w-0 rounded-lg border p-3.5 ja-card ${
+                                c.resolved
+                                  ? "border-sky-400/15 bg-[#02050B]/50 opacity-60"
+                                  : c.severity === "critical"
+                                  ? "border-rose-400/40 bg-rose-950/35"
                                   : c.severity === "warning"
-                                  ? "bg-amber-500/25 text-amber-200"
-                                  : "bg-sky-500/25 text-[#00A8FF]"
+                                  ? "border-amber-400/40 bg-amber-950/35"
+                                  : "border-sky-400/30 bg-sky-950/35"
                               }`}
                             >
-                              {c.severity}
-                            </span>
-                            <h4 className="ja-wrap min-w-0 text-sm font-semibold text-white">
-                              {c.title}
-                            </h4>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            {isTaskFailureContradiction(c.title) && !analysisRunning && (
-                              <button
-                                type="button"
-                                disabled={busyAction === "retry-task"}
-                                onClick={() =>
-                                  updateMatterDecision(
-                                    { reanalyze: true, retryFailedOnly: true },
-                                    "retry-task"
-                                  )
-                                }
-                                className="ja-btn inline-flex items-center gap-1 rounded border border-rose-300/40 bg-rose-900/60 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-800/70 disabled:opacity-50"
-                              >
-                                <RefreshCw className="h-3 w-3" />
-                                Retry Task
-                              </button>
-                            )}
-                            {isReviewer && (
-                              <button
-                                type="button"
-                                onClick={() => toggleContradiction(c.id, !c.resolved)}
-                                className="ja-btn rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:border-[#00A8FF]"
-                              >
-                                {c.resolved ? "Reopen" : "Mark Resolved"}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <p className="ja-wrap mt-1.5 text-xs leading-relaxed text-slate-300">
-                          {c.description}
-                        </p>
-                        {c.relatedFactIds.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {Array.from(new Set(c.relatedFactIds)).map((fid) => {
-                              const rf = factMap.get(fid);
-                              if (!rf?.anchor) return null;
-                              return (
-                                <button
-                                  key={fid}
-                                  type="button"
-                                  onClick={() => inspectAnchor(rf.anchor!)}
-                                  className="ja-btn inline-flex min-w-0 max-w-full items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-left text-[11px] font-medium text-[#00A8FF] hover:border-[#00A8FF]"
-                                >
-                                  <FileSearch className="h-3 w-3 shrink-0" />
-                                  <span className="ja-wrap">
-                                    {rf.anchor.documentName} · p.{rf.anchor.pageNumber}
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
+                                  <span
+                                    className={`shrink-0 rounded px-1.5 py-0.5 font-mono-code text-[10px] font-bold uppercase ${
+                                      c.severity === "critical"
+                                        ? "bg-rose-500/25 text-rose-200"
+                                        : c.severity === "warning"
+                                        ? "bg-amber-500/25 text-amber-200"
+                                        : "bg-sky-500/25 text-[#00A8FF]"
+                                    }`}
+                                  >
+                                    {c.severity}
                                   </span>
-                                </button>
-                              );
-                            })}
-                          </div>
+                                  <h4 className="ja-wrap min-w-0 text-sm font-semibold text-white">
+                                    {c.title}
+                                  </h4>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  {isTaskFailureContradiction(c.title) && !analysisRunning && (
+                                    <button
+                                      type="button"
+                                      disabled={busyAction === "retry-task"}
+                                      onClick={() =>
+                                        updateMatterDecision(
+                                          { reanalyze: true, retryFailedOnly: true },
+                                          "retry-task"
+                                        )
+                                      }
+                                      className="ja-btn inline-flex items-center gap-1 rounded border border-rose-300/40 bg-rose-900/60 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-800/70 disabled:opacity-50"
+                                    >
+                                      <RefreshCw className="h-3 w-3" />
+                                      Retry Task
+                                    </button>
+                                  )}
+                                  {isReviewer && (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleContradiction(c.id, !c.resolved)}
+                                      className="ja-btn rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:border-[#00A8FF]"
+                                    >
+                                      {c.resolved ? "Reopen" : "Mark Resolved"}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <p className="ja-wrap mt-1.5 text-xs leading-relaxed text-slate-300">
+                                {c.description}
+                              </p>
+                              {c.relatedFactIds.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {Array.from(new Set(c.relatedFactIds)).map((fid) => {
+                                    const rf = factMap.get(fid);
+                                    if (!rf?.anchor) return null;
+                                    return (
+                                      <button
+                                        key={fid}
+                                        type="button"
+                                        onClick={() => inspectAnchor(rf.anchor!)}
+                                        className="ja-btn inline-flex min-w-0 max-w-full items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-0.5 text-left text-[11px] font-medium text-[#00A8FF] hover:border-[#00A8FF]"
+                                      >
+                                        <FileSearch className="h-3 w-3 shrink-0" />
+                                        <span className="ja-wrap">
+                                          {rf.anchor.documentName} · p.{rf.anchor.pageNumber}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          ))
                         )}
                       </div>
-                    ))
-                  )}
+                    </div>
+                  </div>
                 </div>
 
-                {/* Key Source-Anchored Facts */}
-                <div className="min-w-0 space-y-2.5">
-                  <h3 className="flex items-center gap-1.5 font-mono-code text-xs font-semibold uppercase tracking-wider text-[#93A6C7]">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#00A8FF]" />
-                    Extracted Evidence &amp; Client Statements ({facts.length})
-                  </h3>
-                  {facts.length === 0 && analysisRunning ? (
-                    <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-[#00A8FF]/35 bg-[#081C38]/80 p-3.5 text-xs text-sky-100">
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00A8FF]" />
-                      <span className="ja-wrap min-w-0 flex-1">
-                        AI running — reading your pages and pulling helpful source-linked quotes...
+                {/* Box 2: Extracted Evidence & Client Statements (Documents-style expandable box) */}
+                <div
+                  className={`lot-panel overflow-hidden transition-all duration-300${
+                    factsOpen ? " border-[rgba(0,168,255,0.42)] shadow-lg" : ""
+                  }`}
+                >
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={factsOpen}
+                    onClick={() => setFactsOpen((v) => !v)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setFactsOpen((v) => !v);
+                      }
+                    }}
+                    className={`flex flex-wrap items-center justify-between transition-colors duration-200 cursor-pointer ${
+                      compactMode ? "gap-2.5 px-3.5 py-2.5" : "gap-4 px-5 py-4"
+                    } ${
+                      factsOpen
+                        ? "border-b border-[rgba(130,170,255,0.16)] bg-[#081C38]/55"
+                        : "hover:bg-[#081C38]/35"
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[rgba(130,170,255,0.2)] bg-[#02050B] text-[#00A8FF]">
+                        <ShieldCheck className="h-4 w-4" />
                       </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[14.5px] font-medium text-[#F2F6FF]">
+                          Extracted Evidence &amp; Client Statements
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-[#93A6C7]">
+                          {facts.length === 0 ? (
+                            <span>
+                              {analysisRunning
+                                ? "AI pulling source-linked quotes from your files..."
+                                : "No key facts pulled yet"}
+                            </span>
+                          ) : (
+                            <>
+                              <span>
+                                {facts.length} statement{facts.length === 1 ? "" : "s"}
+                              </span>
+                              <span>
+                                {metrics.attorneyApprovedFacts} / {facts.length} attorney approved
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  ) : facts.length === 0 ? (
-                    <div className="rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-3 text-xs text-[#93A6C7]">
-                      No key facts pulled yet — once your documents finish scanning, every point will link right back to its source page.
+
+                    <div
+                      className="flex flex-wrap items-center gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span
+                        className={`lot-chip ${
+                          analysisRunning && facts.length === 0
+                            ? "ai"
+                            : facts.length > 0 && metrics.attorneyApprovedFacts === facts.length
+                            ? "ok"
+                            : "ai"
+                        }`}
+                      >
+                        {analysisRunning && facts.length === 0 && (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        )}
+                        {analysisRunning && facts.length === 0
+                          ? "Scanning"
+                          : `${facts.length} item${facts.length === 1 ? "" : "s"}`}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => setFactsOpen((v) => !v)}
+                        className={`lot-btn lot-btn-sm ${
+                          factsOpen ? "lot-btn-ghost" : "lot-btn-primary"
+                        }`}
+                      >
+                        <span>{factsOpen ? "Close" : "Open"}</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform duration-300 ${
+                            factsOpen ? "rotate-180" : "rotate-0"
+                          }`}
+                        />
+                      </button>
                     </div>
-                  ) : (
-                    facts.map(renderFactCard)
-                  )}
+                  </div>
+
+                  <div className={`lot-accordion${factsOpen ? " open" : ""}`}>
+                    <div className="lot-accordion-inner">
+                      <div
+                        className={`bg-[#02050B]/55 ${
+                          compactMode ? "space-y-1.5 p-2.5" : "space-y-2.5 p-4"
+                        }`}
+                      >
+                        {facts.length === 0 && analysisRunning ? (
+                          <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-[#00A8FF]/35 bg-[#081C38]/80 p-3.5 text-xs text-sky-100">
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00A8FF]" />
+                            <span className="ja-wrap min-w-0 flex-1">
+                              AI running — reading your pages and pulling helpful source-linked quotes...
+                            </span>
+                          </div>
+                        ) : facts.length === 0 ? (
+                          <div className="rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-3 text-xs text-[#93A6C7]">
+                            No key facts pulled yet — once your documents finish scanning, every point will link right back to its source page.
+                          </div>
+                        ) : (
+                          facts.map(renderFactCard)
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </>
             )}
 
             {/* TAB 2: AI LEGAL STRATEGY & NEXT STEPS PLAN */}
-            {activeTab === "strategy" && isReviewer && (
+            {activeTab === "issues" && issueSubTab === "strategy" && isReviewer && (
               <div className="min-w-0 space-y-4">
                 {!matter.legalPlan ? (
                   analysisRunning ? (
@@ -1687,21 +2162,23 @@ export function AttorneyWorkspace({
             )}
 
             {/* TAB: CLIENT RECOMMENDED NEXT LEGAL STEPS */}
-            {activeTab === "next_steps" && (
+            {activeTab === "tasks" && taskSubTab === "next_steps" && (
               <NextLegalStepsTab
                 workspace={workspace}
                 analysisRunning={analysisRunning}
+                compactMode={compactMode}
                 onWorkspaceUpdated={applyActionResult}
                 onJumpToDate={(iso) => {
                   setCalendarFocusDate(iso);
-                  setActiveTab("calendar");
+                  setActiveTab("tasks");
+                  setTaskSubTab("calendar");
                 }}
               />
             )}
 
             {/* TAB 3: CONTRACT ELEMENTS */}
-            {activeTab === "elements" && (
-              <div className="min-w-0 space-y-3">
+            {activeTab === "issues" && issueSubTab === "elements" && (
+              <div className={compactMode ? "min-w-0 space-y-1.5" : "min-w-0 space-y-3"}>
                 <p className="text-xs text-[#93A6C7]">
                   Each core part of your dispute is matched directly to verified quotes from your files.
                 </p>
@@ -1794,31 +2271,6 @@ export function AttorneyWorkspace({
                   </button>
                 </div>
 
-                {/* Category Filter Chips */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    { id: "all", label: "All Dated" },
-                    { id: "event", label: "Events" },
-                    { id: "notice", label: "Notices" },
-                    { id: "financial", label: "Payments & Damages" },
-                    { id: "contract", label: "Contracts & Signatures" },
-                    { id: "deadline", label: "Deadlines" },
-                  ].map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setTimelineCategory(cat.id)}
-                      className={`ja-btn rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-                        timelineCategory === cat.id
-                          ? "border-[#00A8FF] bg-[#087CFF]/25 text-white"
-                          : "border-sky-400/20 bg-[#02050B]/60 text-[#93A6C7] hover:text-white"
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
-
                 {datedTimelineFacts.length === 0 && analysisRunning ? (
                   <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-[#00A8FF]/35 bg-[#081C38]/80 p-3.5 text-xs text-sky-100">
                     <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00A8FF]" />
@@ -1831,7 +2283,12 @@ export function AttorneyWorkspace({
                     No dated events match this category filter.
                   </div>
                 ) : (
-                  <div className="relative space-y-3 border-l-2 border-sky-400/25 pl-4">
+                  <div
+                    key={timelineOrder}
+                    className={`ja-fade-in relative border-l-2 border-sky-400/25 pl-4 ${
+                      compactMode ? "space-y-1.5" : "space-y-3"
+                    }`}
+                  >
                     {datedTimelineFacts.map((f, idx) => {
                       const prev = idx > 0 ? datedTimelineFacts[idx - 1] : undefined;
                       const gapDays =
@@ -1839,16 +2296,21 @@ export function AttorneyWorkspace({
                           ? Math.abs(daysBetweenIso(prev.eventDate, f.eventDate) ?? 0)
                           : null;
                       return (
-                        <div key={f.id} className="relative">
-                          <span className="absolute -left-[21px] top-4 h-2.5 w-2.5 rounded-full border-2 border-[#02050B] bg-[#00A8FF]" />
+                        <div key={f.id} className="space-y-1.5">
                           {gapDays !== null && gapDays > 0 && (
-                            <p className="mb-1 font-mono-code text-[10px] text-[#93A6C7]">
+                            <p className="font-mono-code text-[10px] text-[#93A6C7]">
                               {timelineOrder === "asc"
                                 ? `+${gapDays} day${gapDays === 1 ? "" : "s"} later`
                                 : `${gapDays} day${gapDays === 1 ? "" : "s"} earlier`}
                             </p>
                           )}
-                          {renderFactCard(f)}
+                          <div className="relative">
+                            <span
+                              aria-hidden="true"
+                              className="absolute -left-[22px] top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-[#02050B] bg-[#00A8FF]"
+                            />
+                            {renderFactCard(f)}
+                          </div>
                         </div>
                       );
                     })}
@@ -1859,65 +2321,76 @@ export function AttorneyWorkspace({
                   <div className="border-t border-sky-400/15 pt-3">
                     <button
                       type="button"
+                      aria-expanded={showUndatedInTimeline}
                       onClick={() => setShowUndatedInTimeline((v) => !v)}
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-[#00A8FF] hover:underline"
                     >
-                      {showUndatedInTimeline ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      )}
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 transition-transform duration-300 ${
+                          showUndatedInTimeline ? "rotate-90" : "rotate-0"
+                        }`}
+                      />
                       {showUndatedInTimeline ? "Hide" : "Show"} Undated Terms &amp; Background Claims ({undatedTimelineFacts.length})
                     </button>
-                    {showUndatedInTimeline && (
-                      <div className="ja-panel-in mt-2.5 space-y-2.5">
-                        {undatedTimelineFacts.map(renderFactCard)}
+                    <div
+                      aria-hidden={!showUndatedInTimeline}
+                      className={`lot-accordion${showUndatedInTimeline ? " open" : ""}`}
+                    >
+                      <div className="lot-accordion-inner">
+                        <div className="mt-2.5 space-y-2.5">
+                          {undatedTimelineFacts.map(renderFactCard)}
+                        </div>
                       </div>
-                    )}
+                    </div>
                   </div>
                 )}
               </div>
             )}
 
             {/* TAB: IMPORTANT DATES & DEADLINES */}
-            {activeTab === "deadlines" && (
+            {activeTab === "tasks" && taskSubTab === "deadlines" && (
               <DeadlinesTab
                 workspace={workspace}
                 userRole={userRole}
+                compactMode={compactMode}
                 onWorkspaceUpdated={applyActionResult}
                 onInspectAnchor={inspectAnchor}
                 onOpenCalendar={(iso) => {
                   setCalendarFocusDate(iso);
-                  setActiveTab("calendar");
+                  setActiveTab("tasks");
+                  setTaskSubTab("calendar");
                 }}
               />
             )}
 
             {/* TAB: SUBMITTABLE LEGAL DRAFTING STUDIO */}
-            {activeTab === "drafting" && (
+            {activeTab === "drafts" && (
               <DraftingStudioTab
                 workspace={workspace}
                 userRole={userRole}
                 currentUserId={currentUserId}
                 analysisRunning={analysisRunning}
+                defaultVisibility={preferences?.defaultDraftVisibility}
                 onWorkspaceUpdated={applyActionResult}
                 onSelectAnchor={inspectAnchor}
               />
             )}
 
             {/* TAB: INTERACTIVE DEADLINE CALENDAR */}
-            {activeTab === "calendar" && (
+            {activeTab === "tasks" && taskSubTab === "calendar" && (
               <DeadlineCalendarTab
                 workspace={workspace}
                 userRole={userRole}
                 initialFocusDate={calendarFocusDate}
+                accountPrefs={preferences}
+                onAccountPrefsChange={onUpdatePreferences}
                 onWorkspaceUpdated={applyActionResult}
                 onInspectAnchor={inspectAnchor}
               />
             )}
 
             {/* TAB 6: CLIENT Q&A & IMMUTABLE AUDIT LOG */}
-            {activeTab === "audit" && (
+            {activeTab === "issues" && issueSubTab === "audit" && (
               <div className="min-w-0 space-y-4">
                 <div className="space-y-2">
                   <h3 className="flex items-center gap-1.5 font-mono-code text-xs font-semibold uppercase tracking-wider text-[#93A6C7]">
@@ -2020,26 +2493,7 @@ export function AttorneyWorkspace({
             )}
           </div>
         </div>
-
-        {/* Right Pane: Authentic Source Document + Scrollable PDF & Toggleable Text Layer */}
-        <div className={`min-w-0 lg:col-span-7 ${compactMode ? "lg:h-[680px]" : "lg:h-[760px]"}`}>
-          <SourceViewer
-            matterId={matter.id}
-            documents={documents}
-            pagesByDocument={pagesByDocument}
-            selectedDocId={selectedDocId}
-            selectedPage={selectedPage}
-            activeAnchor={activeAnchor}
-            analysisRunning={analysisRunning}
-            analysisPhase={analysisJob?.phase}
-            defaultShowTextLayer={defaultShowTextLayer}
-            onSelectDoc={(docId, p) => {
-              setSelectedDocId(docId);
-              setSelectedPage(p || 1);
-            }}
-          />
-        </div>
-      </div>
+      )}
 
       {/* File Index Overlay Modal */}
       <FileIndexModal
@@ -2057,6 +2511,8 @@ export function AttorneyWorkspace({
           setSelectedDocId(docId);
           setSelectedPage(page);
           setActiveAnchor(null);
+          setDocViewerOpen(true);
+          setActiveTab("documents");
         }}
         onRetryScanDoc={(docId) =>
           void updateMatterDecision(
@@ -2075,12 +2531,15 @@ export function AttorneyWorkspace({
         />
       )}
 
-      {/* Interactive Case Assistant Chat Box */}
-      <MatterChatBox
-        matterId={matter.id}
-        matterTitle={matter.title}
-        onInspectAnchor={inspectAnchor}
-      />
+      {/* Floating Case Assistant Chat (hidden when already in full-page AI Workspace) */}
+      {activeTab !== "ai" && (
+        <MatterChatBox
+          matterId={matter.id}
+          matterTitle={matter.title}
+          defaultChatState={preferences?.defaultChatState}
+          onInspectAnchor={inspectAnchor}
+        />
+      )}
     </div>
   );
 }

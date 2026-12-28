@@ -78,9 +78,9 @@ export function FileIndexModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="ja-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="ja-backdrop-in lot-modal-wrap z-50"
     >
-      <div className="ja-modal-in flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-sky-400/30 bg-[#061329] text-[#F2F6FF] shadow-2xl">
+      <div className="ja-modal-in lot-modal flex max-h-[85vh] max-w-3xl flex-col overflow-hidden text-[#F2F6FF]">
         <div className="flex items-center justify-between gap-3 border-b border-sky-400/20 bg-[#081C38] px-5 py-3.5">
           <div className="min-w-0">
             <h3 className="flex items-center gap-2 text-sm font-bold text-white">

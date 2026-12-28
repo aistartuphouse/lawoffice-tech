@@ -20,6 +20,7 @@ import { resolveClientNextSteps } from "@/lib/pipeline/client-steps";
 interface NextLegalStepsTabProps {
   workspace: MatterWorkspace;
   analysisRunning: boolean;
+  compactMode?: boolean;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
   onJumpToDate?: (isoDate: string) => void;
 }
@@ -49,6 +50,7 @@ const PRIORITY_META: Record<
 export function NextLegalStepsTab({
   workspace,
   analysisRunning,
+  compactMode = false,
   onWorkspaceUpdated,
   onJumpToDate,
 }: NextLegalStepsTabProps) {
@@ -219,7 +221,7 @@ export function NextLegalStepsTab({
           No recommended steps in this priority filter.
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className={compactMode ? "space-y-1.5" : "space-y-3"}>
           {filteredSteps.map((step, idx) => {
             const pMeta = PRIORITY_META[step.priority] ?? PRIORITY_META.this_week;
             const busy = busyStepId === step.id;

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Sparkles } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Loader2, Sparkles } from "lucide-react";
 import type {
   ClientRole,
   ClientRoleAssessment,
@@ -27,6 +27,8 @@ const ROLE_STYLES: Record<ClientRole, string> = {
   undetermined: "border-slate-500/40 bg-slate-700/30 text-slate-300",
 };
 
+const ROLE_OPTIONS: ClientRole[] = ["plaintiff", "defendant", "undetermined"];
+
 /**
  * Shows which side of the dispute the client is on, lets anyone on the matter
  * ask the AI to work it out from the documents, or set it by hand.
@@ -41,6 +43,26 @@ export function ClientRolePanel({
   const [busy, setBusy] = useState<"detect" | "set" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   async function send(body: { detect: true } | { role: ClientRole }) {
     setBusy("detect" in body ? "detect" : "set");
@@ -67,94 +89,138 @@ export function ClientRolePanel({
 
   const role = assessment?.role ?? "undetermined";
   const unconfirmed = assessment && assessment.source !== "user" && assessment.role !== "undetermined";
-  const linkBtn =
-    "inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium hover:bg-[#081C38] disabled:opacity-50";
+  const pillBtn =
+    "inline-flex items-center gap-1.5 rounded-md border border-sky-400/20 bg-[#081C38]/80 px-2.5 py-1 text-[11px] font-medium transition-colors hover:border-[#00A8FF]/50 hover:bg-[#081C38] disabled:opacity-50";
 
   return (
-    <div className="mt-2 text-xs">
-      {/* One line under the case header; controls sit inline. */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-[#93A6C7]">Client&apos;s side:</span>
-        <span className={`rounded-full border px-2 py-px text-[11px] font-semibold ${ROLE_STYLES[role]}`}>
-          {CLIENT_ROLE_LABELS[role]}
-        </span>
-        {assessment && (
-          <span
-            className="text-[11px] text-slate-400"
-            title={unconfirmed ? "Suggested, not confirmed by a person. Confirm before relying on it." : undefined}
-          >
-            {CLIENT_ROLE_SOURCE_LABELS[assessment.source]}
-            {assessment.source !== "user" ? ` · ${assessment.confidence} confidence` : ""}
-            {unconfirmed ? " · unconfirmed" : ""}
+    <div className="rounded-lg border border-sky-400/15 bg-[#02050B]/55 px-3.5 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-[#93A6C7]">Client&apos;s side:</span>
+          <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${ROLE_STYLES[role]}`}>
+            {CLIENT_ROLE_LABELS[role]}
           </span>
-        )}
-        {assessment && (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
-            className={`${linkBtn} text-slate-300 hover:text-white`}
-          >
-            {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-            Why?
-          </button>
-        )}
-        {!readOnly && (
-          <>
-            <span aria-hidden className="text-slate-600">|</span>
+          {assessment && (
+            <span
+              className="text-[11px] text-[#93A6C7]/80"
+              title={unconfirmed ? "Suggested, not confirmed by a person. Confirm before relying on it." : undefined}
+            >
+              {CLIENT_ROLE_SOURCE_LABELS[assessment.source]}
+              {assessment.source !== "user" ? ` · ${assessment.confidence} confidence` : ""}
+              {unconfirmed ? " · unconfirmed" : ""}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {assessment && (
             <button
               type="button"
-              disabled={busy !== null}
-              onClick={() => void send({ detect: true })}
-              className={`${linkBtn} text-[#00A8FF]`}
+              aria-expanded={expanded}
+              onClick={() => setExpanded((v) => !v)}
+              className={`${pillBtn} ${expanded ? "border-[#00A8FF]/50 text-white" : "text-slate-200"}`}
             >
-              {busy === "detect" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-              {busy === "detect" ? "Asking AI..." : assessment ? "Ask AI again" : "Ask AI"}
+              <ChevronRight
+                className={`h-3 w-3 transition-transform duration-300 ${
+                  expanded ? "rotate-90 text-[#00A8FF]" : "rotate-0"
+                }`}
+              />
+              Why?
             </button>
-            <label className="sr-only" htmlFor={`client-role-${matterId}`}>
-              Set the client&apos;s side
-            </label>
-            <select
-              id={`client-role-${matterId}`}
-              disabled={busy !== null}
-              value=""
-              onChange={(e) => {
-                const v = e.target.value as ClientRole;
-                if (v) void send({ role: v });
-              }}
-              className="w-[5.5rem] cursor-pointer rounded border-0 bg-transparent py-0.5 pl-1 pr-0 text-[11px] font-medium text-slate-300 hover:bg-[#081C38] hover:text-white focus:outline-none focus:ring-1 focus:ring-[#00A8FF] disabled:opacity-50 [&>option]:bg-[#061329]"
-            >
-              <option value="">Change...</option>
-              <option value="plaintiff">{CLIENT_ROLE_LABELS.plaintiff}</option>
-              <option value="defendant">{CLIENT_ROLE_LABELS.defendant}</option>
-              <option value="undetermined">{CLIENT_ROLE_LABELS.undetermined}</option>
-            </select>
-          </>
-        )}
+          )}
+          {!readOnly && (
+            <>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void send({ detect: true })}
+                className={`${pillBtn} text-[#00A8FF]`}
+              >
+                {busy === "detect" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                {busy === "detect" ? "Asking AI..." : assessment ? "Ask AI again" : "Ask AI"}
+              </button>
+
+              <div ref={menuRef} className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  aria-label="Set the client's side"
+                  disabled={busy !== null}
+                  onClick={() => setMenuOpen((v) => !v)}
+                  className={`${pillBtn} text-slate-200`}
+                >
+                  <span>Change</span>
+                  <ChevronDown
+                    className={`h-3 w-3 text-[#93A6C7] transition-transform duration-200 ${
+                      menuOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                {menuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Set the client's side"
+                    className="ja-dropdown-in absolute right-0 z-30 mt-1.5 w-56 overflow-hidden rounded-xl border border-sky-400/30 bg-[#061329] p-1.5 shadow-2xl"
+                  >
+                    {ROLE_OPTIONS.map((opt) => {
+                      const isCurrent = role === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            void send({ role: opt });
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-[#081C38] ${
+                            isCurrent ? "font-semibold text-[#00A8FF]" : "text-slate-200"
+                          }`}
+                        >
+                          <span>{CLIENT_ROLE_LABELS[opt]}</span>
+                          {isCurrent && <Check className="h-3.5 w-3.5 shrink-0 text-[#00A8FF]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
-      {assessment && expanded && (
-        <div className="ja-panel-in mt-1.5 max-w-2xl space-y-1 border-l-2 border-sky-400/25 pl-2.5 text-[11px] leading-relaxed text-slate-300">
-          <p>{assessment.rationale}</p>
-          {assessment.evidence.map((a, i) => (
-            <button
-              key={`${a.documentId}-${a.pageNumber}-${i}`}
-              type="button"
-              onClick={() => onInspectAnchor(a)}
-              className="block text-left hover:text-white"
-              title="Show this quote in the source document"
-            >
-              <span className="italic text-slate-200">&ldquo;{a.verbatimQuote}&rdquo;</span>
-              <span className="ml-1 text-[#00A8FF] underline-offset-2 hover:underline">
-                {a.documentName}, p. {a.pageNumber}
-              </span>
-            </button>
-          ))}
+      {assessment && (
+        <div
+          aria-hidden={!expanded}
+          className={`lot-accordion${expanded ? " open" : ""}`}
+        >
+          <div className="lot-accordion-inner">
+            <div className="mt-2.5 max-w-2xl space-y-1 border-l-2 border-sky-400/25 pl-2.5 text-[11px] leading-relaxed text-slate-300">
+              <p>{assessment.rationale}</p>
+              {assessment.evidence.map((a, i) => (
+                <button
+                  key={`${a.documentId}-${a.pageNumber}-${i}`}
+                  type="button"
+                  tabIndex={expanded ? 0 : -1}
+                  onClick={() => onInspectAnchor(a)}
+                  className="block text-left hover:text-white"
+                  title="Show this quote in the source document"
+                >
+                  <span className="italic text-slate-200">&ldquo;{a.verbatimQuote}&rdquo;</span>
+                  <span className="ml-1 text-[#00A8FF] underline-offset-2 hover:underline">
+                    {a.documentName}, p. {a.pageNumber}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
       {error && (
-        <p role="alert" className="mt-1 inline-flex items-center gap-1 text-[11px] text-rose-300">
+        <p role="alert" className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-rose-300">
           <AlertTriangle className="h-3 w-3" />
           {error}
         </p>

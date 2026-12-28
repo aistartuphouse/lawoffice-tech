@@ -27,6 +27,7 @@ import type {
 interface DeadlinesTabProps {
   workspace: MatterWorkspace;
   userRole?: UserRole;
+  compactMode?: boolean;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
   onInspectAnchor: (anchor: SourceQuoteAnchor) => void;
   onOpenCalendar?: (focusDate?: string) => void;
@@ -86,6 +87,7 @@ function countdownBadge(isoDate: string, completed: boolean) {
 export function DeadlinesTab({
   workspace,
   userRole = "attorney",
+  compactMode = false,
   onWorkspaceUpdated,
   onInspectAnchor,
   onOpenCalendar,
@@ -433,7 +435,7 @@ export function DeadlinesTab({
   }
 
   return (
-    <div className="min-w-0 space-y-4">
+    <div className={compactMode ? "min-w-0 space-y-2.5" : "min-w-0 space-y-4"}>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-3.5">
         <div className="min-w-0">
           <h3 className="flex items-center gap-1.5 font-mono-code text-xs font-semibold uppercase tracking-wider text-[#00A8FF]">

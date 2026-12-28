@@ -1,0 +1,141 @@
+.lot-auth {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--ja-bg0);
+  color: var(--ja-ink);
+  overflow-x: clip;
+}
+
+.lot-auth-beam {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 900px 520px at 78% -10%, rgba(8, 124, 255, 0.24), transparent 65%),
+    radial-gradient(ellipse 680px 480px at 10% 105%, rgba(0, 168, 255, 0.1), transparent 60%);
+}
+
+.lot-auth-grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.45;
+  background-image:
+    linear-gradient(rgba(130, 170, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(130, 170, 255, 0.05) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 35%, #000 25%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 35%, #000 25%, transparent 100%);
+}
+
+.lot-auth-eyebrow {
+  font-family: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ja-cyan);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lot-auth-eyebrow::before {
+  content: "";
+  width: 26px;
+  height: 1px;
+  background: var(--ja-blue);
+  flex: none;
+}
+
+.lot-auth-card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(8, 28, 56, 0.55) 0%, rgba(6, 19, 41, 0.94) 100%);
+  border: 1px solid rgba(130, 170, 255, 0.24);
+  border-radius: 10px;
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(0, 168, 255, 0.06);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.lot-auth-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(0, 168, 255, 0.65), transparent);
+}
+
+.lot-auth-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.lot-auth-tab-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 4px;
+  background: linear-gradient(95deg, var(--ja-blue), var(--ja-cyan));
+  box-shadow: 0 4px 16px rgba(8, 124, 255, 0.35);
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.lot-auth-tab-thumb[data-mode="register"] {
+  transform: translateX(100%);
+}
+
+@keyframes lotAuthTabSwap {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lot-auth-tab-panel {
+  animation: lotAuthTabSwap 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lot-auth-register-fields {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lot-auth-register-fields[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.lot-auth-register-fields > div {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lot-auth-tab-thumb,
+  .lot-auth-register-fields {
+    transition: none;
+  }
+  .lot-auth-tab-panel {
+    animation: none;
+  }
+}

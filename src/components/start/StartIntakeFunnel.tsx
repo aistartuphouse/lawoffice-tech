@@ -291,7 +291,7 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
             <path d="M11 28h10" stroke="#C9A45C" strokeWidth="2" />
           </svg>
           <span className="brand-word">
-            Justice<span>Amplified</span>
+            LawOffice<span>.tech</span>
           </span>
         </Link>
         <div className="top-actions">
@@ -320,7 +320,7 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
             <div className="kicker">Before we begin</div>
             <h1>A few things you should know.</h1>
             <p className="sub">
-              Justice Amplified provides technology and legal-information tools.
+              lawoffice.tech provides technology and legal-information tools.
               Acknowledge each item to continue.
             </p>
             <label className="ack">
@@ -520,7 +520,7 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
             <div className="kicker">Step 4 · Representation</div>
             <h1>Are you currently represented by an attorney?</h1>
             <p className="sub">
-              If you are, Justice Amplified helps you arrive organized and make
+              If you are, lawoffice.tech helps you arrive organized and make
               their time count.
             </p>
             <div className="opts two">
@@ -1114,7 +1114,15 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
           Technology and legal-information tools, not legal advice and not a law
           firm. AI-generated material should be independently verified. Attorney
           services, where offered, come from independent licensed attorneys
-          under separate engagement terms.
+          under separate engagement terms. Read our{" "}
+          <Link href="/terms" style={{ color: "var(--cyan)", textDecoration: "underline" }}>
+            Terms &amp; Conditions
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" style={{ color: "var(--cyan)", textDecoration: "underline" }}>
+            Privacy Policy
+          </Link>
+          .
         </p>
       </div>
     </div>

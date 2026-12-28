@@ -2,7 +2,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { AuthClient, GoogleAuth } from "google-auth-library";
 import type { PoolConfig } from "pg";
+import { resolveGcpCredentialConfig } from "./gcp-auth";
+
+export type CloudSqlIpType = "PUBLIC" | "PRIVATE" | "PSC";
+export type CloudSqlAuthType = "PASSWORD" | "IAM";
+
+export interface CloudSqlConnectionInput {
+  instanceConnectionName: string;
+  connectionString?: string;
+  user?: string;
+  password?: string;
+  database?: string;
+  ipType?: CloudSqlIpType;
+  authType?: CloudSqlAuthType;
+}
 
 export type SqlValue = string | number | bigint | Uint8Array | null;
 export type DbDialect = "sqlite" | "postgres";
@@ -204,6 +219,143 @@ export function resolvePostgresConnectionConfig(connectionString: string): {
   };
 }
 
+function parseUrlCredentials(connectionString: string): {
+  user?: string;
+  password?: string;
+  database?: string;
+} {
+  let parsed: URL;
+  try {
+    parsed = new URL(connectionString);
+  } catch {
+    // Support hostless socket URLs such as postgresql://user:pass@/dbname
+    try {
+      parsed = new URL(connectionString.replace("@/", "@cloudsql-placeholder/"));
+    } catch {
+      return {};
+    }
+  }
+
+  const user = parsed.username ? decodeURIComponent(parsed.username) : undefined;
+  const password =
+    parsed.username || parsed.password
+      ? decodeURIComponent(parsed.password)
+      : undefined;
+  const rawDb = parsed.pathname.replace(/^\/+/, "");
+  const database = rawDb ? decodeURIComponent(rawDb) : undefined;
+
+  return { user, password, database };
+}
+
+export function resolveCloudSqlIpType(raw?: string): CloudSqlIpType {
+  const normalized = (raw ?? process.env.CLOUD_SQL_IP_TYPE)?.trim().toUpperCase();
+  if (!normalized || normalized === "PUBLIC") return "PUBLIC";
+  if (normalized === "PRIVATE") return "PRIVATE";
+  if (normalized === "PSC") return "PSC";
+  throw new Error(
+    `Invalid CLOUD_SQL_IP_TYPE "${normalized}". Expected PUBLIC, PRIVATE, or PSC.`
+  );
+}
+
+export function resolveCloudSqlAuthType(raw?: string): CloudSqlAuthType {
+  const normalized = (raw ?? process.env.CLOUD_SQL_AUTH_TYPE)?.trim().toUpperCase();
+  if (!normalized || normalized === "PASSWORD") return "PASSWORD";
+  if (normalized === "IAM") return "IAM";
+  throw new Error(
+    `Invalid CLOUD_SQL_AUTH_TYPE "${normalized}". Expected PASSWORD or IAM.`
+  );
+}
+
+export function resolveCloudSqlPoolParameters(input: CloudSqlConnectionInput): {
+  instanceConnectionName: string;
+  user: string;
+  password?: string;
+  database?: string;
+  ipType: CloudSqlIpType;
+  authType: CloudSqlAuthType;
+} {
+  const instanceConnectionName = input.instanceConnectionName.trim();
+  if (!instanceConnectionName) {
+    throw new Error("CLOUD_SQL_CONNECTION_NAME is required.");
+  }
+
+  const fromUrl = input.connectionString
+    ? parseUrlCredentials(input.connectionString)
+    : {};
+
+  const user =
+    input.user?.trim() ||
+    process.env.CLOUD_SQL_USER?.trim() ||
+    process.env.PGUSER?.trim() ||
+    fromUrl.user;
+
+  const authType = resolveCloudSqlAuthType(input.authType);
+  const ipType = resolveCloudSqlIpType(input.ipType);
+
+  const explicitPassword =
+    input.password !== undefined
+      ? input.password
+      : process.env.CLOUD_SQL_PASSWORD !== undefined
+      ? process.env.CLOUD_SQL_PASSWORD
+      : process.env.PGPASSWORD;
+
+  const password =
+    explicitPassword !== undefined ? explicitPassword : fromUrl.password;
+
+  const database =
+    input.database?.trim() ||
+    process.env.CLOUD_SQL_DATABASE?.trim() ||
+    process.env.PGDATABASE?.trim() ||
+    fromUrl.database;
+
+  if (!user) {
+    throw new Error(
+      "Cloud SQL database user is required. Set DATABASE_URL or CLOUD_SQL_USER (or PGUSER)."
+    );
+  }
+  if (authType === "PASSWORD" && password === undefined) {
+    throw new Error(
+      "Cloud SQL database password is required unless CLOUD_SQL_AUTH_TYPE=IAM. Set DATABASE_URL or CLOUD_SQL_PASSWORD (or PGPASSWORD)."
+    );
+  }
+
+  return {
+    instanceConnectionName,
+    user,
+    ...(authType === "IAM" ? {} : { password }),
+    ...(database ? { database } : {}),
+    ipType,
+    authType,
+  };
+}
+
+export async function resolveCloudSqlConnectorAuth(): Promise<
+  GoogleAuth<AuthClient> | AuthClient | undefined
+> {
+  const gcpConfig = await resolveGcpCredentialConfig({
+    vercelMissingMessage:
+      "Google Cloud SQL Connector credentials are not configured on Vercel. Set GCS_CLIENT_EMAIL and GCP_PROJECT_NUMBER, GCP_WORKLOAD_IDENTITY_POOL_ID, GCP_WORKLOAD_IDENTITY_PROVIDER_ID (or GCS_WORKLOAD_IDENTITY_AUDIENCE).",
+  });
+
+  if (gcpConfig.authClient) {
+    return gcpConfig.authClient;
+  }
+
+  if (gcpConfig.credentials) {
+    const { GoogleAuth } = await import("google-auth-library");
+    return new GoogleAuth({
+      ...(gcpConfig.projectId ? { projectId: gcpConfig.projectId } : {}),
+      credentials: gcpConfig.credentials,
+      scopes: [
+        "https://www.googleapis.com/auth/sqlservice.admin",
+        "https://www.googleapis.com/auth/sqlservice.login",
+      ],
+    });
+  }
+
+  return undefined;
+}
+
 export interface PostgresPoolLike {
   query(
     sql: string,
@@ -254,25 +406,72 @@ function makePgExecutor(
   };
 }
 
+export interface PostgresClientTestInjections {
+  pool?: PostgresPoolLike;
+  isRemote?: boolean;
+  onClose?: () => void;
+}
+
 export async function createPostgresClient(
-  connectionString: string,
-  injectedPool?: { pool: PostgresPoolLike; isRemote?: boolean }
+  target: string | CloudSqlConnectionInput,
+  injected?: PostgresClientTestInjections
 ): Promise<DbClient> {
   let pool: PostgresPoolLike;
   let isRemote: boolean;
+  let closeHook: (() => void) | undefined = injected?.onClose;
 
-  if (injectedPool) {
-    pool = injectedPool.pool;
+  if (injected?.pool) {
+    pool = injected.pool;
     isRemote =
-      injectedPool.isRemote ??
-      resolvePostgresConnectionConfig(connectionString).isRemote;
+      injected.isRemote ??
+      (typeof target === "string"
+        ? resolvePostgresConnectionConfig(target).isRemote
+        : true);
   } else {
     // Dynamic import keeps pg out of local-only SQLite paths.
     const pgMod = await import("pg");
     const PoolCtor = pgMod.Pool ?? pgMod.default?.Pool;
-    const resolved = resolvePostgresConnectionConfig(connectionString);
-    pool = new PoolCtor(resolved.poolConfig) as unknown as PostgresPoolLike;
-    isRemote = resolved.isRemote;
+
+    if (typeof target === "string") {
+      const resolved = resolvePostgresConnectionConfig(target);
+      pool = new PoolCtor(resolved.poolConfig) as unknown as PostgresPoolLike;
+      isRemote = resolved.isRemote;
+    } else {
+      const params = resolveCloudSqlPoolParameters(target);
+      const { Connector, IpAddressTypes, AuthTypes } = await import(
+        "@google-cloud/cloud-sql-connector"
+      );
+      const auth = await resolveCloudSqlConnectorAuth();
+      const connector = new Connector(auth ? { auth } : undefined);
+      try {
+        const driverOpts = await connector.getOptions({
+          instanceConnectionName: params.instanceConnectionName,
+          ipType:
+            params.ipType === "PRIVATE"
+              ? IpAddressTypes.PRIVATE
+              : params.ipType === "PSC"
+              ? IpAddressTypes.PSC
+              : IpAddressTypes.PUBLIC,
+          authType:
+            params.authType === "IAM" ? AuthTypes.IAM : AuthTypes.PASSWORD,
+        });
+        pool = new PoolCtor({
+          ...driverOpts,
+          user: params.user,
+          ...(params.password !== undefined ? { password: params.password } : {}),
+          ...(params.database ? { database: params.database } : {}),
+          max: process.env.VERCEL === "1" ? 5 : 10,
+          idleTimeoutMillis: 20_000,
+          connectionTimeoutMillis: 15_000,
+          allowExitOnIdle: true,
+        }) as unknown as PostgresPoolLike;
+        isRemote = true;
+        closeHook = () => connector.close();
+      } catch (err) {
+        connector.close();
+        throw err;
+      }
+    }
   }
 
   const executor = makePgExecutor(pool);
@@ -334,7 +533,11 @@ export async function createPostgresClient(
     },
 
     async close(): Promise<void> {
-      await pool.end();
+      try {
+        await pool.end();
+      } finally {
+        closeHook?.();
+      }
     },
   };
 }

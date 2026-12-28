@@ -7,16 +7,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
+  Download,
   FileSearch,
   ListFilter,
   Plus,
   SlidersHorizontal,
 } from "lucide-react";
+import { buildCalendarIcs, sanitizeIcsFilename } from "@/lib/export/ics";
 import type {
+  CalendarDateScope,
+  CalendarDensityMode,
   CalendarViewMode,
   MatterDeadline,
   MatterWorkspace,
   SourceQuoteAnchor,
+  UserPreferences,
   UserRole,
 } from "@/lib/domain/types";
 import { resolveClientNextSteps } from "@/lib/pipeline/client-steps";
@@ -25,12 +30,14 @@ interface DeadlineCalendarTabProps {
   workspace: MatterWorkspace;
   userRole?: UserRole;
   initialFocusDate?: string;
+  accountPrefs?: UserPreferences;
+  onAccountPrefsChange?: (patch: Partial<UserPreferences>) => void;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
   onInspectAnchor: (anchor: SourceQuoteAnchor) => void;
 }
 
-type DateScope = "all" | "deadlines_only";
-type CalendarDensity = "detailed" | "compact";
+type DateScope = CalendarDateScope;
+type CalendarDensity = CalendarDensityMode;
 
 interface CalendarPrefs {
   view: CalendarViewMode;
@@ -134,30 +141,85 @@ function dotColorClass(item: CalendarEventItem): string {
   return "bg-[#00A8FF]";
 }
 
+function prefsFromAccount(accountPrefs?: UserPreferences): Partial<CalendarPrefs> {
+  if (!accountPrefs) return {};
+  const out: Partial<CalendarPrefs> = {};
+  if (accountPrefs.calendarView !== undefined) out.view = accountPrefs.calendarView;
+  if (accountPrefs.calendarWeekStartsOn !== undefined) {
+    out.weekStartsOn = accountPrefs.calendarWeekStartsOn;
+  }
+  if (accountPrefs.calendarDensity !== undefined) {
+    out.density = accountPrefs.calendarDensity;
+  }
+  if (accountPrefs.calendarScope !== undefined) out.scope = accountPrefs.calendarScope;
+  if (accountPrefs.calendarShowCompleted !== undefined) {
+    out.showCompleted = accountPrefs.calendarShowCompleted;
+  }
+  if (accountPrefs.calendarShowWeekends !== undefined) {
+    out.highlightWeekends = accountPrefs.calendarShowWeekends;
+  }
+  return out;
+}
+
+function accountPatchFromCalendar(patch: Partial<CalendarPrefs>): Partial<UserPreferences> {
+  const out: Partial<UserPreferences> = {};
+  if (patch.view !== undefined) out.calendarView = patch.view;
+  if (patch.weekStartsOn !== undefined) out.calendarWeekStartsOn = patch.weekStartsOn;
+  if (patch.density !== undefined) out.calendarDensity = patch.density;
+  if (patch.scope !== undefined) out.calendarScope = patch.scope;
+  if (patch.showCompleted !== undefined) out.calendarShowCompleted = patch.showCompleted;
+  if (patch.highlightWeekends !== undefined) {
+    out.calendarShowWeekends = patch.highlightWeekends;
+  }
+  return out;
+}
+
 export function DeadlineCalendarTab({
   workspace,
   userRole = "attorney",
   initialFocusDate,
+  accountPrefs,
+  onAccountPrefsChange,
   onWorkspaceUpdated,
   onInspectAnchor,
 }: DeadlineCalendarTabProps) {
   const isClient = userRole === "client";
   const prefStorageKey = "ja_calendar_prefs_v1";
-  const [prefs, setPrefs] = useState<CalendarPrefs>(DEFAULT_PREFS);
+  const [prefs, setPrefs] = useState<CalendarPrefs>(() => ({
+    ...DEFAULT_PREFS,
+    ...prefsFromAccount(accountPrefs),
+  }));
   const [prefsOpen, setPrefsOpen] = useState(false);
 
-  // Load saved view preferences on mount
+  // Hydrate from localStorage fallback on mount when account prefs are unset
   useEffect(() => {
     try {
       const raw = localStorage.getItem(prefStorageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<CalendarPrefs>;
-        setPrefs((prev) => ({ ...prev, ...parsed }));
-      }
+      const localParsed = raw ? (JSON.parse(raw) as Partial<CalendarPrefs>) : {};
+      setPrefs((prev) => ({
+        ...prev,
+        ...localParsed,
+        ...prefsFromAccount(accountPrefs),
+      }));
     } catch {
       // ignore storage errors
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Sync if calendar defaults are changed in Account Settings modal
+  useEffect(() => {
+    const fromAcct = prefsFromAccount(accountPrefs);
+    if (Object.keys(fromAcct).length === 0) return;
+    setPrefs((prev) => ({ ...prev, ...fromAcct }));
+  }, [
+    accountPrefs?.calendarView,
+    accountPrefs?.calendarWeekStartsOn,
+    accountPrefs?.calendarDensity,
+    accountPrefs?.calendarScope,
+    accountPrefs?.calendarShowCompleted,
+    accountPrefs?.calendarShowWeekends,
+  ]);
 
   function updatePrefs(patch: Partial<CalendarPrefs>) {
     setPrefs((prev) => {
@@ -169,6 +231,10 @@ export function DeadlineCalendarTab({
       }
       return next;
     });
+    const acctPatch = accountPatchFromCalendar(patch);
+    if (Object.keys(acctPatch).length > 0) {
+      onAccountPrefsChange?.(acctPatch);
+    }
   }
 
   const allItems = useMemo<CalendarEventItem[]>(() => {
@@ -268,7 +334,39 @@ export function DeadlineCalendarTab({
 
   const initialAnchorDate = useMemo(() => {
     if (initialFocusDate && parseIsoParts(initialFocusDate)) return initialFocusDate;
-    const today = todayIso();
+    function handleExportIcs() {
+    if (visibleItems.length === 0) return;
+    const icsContent = buildCalendarIcs({
+      calendarName: `${workspace.matter.title} — Case Calendar`,
+      matterId: workspace.matter.id,
+      events: visibleItems.map((item) => ({
+        id: item.id,
+        date: item.date,
+        title: item.title,
+        description: item.subtitle,
+        kind: item.kind,
+        priority: item.priority,
+        completed: item.completed,
+      })),
+    });
+
+    const blob = new Blob([icsContent], {
+      type: "text/calendar;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = sanitizeIcsFilename(workspace.matter.title);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    setExportedCount(visibleItems.length);
+    window.setTimeout(() => setExportedCount(null), 3500);
+  }
+
+  const today = todayIso();
     const nextOpenDeadline = visibleItems.find(
       (i) => i.kind === "deadline" && !i.completed && i.date >= today
     );
@@ -281,6 +379,7 @@ export function DeadlineCalendarTab({
   const [quickTitle, setQuickTitle] = useState("");
   const [addingForSelected, setAddingForSelected] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [exportedCount, setExportedCount] = useState<number | null>(null);
 
   useEffect(() => {
     if (initialFocusDate && parseIsoParts(initialFocusDate)) {
@@ -356,7 +455,39 @@ export function DeadlineCalendarTab({
   }
 
   function jumpToNextDeadline() {
-    const today = todayIso();
+    function handleExportIcs() {
+    if (visibleItems.length === 0) return;
+    const icsContent = buildCalendarIcs({
+      calendarName: `${workspace.matter.title} — Case Calendar`,
+      matterId: workspace.matter.id,
+      events: visibleItems.map((item) => ({
+        id: item.id,
+        date: item.date,
+        title: item.title,
+        description: item.subtitle,
+        kind: item.kind,
+        priority: item.priority,
+        completed: item.completed,
+      })),
+    });
+
+    const blob = new Blob([icsContent], {
+      type: "text/calendar;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = sanitizeIcsFilename(workspace.matter.title);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    setExportedCount(visibleItems.length);
+    window.setTimeout(() => setExportedCount(null), 3500);
+  }
+
+  const today = todayIso();
     const next =
       visibleItems.find((i) => i.kind === "deadline" && !i.completed && i.date >= today) ||
       visibleItems.find((i) => i.kind === "deadline" && !i.completed);
@@ -409,6 +540,38 @@ export function DeadlineCalendarTab({
     } finally {
       setBusy(null);
     }
+  }
+
+  function handleExportIcs() {
+    if (visibleItems.length === 0) return;
+    const icsContent = buildCalendarIcs({
+      calendarName: `${workspace.matter.title} — Case Calendar`,
+      matterId: workspace.matter.id,
+      events: visibleItems.map((item) => ({
+        id: item.id,
+        date: item.date,
+        title: item.title,
+        description: item.subtitle,
+        kind: item.kind,
+        priority: item.priority,
+        completed: item.completed,
+      })),
+    });
+
+    const blob = new Blob([icsContent], {
+      type: "text/calendar;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = sanitizeIcsFilename(workspace.matter.title);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    setExportedCount(visibleItems.length);
+    window.setTimeout(() => setExportedCount(null), 3500);
   }
 
   const today = todayIso();
@@ -512,96 +675,119 @@ export function DeadlineCalendarTab({
             </button>
           </div>
 
-          <button
-            type="button"
-            aria-expanded={prefsOpen}
-            onClick={() => setPrefsOpen((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-medium ${
-              prefsOpen
-                ? "border-[#00A8FF] bg-[#087CFF]/20 text-white"
-                : "border-sky-400/25 bg-[#081C38] text-[#00A8FF]"
-            }`}
-          >
-            <SlidersHorizontal className="h-3 w-3" />
-            View Preferences
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={visibleItems.length === 0}
+              onClick={handleExportIcs}
+              title="Export visible dates as a universal .ics file for Apple Calendar, Google Calendar, Outlook, and more"
+              className="inline-flex items-center gap-1 rounded border border-sky-400/25 bg-[#081C38] px-2 py-1 font-medium text-[#00A8FF] hover:border-[#00A8FF] disabled:opacity-40"
+            >
+              <Download className="h-3 w-3" />
+              {exportedCount !== null
+                ? `Exported (${exportedCount})`
+                : "Export .ics"}
+            </button>
+            <button
+              type="button"
+              aria-expanded={prefsOpen}
+              onClick={() => setPrefsOpen((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-medium ${
+                prefsOpen
+                  ? "border-[#00A8FF] bg-[#087CFF]/20 text-white"
+                  : "border-sky-400/25 bg-[#081C38] text-[#00A8FF]"
+              }`}
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              View Preferences
+            </button>
+          </div>
         </div>
 
         {/* View Preferences Panel */}
-        {prefsOpen && (
-          <div className="ja-panel-in mt-2.5 grid grid-cols-2 gap-2.5 rounded-lg border border-sky-400/25 bg-[#061329] p-3 text-[11px] sm:grid-cols-4">
-            <div>
-              <span className="block font-mono-code text-[10px] uppercase text-[#93A6C7]">
-                Week Starts On
-              </span>
-              <div className="mt-1 flex gap-1">
-                {(
-                  [
-                    { v: 0, label: "Sun" },
-                    { v: 1, label: "Mon" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.v}
-                    type="button"
-                    onClick={() => updatePrefs({ weekStartsOn: opt.v })}
-                    className={`rounded border px-2 py-0.5 ${
-                      prefs.weekStartsOn === opt.v
-                        ? "border-[#00A8FF] bg-[#087CFF]/25 text-white"
-                        : "border-sky-400/20 text-[#93A6C7]"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+        <div
+          aria-hidden={!prefsOpen}
+          className={`lot-accordion${prefsOpen ? " open" : ""}`}
+        >
+          <div className="lot-accordion-inner">
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5 rounded-lg border border-sky-400/25 bg-[#061329] p-3 text-[11px] sm:grid-cols-4">
+              <div>
+                <span className="block font-mono-code text-[10px] uppercase text-[#93A6C7]">
+                  Week Starts On
+                </span>
+                <div className="mt-1 flex gap-1">
+                  {(
+                    [
+                      { v: 0, label: "Sun" },
+                      { v: 1, label: "Mon" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      tabIndex={prefsOpen ? 0 : -1}
+                      onClick={() => updatePrefs({ weekStartsOn: opt.v })}
+                      className={`rounded border px-2 py-0.5 ${
+                        prefs.weekStartsOn === opt.v
+                          ? "border-[#00A8FF] bg-[#087CFF]/25 text-white"
+                          : "border-sky-400/20 text-[#93A6C7]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <div>
-              <span className="block font-mono-code text-[10px] uppercase text-[#93A6C7]">
-                Cell Density
-              </span>
-              <div className="mt-1 flex gap-1">
-                {(["detailed", "compact"] as const).map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => updatePrefs({ density: d })}
-                    className={`rounded border px-2 py-0.5 capitalize ${
-                      prefs.density === d
-                        ? "border-[#00A8FF] bg-[#087CFF]/25 text-white"
-                        : "border-sky-400/20 text-[#93A6C7]"
-                    }`}
-                  >
-                    {d}
-                  </button>
-                ))}
+              <div>
+                <span className="block font-mono-code text-[10px] uppercase text-[#93A6C7]">
+                  Cell Density
+                </span>
+                <div className="mt-1 flex gap-1">
+                  {(["detailed", "compact"] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      tabIndex={prefsOpen ? 0 : -1}
+                      onClick={() => updatePrefs({ density: d })}
+                      className={`rounded border px-2 py-0.5 capitalize ${
+                        prefs.density === d
+                          ? "border-[#00A8FF] bg-[#087CFF]/25 text-white"
+                          : "border-sky-400/20 text-[#93A6C7]"
+                      }`}
+                    >
+                      {d}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              <label className="flex items-center gap-1.5 text-slate-200">
+                <input
+                  type="checkbox"
+                  tabIndex={prefsOpen ? 0 : -1}
+                  checked={prefs.showCompleted}
+                  onChange={(e) => updatePrefs({ showCompleted: e.target.checked })}
+                  className="accent-[#00A8FF]"
+                />
+                Show completed
+              </label>
+
+              <label className="flex items-center gap-1.5 text-slate-200">
+                <input
+                  type="checkbox"
+                  tabIndex={prefsOpen ? 0 : -1}
+                  checked={prefs.highlightWeekends}
+                  onChange={(e) =>
+                    updatePrefs({ highlightWeekends: e.target.checked })
+                  }
+                  className="accent-[#00A8FF]"
+                />
+                Shade weekends
+              </label>
             </div>
-
-            <label className="flex items-center gap-1.5 text-slate-200">
-              <input
-                type="checkbox"
-                checked={prefs.showCompleted}
-                onChange={(e) => updatePrefs({ showCompleted: e.target.checked })}
-                className="accent-[#00A8FF]"
-              />
-              Show completed
-            </label>
-
-            <label className="flex items-center gap-1.5 text-slate-200">
-              <input
-                type="checkbox"
-                checked={prefs.highlightWeekends}
-                onChange={(e) =>
-                  updatePrefs({ highlightWeekends: e.target.checked })
-                }
-                className="accent-[#00A8FF]"
-              />
-              Shade weekends
-            </label>
           </div>
-        )}
+        </div>
       </div>
 
       {/* Legend */}

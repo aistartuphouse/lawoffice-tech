@@ -422,8 +422,8 @@ export async function buildDraftPdf(draft: LegalDraft): Promise<Uint8Array> {
   const fonts = await embedFonts(doc);
   doc.setTitle(draft.title);
   doc.setSubject(spec.label);
-  doc.setProducer("Justice Amplified");
-  doc.setCreator("Justice Amplified");
+  doc.setProducer("lawoffice.tech");
+  doc.setCreator("lawoffice.tech");
 
   const w = new FlowWriter(doc, fonts);
   w.newPage();

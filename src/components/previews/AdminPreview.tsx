@@ -69,7 +69,7 @@ export function AdminPreview({ isSignedIn }: { isSignedIn: boolean }) {
           <button type="button" className="menu-btn" aria-label="Toggle navigation" onClick={() => setSbOpen((p) => !p)}>
             <span /><span /><span />
           </button>
-          <Link className="brand" href="/" title="Back to JusticeAmplified.com">
+          <Link className="brand" href="/" title="Back to lawoffice.tech">
             <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
               <path d="M16 3v22" stroke="#087CFF" strokeWidth="2" />
               <path d="M6 8h20" stroke="#087CFF" strokeWidth="2" />
@@ -77,7 +77,7 @@ export function AdminPreview({ isSignedIn }: { isSignedIn: boolean }) {
               <path d="M26 8l-3.5 8a4.5 4.5 0 0 0 9 0L28 8" stroke="#00A8FF" strokeWidth="1.6" fill="none" />
               <path d="M11 28h10" stroke="#C9A45C" strokeWidth="2" />
             </svg>
-            <span className="brand-word">Justice<span>Amplified</span></span>
+            <span className="brand-word">LawOffice<span>.tech</span></span>
           </Link>
           <span className="admin-tag">ADMIN</span>
           <span className="env-badge">Preview · Demo Data</span>
@@ -122,7 +122,7 @@ export function AdminPreview({ isSignedIn }: { isSignedIn: boolean }) {
           })}
           <div className="sidebar-foot">
             Internal operations console. Staff see client matter contents only where their role and the client&apos;s consent allow.{" "}
-            <Link href="/">justiceamplified.com</Link>
+            <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link> · <Link href="/">lawoffice.tech</Link>
           </div>
         </nav>
 

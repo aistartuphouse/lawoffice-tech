@@ -3,42 +3,91 @@
 import React, { useMemo, useState } from "react";
 import {
   ArrowRight,
-  CalendarClock,
-  FilePlus2,
-  FolderOpen,
-  HelpCircle,
+  Baby,
+  BriefcaseBusiness,
+  Copyright,
+  FileText,
+  HeartPulse,
+  House,
   Loader2,
+  Plus,
+  Scale,
   Search,
-  ShieldAlert,
-  Sparkles,
   Trash2,
+  Truck,
+  type LucideIcon,
 } from "lucide-react";
 import type { MatterQueueItem, UserAccount } from "@/lib/domain/types";
-import { getClientStageDisplay } from "@/lib/domain/client-stage-labels";
+import {
+  getClientStageDisplay,
+  getClientStageTone,
+} from "@/lib/domain/client-stage-labels";
+import {
+  caseReference,
+  formatDay,
+  formatUpdated,
+} from "@/lib/client/case-overview";
 
 interface ClientDashboardViewProps {
   user: UserAccount;
   queue: MatterQueueItem[];
   loading: boolean;
+  /** True when the case list could not be loaded, so "no cases" would be wrong. */
+  loadFailed?: boolean;
   onStartNewCase: () => void;
-  onOpenCase: (matterId: string) => void;
+  onOpenCase: (matterId: string) => void | Promise<void>;
   onDeleteCase: (matterId: string) => Promise<void>;
 }
 
 type ClientFilterMode = "all" | "action_needed" | "in_review" | "active";
 
-function formatUsd(cents?: number): string {
-  if (cents === undefined || cents === null) return "—";
-  return `$${(cents / 100).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+const CASE_ICONS: Array<[RegExp, LucideIcon]> = [
+  [/injur|medical|malpractice|accident/i, HeartPulse],
+  [/custody|family|divorce|child/i, Baby],
+  [/employ|wage|labor|workplace/i, BriefcaseBusiness],
+  [/lease|landlord|tenant|property|real estate|housing/i, House],
+  [/vendor|supply|supplier|shipping|goods/i, Truck],
+  [/intellectual|copyright|trademark|patent/i, Copyright],
+  [/contract|agreement|invoice|payment|business/i, FileText],
+];
+
+function caseIcon(disputeType: string): LucideIcon {
+  return CASE_ICONS.find(([pattern]) => pattern.test(disputeType))?.[1] ?? Scale;
 }
+
+function needsAction(item: MatterQueueItem): boolean {
+  return (
+    item.metrics.pendingClarifications > 0 ||
+    item.matter.stage === "client_clarification" ||
+    item.matter.urgency === "critical_deadline"
+  );
+}
+
+const FILTERS: Array<{
+  id: ClientFilterMode;
+  label: string;
+  matches: (item: MatterQueueItem) => boolean;
+}> = [
+  { id: "all", label: "All", matches: () => true },
+  { id: "action_needed", label: "Action needed", matches: needsAction },
+  {
+    id: "in_review",
+    label: "In review",
+    matches: ({ matter }) =>
+      matter.stage !== "accepted" && matter.stage !== "declined",
+  },
+  {
+    id: "active",
+    label: "Active",
+    matches: ({ matter }) => matter.stage === "accepted",
+  },
+];
 
 export function ClientDashboardView({
   user,
   queue,
   loading,
+  loadFailed = false,
   onStartNewCase,
   onOpenCase,
   onDeleteCase,
@@ -47,81 +96,22 @@ export function ClientDashboardView({
   const [filter, setFilter] = useState<ClientFilterMode>("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
 
-  const totalPendingQuestions = useMemo(
-    () => queue.reduce((sum, q) => sum + q.metrics.pendingClarifications, 0),
-    [queue]
-  );
-
-  const totalUpcomingDeadlines = useMemo(
-    () => queue.reduce((sum, q) => sum + (q.upcomingDeadlines ?? 0), 0),
-    [queue]
-  );
-
-  const totalReadableFiles = useMemo(
-    () =>
-      queue.reduce(
-        (sum, q) =>
-          sum + q.metrics.coverage.parsedOk + q.metrics.coverage.ocrCompleted,
-        0
-      ),
-    [queue]
-  );
-
-  const totalFiles = useMemo(
-    () => queue.reduce((sum, q) => sum + q.metrics.coverage.totalFiles, 0),
-    [queue]
-  );
-
-  const actionNeededCount = useMemo(
-    () =>
-      queue.filter(
-        (q) =>
-          q.metrics.pendingClarifications > 0 ||
-          q.matter.stage === "client_clarification" ||
-          q.matter.urgency === "critical_deadline"
-      ).length,
-    [queue]
-  );
-
-  const inReviewCount = useMemo(
-    () =>
-      queue.filter(
-        (q) => q.matter.stage !== "accepted" && q.matter.stage !== "declined"
-      ).length,
-    [queue]
-  );
-
-  const activeCount = useMemo(
-    () => queue.filter((q) => q.matter.stage === "accepted").length,
-    [queue]
-  );
-
-  const filteredQueue = useMemo(() => {
+  const visibleCases = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const matchesFilter = FILTERS.find((f) => f.id === filter)!.matches;
     return queue.filter((item) => {
-      const m = item.matter;
-      if (filter === "action_needed") {
-        if (
-          item.metrics.pendingClarifications === 0 &&
-          m.stage !== "client_clarification" &&
-          m.urgency !== "critical_deadline"
-        ) {
-          return false;
-        }
-      } else if (filter === "in_review") {
-        if (m.stage === "accepted" || m.stage === "declined") return false;
-      } else if (filter === "active") {
-        if (m.stage !== "accepted") return false;
-      }
-
+      if (!matchesFilter(item)) return false;
       if (!q) return true;
-      return (
-        m.title.toLowerCase().includes(q) ||
-        m.opposingParty.toLowerCase().includes(q) ||
-        m.jurisdiction.toLowerCase().includes(q) ||
-        m.disputeType.toLowerCase().includes(q)
-      );
+      const m = item.matter;
+      return [
+        m.title,
+        m.opposingParty,
+        m.jurisdiction,
+        m.disputeType,
+        caseReference(m.id),
+      ].some((v) => v.toLowerCase().includes(q));
     });
   }, [queue, search, filter]);
 
@@ -135,317 +125,210 @@ export function ClientDashboardView({
     }
   }
 
-  return (
-    <div className="ja-fade-in space-y-6">
-      {/* Calm Client Portal Header */}
-      <div className="rounded-2xl border border-sky-400/20 bg-gradient-to-br from-[#061329] via-[#061329] to-[#081C38] p-6 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-[#00A8FF]/40 bg-[#087CFF]/15 px-2.5 py-0.5 font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#00A8FF]">
-                Client Portal
-              </span>
-              {user.organization && (
-                <span className="ja-wrap font-mono-code text-[11px] text-[#93A6C7]">
-                  {user.organization}
-                </span>
-              )}
-            </div>
-            <h1 className="ja-wrap text-2xl font-bold text-white sm:text-3xl">
-              Welcome back, {user.fullName}
-            </h1>
-            <p className="max-w-2xl text-sm text-[#93A6C7]">
-              Track where your cases stand, answer questions from your legal team, manage your deadlines, or draft self-help documents anytime.
-            </p>
-          </div>
+  async function handleOpen(id: string) {
+    setOpeningId(id);
+    try {
+      await onOpenCase(id);
+    } finally {
+      setOpeningId(null);
+    }
+  }
 
+  function renderCard(item: MatterQueueItem) {
+    const m = item.matter;
+    const organizing = Boolean(item.analysisJob?.running);
+    const Icon = caseIcon(m.disputeType);
+    const pendingQ = item.metrics.pendingClarifications;
+    const nextDate = item.nextDeadlineDate || m.hardDeadlineDate;
+    const tone = organizing ? "ai" : getClientStageTone(m.stage);
+    const label = organizing
+      ? "Organizing files"
+      : getClientStageDisplay(m.stage).label;
+
+    return (
+      <li key={m.id} className="cp-case-card" data-testid="case-card">
+        <div className="cp-case-top">
+          <span className="cp-case-icon" aria-hidden="true">
+            <Icon className="h-6 w-6" strokeWidth={1.75} />
+          </span>
+          {m.ownerUserId === user.id && confirmDeleteId !== m.id && (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteId(m.id)}
+              aria-label={`Delete ${m.title}`}
+              title="Delete case"
+              className="cp-icon-btn cp-case-delete"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        <h2 className="cp-case-title">
+          {/* The button's ::after covers the card, so the whole card is one target. */}
+          <button
+            type="button"
+            onClick={() => void handleOpen(m.id)}
+            disabled={openingId !== null}
+            className="cp-case-open"
+          >
+            {m.title}
+          </button>
+        </h2>
+        <p className="cp-case-meta">
+          Case ID {caseReference(m.id)}
+          {nextDate && <> · Next date {formatDay(nextDate)}</>}
+        </p>
+
+        <div className="cp-case-badges">
+          <span className={`cp-status ${tone}`}>
+            {organizing ? (
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+            ) : (
+              <i aria-hidden="true" />
+            )}
+            {label}
+          </span>
+          {pendingQ > 0 && (
+            <span className="cp-status warn">
+              {pendingQ} question{pendingQ === 1 ? "" : "s"} for you
+            </span>
+          )}
+        </div>
+
+        {confirmDeleteId === m.id ? (
+          <div className="cp-case-confirm" role="group" aria-label="Confirm delete">
+            <span>Delete this case and its files? This can&rsquo;t be undone.</span>
+            <div>
+              <button
+                type="button"
+                disabled={deletingId === m.id}
+                onClick={() => void handleConfirmDelete(m.id)}
+                className="lot-btn lot-btn-sm lot-btn-danger"
+              >
+                {deletingId === m.id ? "Deleting..." : "Delete case"}
+              </button>
+              <button
+                type="button"
+                autoFocus
+                disabled={deletingId === m.id}
+                onClick={() => setConfirmDeleteId(null)}
+                className="lot-btn lot-btn-sm lot-btn-ghost"
+              >
+                Keep it
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="cp-case-foot">
+            <span>{formatUpdated(m.updatedAt)}</span>
+            {openingId === m.id ? (
+              <Loader2 className="h-5 w-5 animate-spin" aria-label="Opening case" />
+            ) : (
+              <ArrowRight className="cp-case-arrow h-5 w-5" aria-hidden="true" />
+            )}
+          </div>
+        )}
+      </li>
+    );
+  }
+
+  const firstLoad = loading && queue.length === 0;
+
+  return (
+    <div className="cp-dashboard">
+      <div className="cp-dashboard-head">
+        <h1 className="lot-view-title cp-page-title">My Cases</h1>
+        {!firstLoad && queue.length > 0 && (
           <button
             type="button"
             onClick={onStartNewCase}
-            className="ja-btn inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#087CFF] to-[#00A8FF] px-5 py-3 text-sm font-semibold text-white shadow-lg hover:opacity-95"
+            className="lot-btn lot-btn-primary cp-btn-lg"
           >
-            <FilePlus2 className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             Start New Case
           </button>
-        </div>
-
-        {/* Client-Friendly Summary Strip */}
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-sky-400/15 bg-[#02050B]/70 p-4">
-            <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-              My Cases
-            </p>
-            <p className="mt-1 font-display text-3xl font-bold text-white">
-              {queue.length}
-            </p>
-          </div>
-          <div className="rounded-xl border border-sky-400/15 bg-[#02050B]/70 p-4">
-            <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-              Questions Waiting
-            </p>
-            <p
-              className={`mt-1 font-display text-3xl font-bold ${
-                totalPendingQuestions > 0 ? "text-purple-300" : "text-emerald-400"
-              }`}
-            >
-              {totalPendingQuestions}
-            </p>
-          </div>
-          <div className="rounded-xl border border-sky-400/15 bg-[#02050B]/70 p-4">
-            <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-              Upcoming Deadlines
-            </p>
-            <p className="mt-1 font-display text-3xl font-bold text-[#00A8FF]">
-              {totalUpcomingDeadlines}
-            </p>
-          </div>
-          <div className="rounded-xl border border-sky-400/15 bg-[#02050B]/70 p-4">
-            <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-              Uploaded Records
-            </p>
-            <p className="mt-1 font-display text-3xl font-bold text-white">
-              {totalReadableFiles}{" "}
-              <span className="text-base font-normal text-[#93A6C7]">
-                / {totalFiles}
-              </span>
-            </p>
-          </div>
-        </div>
+        )}
       </div>
 
-      {/* Filter & Search Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: "all" as ClientFilterMode, label: `All Cases (${queue.length})` },
-            {
-              id: "action_needed" as ClientFilterMode,
-              label: `Action Needed (${actionNeededCount})`,
-            },
-            {
-              id: "in_review" as ClientFilterMode,
-              label: `In Review (${inReviewCount})`,
-            },
-            {
-              id: "active" as ClientFilterMode,
-              label: `Active Cases (${activeCount})`,
-            },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`ja-btn rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                filter === tab.id
-                  ? "bg-[#087CFF] text-white"
-                  : "border border-sky-400/15 bg-[#061329] text-[#93A6C7] hover:border-sky-400/40 hover:text-white"
-              }`}
-            >
-              {tab.label}
-            </button>
+      {queue.length > 1 && (
+        <div className="cp-filters">
+          <div role="group" aria-label="Filter cases" className="cp-filter-group">
+            {FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={filter === f.id}
+                onClick={() => setFilter(f.id)}
+                className={`cp-filter${filter === f.id ? " active" : ""}`}
+              >
+                {f.label} <span>{queue.filter(f.matches).length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="cp-search">
+            <Search className="h-4 w-4" aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search your cases"
+              aria-label="Search your cases"
+              className="lot-input has-icon"
+            />
+          </div>
+        </div>
+      )}
+
+      {firstLoad ? (
+        <div role="status" className="cp-case-grid">
+          <span className="sr-only">Loading your cases...</span>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="cp-case-card cp-skeleton" aria-hidden="true">
+              <span className="cp-case-icon" />
+              <b />
+              <b className="short" />
+              <b className="pill" />
+            </div>
           ))}
         </div>
-
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#93A6C7]" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search your cases, opposing party..."
-            className="w-full rounded-lg border border-sky-400/20 bg-[#061329] py-2 pl-9 pr-3 text-xs text-white placeholder:text-[#93A6C7]/70 focus:border-[#00A8FF] focus:outline-none"
-          />
-        </div>
-      </div>
-
-      {/* Client Case Cards */}
-      {loading && queue.length === 0 ? (
-        <div className="flex items-center justify-center rounded-xl border border-sky-400/20 bg-[#061329] p-16 text-sm text-[#93A6C7]">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#00A8FF]" />
-          Loading your cases...
-        </div>
-      ) : filteredQueue.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-sky-400/25 bg-[#061329]/70 p-12 text-center">
-          <FolderOpen className="mx-auto h-10 w-10 text-[#00A8FF]" />
-          <h3 className="mt-3 text-lg font-semibold text-white">
-            {queue.length === 0
-              ? "No cases yet — start your first case in minutes"
-              : "No cases match this filter"}
-          </h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-[#93A6C7]">
-            {queue.length === 0
-              ? "Drop in contracts, emails, invoices, or notices. We'll organize your timeline and prepare everything for you and your legal team."
-              : "Try clearing the search query or switching tabs."}
-          </p>
-          <div className="mt-5 flex justify-center">
+      ) : queue.length === 0 ? (
+        loadFailed ? null : (
+          <div className="lot-empty-card cp-empty">
+            <span className="cp-case-icon" aria-hidden="true">
+              <Scale className="h-6 w-6" strokeWidth={1.75} />
+            </span>
+            <h2 className="big">Welcome, {user.fullName.split(/\s+/)[0]}</h2>
+            <p>
+              Upload your contracts, emails, invoices or notices. We&rsquo;ll
+              organize them into a clear timeline and show you what to do next.
+            </p>
             <button
               type="button"
               onClick={onStartNewCase}
-              className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#087CFF] to-[#00A8FF] px-4 py-2.5 text-xs font-semibold text-white shadow-md hover:opacity-95"
+              className="lot-btn lot-btn-primary cp-btn-lg"
             >
-              <Sparkles className="h-4 w-4" />
-              Start New Case
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Start Your First Case
             </button>
           </div>
+        )
+      ) : visibleCases.length === 0 ? (
+        <div className="lot-empty-card" role="status">
+          <p>No cases match your search.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setFilter("all");
+            }}
+            className="lot-btn lot-btn-ghost mt-4"
+          >
+            Show all cases
+          </button>
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {filteredQueue.map((item) => {
-            const m = item.matter;
-            const stageInfo = getClientStageDisplay(m.stage);
-            const readable =
-              item.metrics.coverage.parsedOk +
-              item.metrics.coverage.ocrCompleted;
-            const isUrgent = m.urgency === "critical_deadline";
-            const pendingQ = item.metrics.pendingClarifications;
-            const isConfirming = confirmDeleteId === m.id;
-            const canDelete = m.ownerUserId === user.id;
-
-            return (
-              <div
-                key={m.id}
-                className="ja-card relative flex min-w-0 cursor-pointer flex-col justify-between rounded-xl border border-sky-400/20 bg-[#061329] p-5 transition hover:border-[#00A8FF]/70 hover:bg-[#081C38]/85"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`rounded-full border px-2.5 py-0.5 font-mono-code text-[10px] font-semibold uppercase ${
-                          item.analysisJob?.running
-                            ? "inline-flex items-center gap-1 border-[#00A8FF]/40 bg-[#087CFF]/20 text-[#00A8FF]"
-                            : stageInfo.badgeClass
-                        }`}
-                      >
-                        {item.analysisJob?.running && (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        )}
-                        {item.analysisJob?.running
-                          ? "Organizing Files"
-                          : stageInfo.label}
-                      </span>
-                      {isUrgent && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 px-2 py-0.5 font-mono-code text-[10px] font-semibold uppercase text-rose-200">
-                          <ShieldAlert className="h-3 w-3" />
-                          Urgent Date {m.hardDeadlineDate || ""}
-                        </span>
-                      )}
-                      {pendingQ > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/25 px-2 py-0.5 font-mono-code text-[10px] font-semibold uppercase text-purple-200">
-                          <HelpCircle className="h-3 w-3" />
-                          {pendingQ} question{pendingQ === 1 ? "" : "s"} for you
-                        </span>
-                      )}
-                    </div>
-                    <span className="font-mono-code text-[10px] text-[#93A6C7]">
-                      Updated {new Date(m.updatedAt).toLocaleDateString()}
-                    </span>
-                  </div>
-
-                  <h3 className="ja-wrap mt-2.5 text-base font-bold text-white">
-                    {m.title}
-                  </h3>
-                  <p className="ja-wrap mt-0.5 text-xs text-[#93A6C7]">
-                    Opposing: <strong className="text-white">{m.opposingParty}</strong> ·{" "}
-                    {m.disputeType} · {m.jurisdiction} · Amount:{" "}
-                    <strong className="text-white">
-                      {formatUsd(m.claimedAmountCents)}
-                    </strong>
-                  </p>
-
-                  {item.analysisJob?.running ? (
-                    <p className="mt-2.5 flex min-w-0 items-center gap-1.5 rounded-lg border border-[#00A8FF]/25 bg-[#081C38]/80 px-2.5 py-1.5 text-xs text-sky-100">
-                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#00A8FF]" />
-                      <span className="truncate">
-                        Reading and organizing your uploaded files...
-                      </span>
-                    </p>
-                  ) : (
-                    <p className="ja-wrap mt-2.5 line-clamp-2 text-xs leading-relaxed text-slate-300">
-                      {m.clientSummary || stageInfo.description}
-                    </p>
-                  )}
-
-                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-lg border border-sky-400/10 bg-[#02050B]/60 p-2.5 text-[11px]">
-                    <div>
-                      <p className="font-mono-code text-[9px] uppercase text-[#93A6C7]">
-                        Files Ready
-                      </p>
-                      <p className="mt-0.5 font-semibold text-white">
-                        {readable}/{item.metrics.coverage.totalFiles} files
-                      </p>
-                    </div>
-                    <div>
-                      <p className="font-mono-code text-[9px] uppercase text-[#93A6C7]">
-                        Next Date
-                      </p>
-                      <p className="mt-0.5 flex items-center gap-1 font-semibold text-[#00A8FF]">
-                        <CalendarClock className="h-3 w-3 shrink-0" />
-                        {item.nextDeadlineDate || "None set"}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="font-mono-code text-[9px] uppercase text-[#93A6C7]">
-                        Counsel Q&amp;A
-                      </p>
-                      <p
-                        className={`mt-0.5 font-semibold ${
-                          pendingQ > 0 ? "text-purple-200" : "text-emerald-300"
-                        }`}
-                      >
-                        {pendingQ > 0 ? `${pendingQ} waiting` : "All caught up"}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-sky-400/10 pt-3">
-                  <span className="text-[11px] text-[#93A6C7]">
-                    {stageInfo.description}
-                  </span>
-
-                  <div className="flex items-center gap-2">
-                    {canDelete &&
-                      (isConfirming ? (
-                        <div className="relative z-10 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={deletingId === m.id}
-                            onClick={() => void handleConfirmDelete(m.id)}
-                            className="ja-btn rounded-md bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
-                          >
-                            {deletingId === m.id ? "Removing..." : "Confirm Delete"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="ja-btn rounded-md border border-sky-400/20 px-2 py-1.5 text-[11px] text-[#93A6C7] hover:text-white"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          title="Delete case"
-                          onClick={() => setConfirmDeleteId(m.id)}
-                          className="ja-btn relative z-10 rounded-lg border border-sky-400/15 p-1.5 text-[#93A6C7] hover:border-rose-400/40 hover:text-rose-300"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      ))}
-                    <button
-                      type="button"
-                      onClick={() => onOpenCase(m.id)}
-                      className="ja-btn inline-flex items-center gap-1.5 rounded-lg bg-[#087CFF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#00A8FF] after:absolute after:inset-0 after:rounded-xl after:content-['']"
-                    >
-                      Open My Case
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <ul className="cp-case-grid">{visibleCases.map(renderCard)}</ul>
       )}
     </div>
   );

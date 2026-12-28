@@ -96,7 +96,7 @@ export function MarketingLanding({
       {/* ================= NAV ================= */}
       <header className="nav">
         <div className="wrap nav-inner">
-          <a className="logo" href="#top" aria-label="Justice Amplified home">
+          <a className="logo" href="#top" aria-label="lawoffice.tech home">
             <svg className="logo-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
               <path d="M16 3v22" stroke="#087CFF" strokeWidth="2" />
               <path d="M6 8h20" stroke="#087CFF" strokeWidth="2" />
@@ -115,7 +115,7 @@ export function MarketingLanding({
               <path d="M11 28h10" stroke="#C9A45C" strokeWidth="2" />
             </svg>
             <span className="logo-word">
-              Justice<span>Amplified</span>
+              LawOffice<span>.tech</span>
             </span>
           </a>
           <nav className="nav-links" aria-label="Primary">
@@ -233,7 +233,7 @@ export function MarketingLanding({
               AI-powered legal intelligence. Human oversight.
             </div>
             <h1 className="display">
-              Justice.<span className="amp">Amplified.</span>
+              Your law office.<span className="amp">Upgraded.</span>
             </h1>
             <p className="hero-sub">
               Powerful AI legal tools for people and businesses who need a better
@@ -375,7 +375,7 @@ export function MarketingLanding({
             traditional model?
           </p>
           <p className="problem-a reveal">
-            Justice Amplified was built around that problem.
+            lawoffice.tech was built around that problem.
           </p>
         </div>
       </section>
@@ -418,7 +418,7 @@ export function MarketingLanding({
             <div className="rung reveal">
               <div className="rung-level">Level 2</div>
               <h3>Guided Support</h3>
-              <div className="rung-price">$300 to $500</div>
+              <div className="rung-price">$295</div>
               <ul>
                 <li>Case organization</li>
                 <li>Document preparation assistance</li>
@@ -428,11 +428,12 @@ export function MarketingLanding({
                 <li>Attorney-ready case packets</li>
               </ul>
               <p className="rung-note">Offered only where legally permissible.</p>
+              <p className="rung-note">Billed monthly.</p>
             </div>
             <div className="rung reveal">
               <div className="rung-level">Level 3</div>
               <h3>Attorney Review</h3>
-              <div className="rung-price">$1,000 to $2,000+</div>
+              <div className="rung-price">$395</div>
               <ul>
                 <li>Document review</li>
                 <li>Strategy consultation</li>
@@ -446,11 +447,12 @@ export function MarketingLanding({
                 conflicts checks, engagement agreements, availability,
                 professional rules, and attorney approval.
               </p>
+              <p className="rung-note">Billed monthly.</p>
             </div>
             <div className="rung premium reveal">
               <div className="rung-level">Level 4</div>
               <h3>Premium Representation</h3>
-              <div className="rung-price">Custom pricing</div>
+              <div className="rung-price">$495</div>
               <ul>
                 <li>Business litigation</li>
                 <li>Contract disputes</li>
@@ -462,6 +464,7 @@ export function MarketingLanding({
               <p className="rung-note">
                 For matters requiring substantially greater attorney involvement.
               </p>
+              <p className="rung-note">Billed monthly.</p>
             </div>
           </div>
         </div>
@@ -496,7 +499,7 @@ export function MarketingLanding({
               <div className="vs-verdict">High hourly cost at every layer</div>
             </div>
             <div className="vs-col amped reveal">
-              <div className="vs-head">Justice Amplified</div>
+              <div className="vs-head">lawoffice.tech</div>
               <div className="vs-chain">
                 <div className="vs-node">Client</div>
                 <div className="vs-link" />
@@ -514,7 +517,7 @@ export function MarketingLanding({
             </div>
           </div>
           <p className="vs-footnote reveal">
-            Justice Amplified is technology plus human professionals. The AI is
+            lawoffice.tech is technology plus human professionals. The AI is
             not a lawyer and does not practice law.
           </p>
         </div>
@@ -878,7 +881,7 @@ export function MarketingLanding({
             Make your attorney <span className="hl">more effective.</span>
           </h2>
           <p className="lede reveal" style={{ marginTop: 24 }}>
-            Justice Amplified is not anti-lawyer. The better organized the
+            lawoffice.tech is not anti-lawyer. The better organized the
             client, the more valuable attorney time becomes.
           </p>
 
@@ -896,9 +899,9 @@ export function MarketingLanding({
             <div className="chaos-flow reveal">&rarr;</div>
             <div className="chaos-col mid reveal">
               <h3>
-                Justice
+                lawoffice
                 <br />
-                Amplified
+                .tech
               </h3>
             </div>
             <div className="chaos-flow reveal">&rarr;</div>
@@ -954,7 +957,7 @@ export function MarketingLanding({
             </div>
             <div className="split-card reveal" id="attorneys">
               <div className="corner" />
-              <div className="eyebrow">Justice Amplified Pro</div>
+              <div className="eyebrow">lawoffice.tech Pro</div>
               <h3>Your clients arrive prepared.</h3>
               <p className="sub">
                 AI-powered client preparation for modern law firms. Spend
@@ -1020,7 +1023,7 @@ export function MarketingLanding({
           </div>
           <p className="price-fine reveal">
             Network attorneys are independent professionals, not employees or
-            agents of Justice Amplified. Engagements are subject to
+            agents of lawoffice.tech. Engagements are subject to
             jurisdiction, conflicts checks, separate engagement agreements,
             availability, professional rules, and attorney approval.
           </p>
@@ -1053,16 +1056,14 @@ export function MarketingLanding({
             <div className="price-card hot reveal">
               <div className="price-tier">Level 2</div>
               <h3>Guided</h3>
-              <div className="price-amount">
-                $300&ndash;$500<small>from</small>
-              </div>
+              <div className="price-amount">$295</div>
               <p className="desc">
                 Structured support and case preparation where legally
                 permissible, with attorney-ready packets at the end.
               </p>
               <a
                 className="btn btn-primary"
-                href="mailto:hello@justiceamplified.com?subject=Guided%20Support%20%C2%B7%20Justice%20Amplified"
+                href="mailto:hello@lawoffice.tech?subject=Guided%20Support%20%C2%B7%20lawoffice.tech"
               >
                 Get Guided Help
               </a>
@@ -1070,9 +1071,7 @@ export function MarketingLanding({
             <div className="price-card reveal">
               <div className="price-tier">Level 3</div>
               <h3>Attorney Review</h3>
-              <div className="price-amount">
-                $1,000+<small>from</small>
-              </div>
+              <div className="price-amount">$395</div>
               <p className="desc">
                 Independent attorney review where available: documents,
                 strategy, filings, and risk.
@@ -1084,7 +1083,7 @@ export function MarketingLanding({
             <div className="price-card gold reveal">
               <div className="price-tier">Level 4</div>
               <h3>Representation</h3>
-              <div className="price-amount">Custom</div>
+              <div className="price-amount">$495</div>
               <p className="desc">
                 Limited-scope or full representation where available, for
                 matters that need substantially more attorney involvement.
@@ -1183,28 +1182,52 @@ export function MarketingLanding({
             Clear terms. <span className="hl">No fine-print games.</span>
           </h2>
           <p className="lede reveal" style={{ marginTop: 22 }}>
-            Summaries of each policy appear below. Full policy text is in
-            preparation and will be published before launch, following review by
-            qualified regulatory and professional-responsibility counsel.
+            Summaries of each disclosure appear below. Read our full{" "}
+            <Link
+              href="/terms"
+              style={{ color: "var(--cyan)", textDecoration: "underline" }}
+            >
+              Terms and Conditions
+            </Link>{" "}
+            and{" "}
+            <Link
+              href="/privacy"
+              style={{ color: "var(--cyan)", textDecoration: "underline" }}
+            >
+              Privacy Policy
+            </Link>
+            ; additional jurisdiction-specific notices remain subject to review
+            by qualified regulatory and professional-responsibility counsel.
           </p>
 
           <div className="legal-list reveal">
             <details className="legal-item" id="legal-terms">
               <summary>Terms of Service</summary>
               <div className="legal-body">
-                The agreement governing your use of Justice Amplified technology
+                The agreement governing your use of lawoffice.tech technology
                 and legal-information tools, including acceptable use, account
-                terms, and limitations of liability.{" "}
-                <b>Full text pending counsel review.</b>
+                terms, AI verification requirements, and limitations of
+                liability.{" "}
+                <Link
+                  href="/terms"
+                  style={{ color: "var(--cyan)", fontWeight: 600 }}
+                >
+                  Read full Terms &amp; Conditions &rarr;
+                </Link>
               </div>
             </details>
             <details className="legal-item" id="legal-privacy">
               <summary>Privacy Policy</summary>
               <div className="legal-body">
-                How your information and documents are collected, used, stored,
-                and protected, and the choices you have. Designed around strong
-                privacy and security practices.{" "}
-                <b>Full text pending counsel review.</b>
+                How your account details, matter intake records, and uploaded
+                documents are collected, processed, stored, and protected, and
+                the privacy rights and choices you have.{" "}
+                <Link
+                  href="/privacy"
+                  style={{ color: "var(--cyan)", fontWeight: 600 }}
+                >
+                  Read full Privacy Policy &rarr;
+                </Link>
               </div>
             </details>
             <details className="legal-item" id="legal-ai">
@@ -1230,7 +1253,7 @@ export function MarketingLanding({
             <details className="legal-item" id="legal-disclaimer">
               <summary>Legal Disclaimer</summary>
               <div className="legal-body">
-                Justice Amplified provides legal information and self-help
+                lawoffice.tech provides legal information and self-help
                 technology, not individualized legal advice. The AI is not a
                 lawyer and does not practice law. Nothing on this site is a
                 guarantee of any outcome.{" "}
@@ -1296,7 +1319,7 @@ export function MarketingLanding({
                   <path d="M11 28h10" stroke="#C9A45C" strokeWidth="2" />
                 </svg>
                 <span className="logo-word">
-                  Justice<span>Amplified</span>
+                  LawOffice<span>.tech</span>
                 </span>
               </a>
               <p>Technology that amplifies access to justice.</p>
@@ -1321,23 +1344,13 @@ export function MarketingLanding({
             <div className="foot-col">
               <h5>Company</h5>
               <a href="#story">About</a>
-              <a href="#attorneys">Justice Amplified Pro</a>
-              <a href="mailto:hello@justiceamplified.com">Contact</a>
+              <a href="#attorneys">lawoffice.tech Pro</a>
+              <a href="mailto:hello@lawoffice.tech">Contact</a>
             </div>
             <div className="foot-col">
               <h5>Legal</h5>
-              <a
-                href="#legal-terms"
-                onClick={() => openLegalHash("#legal-terms")}
-              >
-                Terms of Service
-              </a>
-              <a
-                href="#legal-privacy"
-                onClick={() => openLegalHash("#legal-privacy")}
-              >
-                Privacy Policy
-              </a>
+              <Link href="/terms">Terms &amp; Conditions</Link>
+              <Link href="/privacy">Privacy Policy</Link>
               <a href="#legal-ai" onClick={() => openLegalHash("#legal-ai")}>
                 AI Disclosure
               </a>
@@ -1375,7 +1388,7 @@ export function MarketingLanding({
           </div>
 
           <div className="foot-disclaimer">
-            Justice Amplified provides technology and legal-information tools.
+            lawoffice.tech provides technology and legal-information tools.
             Use of the technology alone does not create an attorney-client
             relationship. Legal services, where offered, are provided only
             through appropriately licensed attorneys pursuant to separate
@@ -1386,20 +1399,10 @@ export function MarketingLanding({
           </div>
 
           <div className="foot-base">
-            <div>&copy; 2026 Justice Amplified. All rights reserved.</div>
+            <div>&copy; 2026 lawoffice.tech. All rights reserved.</div>
             <div className="links">
-              <a
-                href="#legal-terms"
-                onClick={() => openLegalHash("#legal-terms")}
-              >
-                Terms
-              </a>
-              <a
-                href="#legal-privacy"
-                onClick={() => openLegalHash("#legal-privacy")}
-              >
-                Privacy
-              </a>
+              <Link href="/terms">Terms</Link>
+              <Link href="/privacy">Privacy</Link>
               <a href="#legal-ai" onClick={() => openLegalHash("#legal-ai")}>
                 AI Disclosure
               </a>

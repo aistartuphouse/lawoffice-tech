@@ -5,14 +5,18 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  CreditCard,
   FilePlus2,
   FolderOpen,
+  Headphones,
   Loader2,
   RefreshCw,
+  Scale,
   Search,
   Shield,
   ShieldCheck,
   Trash2,
+  TrendingUp,
   UserCheck,
   UserPlus,
   Users,
@@ -25,8 +29,17 @@ import type {
   UserRole,
 } from "@/lib/domain/types";
 import { PilotDashboard } from "@/components/metrics/PilotDashboard";
+import { PlaceholderTab } from "@/components/shared/PlaceholderTab";
 
-type AdminTab = "cases" | "users" | "security" | "telemetry";
+export type AdminTab =
+  | "cases"
+  | "users"
+  | "security"
+  | "telemetry"
+  | "purchases"
+  | "sales"
+  | "support"
+  | "network";
 
 type AdminUserRow = UserAccount & { ownedMatterCount: number };
 
@@ -43,6 +56,9 @@ interface AdminViewProps {
   currentUser: UserAccount;
   queue: MatterQueueItem[];
   loadingQueue: boolean;
+  activeTab?: AdminTab;
+  onTabChange?: (tab: AdminTab) => void;
+  hideInlineTabs?: boolean;
   onStartNewCase: () => void;
   onOpenCase: (matterId: string) => void;
   onDeleteCase: (matterId: string) => Promise<void>;
@@ -61,12 +77,20 @@ export function AdminView({
   currentUser,
   queue,
   loadingQueue,
+  activeTab,
+  onTabChange,
+  hideInlineTabs = false,
   onStartNewCase,
   onOpenCase,
   onDeleteCase,
   onRefreshQueue,
 }: AdminViewProps) {
-  const [tab, setTab] = useState<AdminTab>("cases");
+  const [internalTab, setInternalTab] = useState<AdminTab>("cases");
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: AdminTab) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState<"all" | "mine" | "urgent" | "review" | "accepted">("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -288,116 +312,84 @@ export function AdminView({
 
   return (
     <div className="ja-fade-in space-y-5">
-      {/* Admin Hero Header */}
-      <div className="rounded-2xl border border-[#C9A45C]/35 bg-gradient-to-br from-[#061329] via-[#061329] to-[#0E1B33] p-6 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C9A45C]/50 bg-[#C9A45C]/15 px-2.5 py-0.5 font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#C9A45C]">
-                <Shield className="h-3 w-3" />
-                Platform Admin Oversight
-              </span>
-              <span className="font-mono-code text-[11px] text-[#93A6C7]">
-                Cross-account actions are recorded in the audit log
-              </span>
-            </div>
-            <h1 className="text-2xl font-bold text-white sm:text-3xl">
-              All Cases &amp; Account Administration
-            </h1>
-            <p className="max-w-2xl text-xs text-[#93A6C7]">
-              Inspect every case across all user accounts, manage user roles and matter sharing, and review security audit logs. Regular accounts remain strictly scoped to their own and explicitly shared matters.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void onRefreshQueue()}
-              className="ja-btn inline-flex items-center gap-1.5 rounded-lg border border-sky-400/25 bg-[#02050B]/70 px-3.5 py-2.5 text-xs font-semibold text-white hover:border-[#00A8FF]"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 text-[#00A8FF] ${loadingQueue ? "animate-spin" : ""}`} />
-              Refresh Data
-            </button>
-            <button
-              type="button"
-              onClick={onStartNewCase}
-              className="ja-btn inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#087CFF] to-[#00A8FF] px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:opacity-95"
-            >
-              <FilePlus2 className="h-4 w-4" />
-              Start New Case
-            </button>
-          </div>
+      {/* Admin Header matching lawoffice-tech/main/admin */}
+      <div className="lot-view-head">
+        <div>
+          <h1 className="lot-view-title">Operations overview.</h1>
+          <p className="lot-view-sub">
+            Cross-account oversight · {currentUser.fullName} · every sensitive action is recorded in the append-only audit log.
+          </p>
         </div>
-
-        <div className="mt-5 grid gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-sky-400/15 bg-[#02050B]/70 p-3.5">
-            <p className="font-mono-code text-[10px] uppercase text-[#93A6C7]">
-              Total Cases
-            </p>
-            <p className="mt-1 font-display text-3xl font-bold text-white">
-              {queue.length}
-            </p>
-          </div>
-          <div className="rounded-xl border border-sky-400/15 bg-[#02050B]/70 p-3.5">
-            <p className="font-mono-code text-[10px] uppercase text-[#93A6C7]">
-              Active Case Owners
-            </p>
-            <p className="mt-1 font-display text-3xl font-bold text-[#00A8FF]">
-              {uniqueOwnersCount}
-            </p>
-          </div>
-          <div className="rounded-xl border border-sky-400/15 bg-[#02050B]/70 p-3.5">
-            <p className="font-mono-code text-[10px] uppercase text-[#93A6C7]">
-              Urgent / Conflict Alerts
-            </p>
-            <p
-              className={`mt-1 font-display text-3xl font-bold ${
-                urgentCount > 0 ? "text-amber-300" : "text-emerald-400"
-              }`}
-            >
-              {urgentCount}
-            </p>
-          </div>
-          <div className="rounded-xl border border-sky-400/15 bg-[#02050B]/70 p-3.5">
-            <p className="font-mono-code text-[10px] uppercase text-[#93A6C7]">
-              Running AI Jobs
-            </p>
-            <p className="mt-1 font-display text-3xl font-bold text-emerald-400">
-              {queue.filter((q) => q.analysisJob?.running).length}
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void onRefreshQueue()}
+            className="lot-btn lot-btn-ghost lot-btn-sm"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingQueue ? "animate-spin" : ""}`} />
+            Refresh Data
+          </button>
+          <button
+            type="button"
+            onClick={onStartNewCase}
+            className="lot-btn lot-btn-primary lot-btn-sm"
+          >
+            <FilePlus2 className="h-3.5 w-3.5" />
+            Start New Case
+          </button>
         </div>
       </div>
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-sky-400/15 pb-3">
-        {(
-          [
-            { id: "cases", label: `All Cases (${queue.length})`, icon: FolderOpen },
-            { id: "users", label: "Users & Roles", icon: Users },
-            { id: "security", label: "Security Audit Log", icon: ShieldCheck },
-            { id: "telemetry", label: "Pilot Telemetry", icon: Activity },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`ja-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
-                active
-                  ? "bg-[#087CFF] text-white"
-                  : "border border-sky-400/20 bg-[#061329] text-[#93A6C7] hover:border-sky-400/40 hover:text-white"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {item.label}
-            </button>
-          );
-        })}
+      <div className="lot-stat-row">
+        <div className="lot-stat">
+          <div className="v">{queue.length}</div>
+          <div className="l">Total cases</div>
+        </div>
+        <div className="lot-stat blue">
+          <div className="v">{uniqueOwnersCount}</div>
+          <div className="l">Active case owners</div>
+        </div>
+        <div className={`lot-stat${urgentCount > 0 ? " alert" : " ok"}`}>
+          <div className="v">{urgentCount}</div>
+          <div className="l">Urgent / conflict alerts</div>
+        </div>
+        <div className="lot-stat ok">
+          <div className="v">{queue.filter((q) => q.analysisJob?.running).length}</div>
+          <div className="l">Running AI jobs</div>
+        </div>
       </div>
+
+      {/* Sub-navigation Tabs (hidden when AppShell drives navigation via sidebar) */}
+      {!hideInlineTabs && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-[rgba(130,170,255,0.14)] pb-3">
+          {(
+            [
+              { id: "cases", label: `All Cases (${queue.length})`, icon: FolderOpen },
+              { id: "users", label: "Users & Roles", icon: Users },
+              { id: "security", label: "Security Audit Log", icon: ShieldCheck },
+              { id: "telemetry", label: "Pilot Telemetry", icon: Activity },
+              { id: "purchases", label: "Purchases", icon: CreditCard },
+              { id: "sales", label: "Sales Pipeline", icon: TrendingUp },
+              { id: "support", label: "Support", icon: Headphones },
+              { id: "network", label: "Attorney Network", icon: Scale },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`lot-filter-btn inline-flex items-center gap-1.5${active ? " active" : ""}`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {errorMsg && (
         <div
@@ -411,49 +403,51 @@ export function AdminView({
 
       {/* TAB 1: ALL CASES */}
       {tab === "cases" && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: "all", label: `All (${queue.length})` },
-                  {
-                    id: "mine",
-                    label: `My Cases (${queue.filter((q) => q.matter.ownerUserId === currentUser.id).length})`,
-                  },
-                  { id: "urgent", label: `Urgent / Conflict (${urgentCount})` },
-                  { id: "review", label: "In Review" },
-                  { id: "accepted", label: "Accepted" },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setStageFilter(f.id)}
-                  className={`ja-btn rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                    stageFilter === f.id
-                      ? "bg-[#087CFF] text-white"
-                      : "border border-sky-400/15 bg-[#061329] text-[#93A6C7] hover:text-white"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+        <div className="lot-panel overflow-hidden">
+          <div className="lot-panel-tabs" role="tablist" aria-label="Filter cases">
+            {(
+              [
+                { id: "all", label: `All (${queue.length})` },
+                {
+                  id: "mine",
+                  label: `My Cases (${queue.filter((q) => q.matter.ownerUserId === currentUser.id).length})`,
+                },
+                { id: "urgent", label: `Urgent / Conflict (${urgentCount})` },
+                { id: "review", label: "In Review" },
+                { id: "accepted", label: "Accepted" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                role="tab"
+                aria-selected={stageFilter === f.id}
+                onClick={() => setStageFilter(f.id)}
+                className={`lot-panel-tab${stageFilter === f.id ? " active" : ""}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
 
-            <div className="relative w-full sm:w-80">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#93A6C7]" />
+          <div className="lot-panel-head flex-wrap gap-3">
+            <div className="relative w-full sm:max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5F7398]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search case, owner, client, opposing party..."
-                className="w-full rounded-lg border border-sky-400/20 bg-[#061329] py-2 pl-9 pr-3 text-xs text-white placeholder:text-[#93A6C7]/70 focus:border-[#00A8FF] focus:outline-none"
+                className="lot-input has-icon py-2 text-[12.5px]"
               />
             </div>
+            <span className="lot-mono text-[10.5px] text-[#5F7398]">
+              {filteredQueue.length} case{filteredQueue.length === 1 ? "" : "s"}
+            </span>
           </div>
 
+          <div key={stageFilter} className="ja-fade-in p-4">
           {filteredQueue.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-sky-400/25 bg-[#061329]/70 p-10 text-center text-xs text-[#93A6C7]">
+            <div className="rounded-xl border border-dashed border-sky-400/25 bg-[#02050B]/55 p-10 text-center text-xs text-[#93A6C7]">
               No cases match the current filter.
             </div>
           ) : (
@@ -468,7 +462,16 @@ export function AdminView({
                 return (
                   <div
                     key={m.id}
-                    className="ja-card relative cursor-pointer rounded-xl border border-sky-400/20 bg-[#061329] p-4 transition hover:border-[#00A8FF]/70 hover:bg-[#081C38]/85"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onOpenCase(m.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onOpenCase(m.id);
+                      }
+                    }}
+                    className="lot-panel lot-hover-card cursor-pointer p-4 hover:border-[rgba(0,168,255,0.5)] hover:bg-[#081C38]/65"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
@@ -510,18 +513,25 @@ export function AdminView({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => void openAccessManager(m.id)}
-                          className="ja-btn relative z-10 inline-flex items-center gap-1 rounded-lg border border-sky-400/25 bg-[#02050B]/70 px-2.5 py-1.5 text-[11px] font-medium text-[#93A6C7] hover:border-[#00A8FF] hover:text-white"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void openAccessManager(m.id);
+                          }}
+                          className="lot-btn lot-btn-sm lot-btn-ghost"
                         >
-                          <UserPlus className="h-3.5 w-3.5 text-[#00A8FF]" />
+                          <UserPlus className="h-3.5 w-3.5" />
                           Access
                         </button>
                         {isConfirming ? (
-                          <div className="relative z-10 flex items-center gap-1.5">
+                          <div
+                            className="flex items-center gap-1.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <button
                               type="button"
                               disabled={deletingId === m.id}
-                              onClick={async () => {
+                              onClick={async (e) => {
+                                e.stopPropagation();
                                 setDeletingId(m.id);
                                 try {
                                   await onDeleteCase(m.id);
@@ -530,14 +540,17 @@ export function AdminView({
                                   setDeletingId(null);
                                 }
                               }}
-                              className="rounded-md bg-rose-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-500"
+                              className="lot-btn lot-btn-sm lot-btn-danger"
                             >
                               {deletingId === m.id ? "Removing..." : "Confirm Delete"}
                             </button>
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="rounded-md border border-sky-400/20 px-2 py-1.5 text-[11px] text-[#93A6C7]"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteId(null);
+                              }}
+                              className="lot-btn lot-btn-sm lot-btn-ghost"
                             >
                               Cancel
                             </button>
@@ -546,16 +559,22 @@ export function AdminView({
                           <button
                             type="button"
                             title="Delete case"
-                            onClick={() => setConfirmDeleteId(m.id)}
-                            className="ja-btn relative z-10 rounded-lg border border-sky-400/15 p-1.5 text-[#93A6C7] hover:border-rose-400/40 hover:text-rose-300"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeleteId(m.id);
+                            }}
+                            className="lot-btn lot-btn-sm lot-btn-ghost px-2"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
                         <button
                           type="button"
-                          onClick={() => onOpenCase(m.id)}
-                          className="ja-btn inline-flex items-center gap-1.5 rounded-lg bg-[#087CFF] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#00A8FF] after:absolute after:inset-0 after:rounded-xl after:content-['']"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenCase(m.id);
+                          }}
+                          className="lot-btn lot-btn-sm lot-btn-primary"
                         >
                           Open Case
                           <ArrowRight className="h-3.5 w-3.5" />
@@ -567,6 +586,7 @@ export function AdminView({
               })}
             </div>
           )}
+          </div>
         </div>
       )}
 
@@ -721,15 +741,80 @@ export function AdminView({
         <PilotDashboard queue={queue} onSelectMatter={onOpenCase} />
       )}
 
+      {/* TAB 5–8: PLACEHOLDER OPS TABS (preserved from lawoffice.tech/main) */}
+      {tab === "purchases" && (
+        <PlaceholderTab
+          title="Purchases"
+          badge="Coming Soon · No Live Data"
+          icon={CreditCard}
+          description="Orders, plans, billing events, and fulfillment checks across individual and business accounts."
+          plannedItems={[
+            "Order history, plans, and invoice status",
+            "Jurisdiction permissibility checks before fulfillment",
+            "Payment webhook reconciliation & refunds",
+            "CSV export for accounting & ops",
+          ]}
+          note="Admin-only placeholder view. No payment processor or billing records are connected yet."
+        />
+      )}
+
+      {tab === "sales" && (
+        <PlaceholderTab
+          title="Sales Pipeline"
+          badge="Coming Soon · No Live Data"
+          icon={TrendingUp}
+          description="Leads, plan interest, and upgrade tracking. Sales roles will see metadata only — never client matter contents."
+          plannedItems={[
+            "Lead capture and qualification stages",
+            "Upgrade conversion tracking by tier",
+            "Strict metadata-only scoping (zero matter access)",
+            "Server-enforced sales staff role permissions",
+          ]}
+          note="Admin-only placeholder view. No CRM or sales records are connected yet."
+        />
+      )}
+
+      {tab === "support" && (
+        <PlaceholderTab
+          title="Support"
+          badge="Coming Soon · No Live Data"
+          icon={Headphones}
+          description="Customer service tickets, SLA tracking, and time-boxed, consent-gated support access grants."
+          plannedItems={[
+            "Ticket queue with SLA timers and priority",
+            "Consented temporary grants audited in Security Log",
+            "Customer history & onboarding assistance",
+            "Server-enforced support staff role permissions",
+          ]}
+          note="Admin-only placeholder view. No ticketing backend is connected yet."
+        />
+      )}
+
+      {tab === "network" && (
+        <PlaceholderTab
+          title="Attorney Network"
+          badge="Coming Soon · No Live Data"
+          icon={Scale}
+          description="Independent licensed-attorney roster, vetting pipeline, jurisdictions, and review-request assignment health."
+          plannedItems={[
+            "Attorney application & bar-verification vetting",
+            "Practice area & jurisdiction coverage matrix",
+            "Unassigned review-request SLA monitoring",
+            "Conflict-process status tracking",
+          ]}
+          note="Admin-only placeholder view. No external attorney roster data is connected yet."
+        />
+      )}
+
       {/* Matter Access Sharing Modal */}
       {accessMatterId && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="lot-modal-wrap z-50"
           role="dialog"
           aria-modal="true"
           aria-label="Manage Matter Access"
         >
-          <div className="w-full max-w-md rounded-2xl border border-sky-400/25 bg-[#061329] p-5 shadow-2xl">
+          <div className="lot-modal max-w-md p-5">
             <div className="flex items-center justify-between border-b border-sky-400/15 pb-3">
               <div className="flex items-center gap-2">
                 <UserCheck className="h-4 w-4 text-[#00A8FF]" />

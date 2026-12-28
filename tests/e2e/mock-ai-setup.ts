@@ -90,7 +90,7 @@ export default async function globalSetup() {
             },
           ],
         };
-      } else if (promptText.includes("Justice Amplified Case Assistant")) {
+      } else if (promptText.includes("lawoffice.tech Case Assistant")) {
         const docMatch = promptText.match(/\[DOC id="([^"]+)" name="([^"]+)" page=(\d+)\]/);
         jsonOutput = {
           reply: "Based on your case records, you have an active contract with a cure notice requirement.",

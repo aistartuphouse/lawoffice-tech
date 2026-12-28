@@ -11,11 +11,13 @@ import {
   getUserByEmail,
   getUserFromSessionToken,
   hashPassword,
+  revokeOtherUserSessions,
   revokeSessionToken,
   SESSION_COOKIE_NAME,
   updateUserProfileAndSettings,
   verifyPassword,
 } from "@/lib/auth/auth";
+import { sanitizeUserPreferences } from "@/lib/auth/preferences";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { POST as registerPost } from "@/app/api/auth/register/route";
 import {
@@ -458,5 +460,154 @@ describe("Authentication, Session Security & Matter Isolation", () => {
       if (prevVercel === undefined) delete process.env.VERCEL;
       else process.env.VERCEL = prevVercel;
     }
+  });
+
+  it("sanitizes and merges expanded UserPreferences across partial updates", async () => {
+    const user = await createUserAccount({
+      email: "prefs.user@example.com",
+      fullName: "Prefs Tester",
+      password: "Password123!",
+      role: "attorney",
+    });
+
+    const sanitized = sanitizeUserPreferences({
+      compactMode: true,
+      sidebarPinned: true,
+      reducedMotion: true,
+      defaultAttorneyTab: "documents",
+      defaultTimelineOrder: "desc",
+      defaultShowUndatedInTimeline: true,
+      defaultChatState: "expanded",
+      defaultDraftVisibility: "attorney_only",
+      calendarView: "week",
+      calendarWeekStartsOn: 1,
+      calendarDensity: "compact",
+      calendarScope: "deadlines_only",
+      calendarShowCompleted: false,
+      calendarShowWeekends: false,
+      unknownKey: "ignored",
+    });
+
+    expect(sanitized).toEqual({
+      compactMode: true,
+      sidebarPinned: true,
+      reducedMotion: true,
+      defaultAttorneyTab: "documents",
+      defaultTimelineOrder: "desc",
+      defaultShowUndatedInTimeline: true,
+      defaultChatState: "expanded",
+      defaultDraftVisibility: "attorney_only",
+      calendarView: "week",
+      calendarWeekStartsOn: 1,
+      calendarDensity: "compact",
+      calendarScope: "deadlines_only",
+      calendarShowCompleted: false,
+      calendarShowWeekends: false,
+    });
+
+    const first = await updateUserProfileAndSettings(user.id, {
+      preferences: sanitized,
+    });
+    expect(first.preferences?.compactMode).toBe(true);
+    expect(first.preferences?.calendarView).toBe("week");
+
+    // Partial update preserves existing keys
+    const second = await updateUserProfileAndSettings(user.id, {
+      preferences: { defaultShowTextLayer: false },
+    });
+    expect(second.preferences?.defaultShowTextLayer).toBe(false);
+    expect(second.preferences?.compactMode).toBe(true);
+    expect(second.preferences?.defaultDraftVisibility).toBe("attorney_only");
+    expect(second.preferences?.calendarWeekStartsOn).toBe(1);
+  });
+
+  it("saves contact details, clears them with null, and rejects bad values", async () => {
+    const user = await createUserAccount({
+      email: "contact@example.com",
+      fullName: "Contact Tester",
+      password: "Password123!",
+    });
+
+    const saved = await updateUserProfileAndSettings(user.id, {
+      phone: " +1 (415) 555-0132 ext. 7 ",
+      address: "500 Market St\r\nSan Francisco, CA 94105 ",
+    });
+    expect(saved.phone).toBe("+1 (415) 555-0132 ext. 7");
+    expect(saved.address).toBe("500 Market St\nSan Francisco, CA 94105");
+
+    // Fields that aren't sent are left alone.
+    const renamed = await updateUserProfileAndSettings(user.id, { fullName: "New Name" });
+    expect(renamed).toMatchObject({ phone: saved.phone, address: saved.address });
+
+    const cleared = await updateUserProfileAndSettings(user.id, { phone: null, address: "" });
+    expect(cleared.phone).toBeUndefined();
+    expect(cleared.address).toBeUndefined();
+
+    for (const phone of ["12345", "call me", "1234567890123456"]) {
+      await expect(updateUserProfileAndSettings(user.id, { phone })).rejects.toThrow(
+        /valid phone number/i
+      );
+    }
+    await expect(
+      updateUserProfileAndSettings(user.id, { address: "x".repeat(301) })
+    ).rejects.toThrow(/300 characters/);
+  });
+
+  it("changes the sign-in email only with the current password and a free address", async () => {
+    const user = await createUserAccount({
+      email: "old@example.com",
+      fullName: "Email Tester",
+      password: "Password123!",
+    });
+    await createUserAccount({
+      email: "taken@example.com",
+      fullName: "Someone Else",
+      password: "Password123!",
+    });
+    const change = (email: string, currentPassword?: string) =>
+      updateUserProfileAndSettings(user.id, { email, currentPassword });
+
+    await expect(change("new@example.com")).rejects.toThrow(/current password/i);
+    await expect(change("new@example.com", "wrong")).rejects.toThrow(/current password/i);
+    // Without the password, a taken address must not be distinguishable.
+    await expect(change("taken@example.com")).rejects.toThrow(/current password/i);
+    await expect(change("Taken@Example.com", "Password123!")).rejects.toThrow(/already exists/i);
+    await expect(change("not-an-email", "Password123!")).rejects.toThrow(/valid email/i);
+
+    // Re-sending the same address isn't a change.
+    expect((await change(" OLD@example.com ")).email).toBe("old@example.com");
+
+    expect((await change("New@Example.com", "Password123!")).email).toBe("new@example.com");
+    expect((await authenticateCredentials("new@example.com", "Password123!")).ok).toBe(true);
+    expect((await authenticateCredentials("old@example.com", "Password123!")).ok).toBe(false);
+
+    const log = await (await getDb()).get(
+      "SELECT detail FROM security_audit_logs WHERE event_type = 'EMAIL_CHANGED' AND user_id = ?",
+      user.id
+    );
+    expect(log?.detail).toContain("old@example.com");
+  });
+
+  it("revokes all other active sessions while keeping the current session valid", async () => {
+    const user = await createUserAccount({
+      email: "sessions.user@example.com",
+      fullName: "Session Tester",
+      password: "Password123!",
+      role: "client",
+    });
+
+    const s1 = await createSession(user.id, "browser-1");
+    const s2 = await createSession(user.id, "browser-2");
+    const s3 = await createSession(user.id, "browser-3");
+
+    const revoked = await revokeOtherUserSessions(user.id, s1.token);
+    expect(revoked).toBe(2);
+
+    expect((await getUserFromSessionToken(s1.token))?.id).toBe(user.id);
+    expect(await getUserFromSessionToken(s2.token)).toBeNull();
+    expect(await getUserFromSessionToken(s3.token)).toBeNull();
+
+    const secondPass = await revokeOtherUserSessions(user.id, s1.token);
+    expect(secondPass).toBe(0);
   });
 });

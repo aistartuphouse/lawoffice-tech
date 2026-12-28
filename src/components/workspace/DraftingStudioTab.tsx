@@ -44,6 +44,7 @@ interface DraftingStudioTabProps {
   userRole: UserRole;
   currentUserId?: string;
   analysisRunning: boolean;
+  defaultVisibility?: "shared" | "attorney_only";
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
   onSelectAnchor: (anchor: SourceQuoteAnchor) => void;
 }
@@ -97,6 +98,7 @@ export function DraftingStudioTab({
   userRole,
   currentUserId,
   analysisRunning,
+  defaultVisibility = "shared",
   onWorkspaceUpdated,
   onSelectAnchor,
 }: DraftingStudioTabProps) {
@@ -117,8 +119,14 @@ export function DraftingStudioTab({
     isStaff ? "objective_memorandum" : "persuasive_demand_letter"
   );
   const [createVisibility, setCreateVisibility] = useState<"attorney_only" | "shared">(
-    "shared"
+    isStaff ? defaultVisibility : "shared"
   );
+
+  useEffect(() => {
+    if (isStaff) {
+      setCreateVisibility(defaultVisibility);
+    }
+  }, [isStaff, defaultVisibility]);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(
     drafts[0]?.id ?? null
   );
@@ -433,17 +441,17 @@ export function DraftingStudioTab({
           </button>
         </div>
 
-        {/* Task Category Selector */}
-        <div className="mt-3 space-y-2.5">
+        {/* Spacious Uniform Template Catalog */}
+        <div className="mt-5 space-y-5">
           {CATEGORIES.map((cat) => {
             const items = availableTasks.filter((t) => t.category === cat);
             if (items.length === 0) return null;
             return (
               <div key={cat}>
-                <p className="mb-1 font-mono-code text-[10px] uppercase tracking-wider text-slate-400">
+                <p className="lot-mono mb-2.5 text-[10.5px] uppercase tracking-[0.16em] text-[#5F7398]">
                   {cat}
                 </p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {items.map((item) => {
                     const active = selectedTask === item.taskType;
                     const count = drafts.filter((d) => d.taskType === item.taskType).length;
@@ -461,18 +469,35 @@ export function DraftingStudioTab({
                             );
                           }
                         }}
-                        className={`ja-btn inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                        className={`lot-hover-card flex h-full flex-col justify-between rounded-xl border p-4 text-left ${
                           active
-                            ? "border-[#00A8FF] bg-[#087CFF]/25 text-white shadow-sm"
-                            : "border-sky-400/20 bg-[#081C38]/70 text-[#93A6C7] hover:border-sky-400/50 hover:text-white"
+                            ? "border-[#00A8FF] bg-[rgba(8,124,255,0.12)]"
+                            : "border-[rgba(130,170,255,0.14)] bg-[#02050B]/55 hover:border-[rgba(130,170,255,0.34)] hover:bg-[#081C38]/55"
                         }`}
                       >
-                        <span>{item.label}</span>
-                        {count > 0 && (
-                          <span className="rounded bg-sky-500/20 px-1 text-[10px] text-[#00A8FF]">
-                            {count}
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-[13.5px] font-medium text-[#F2F6FF]">
+                              {item.label}
+                            </span>
+                            {count > 0 && (
+                              <span className="lot-chip ai">{count}</span>
+                            )}
+                          </div>
+                          <p className="mt-1.5 line-clamp-2 text-[12px] leading-relaxed text-[#93A6C7]">
+                            {item.description}
+                          </p>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between pt-2 border-t border-[rgba(130,170,255,0.1)]">
+                          <span className="lot-mono text-[10px] uppercase tracking-[0.08em] text-[#5F7398]">
+                            {FORMAT_LABELS[item.defaultFormatStyle]}
                           </span>
-                        )}
+                          {active && (
+                            <span className="lot-mono text-[10px] uppercase tracking-[0.08em] text-[#00A8FF]">
+                              Selected
+                            </span>
+                          )}
+                        </div>
                       </button>
                     );
                   })}
@@ -482,23 +507,23 @@ export function DraftingStudioTab({
           })}
         </div>
 
-        {/* Selected Task Summary & Generate CTA */}
-        <div className="mt-3 rounded-lg border border-sky-400/20 bg-[#061329] p-3">
-          <div className="flex flex-wrap items-start justify-between gap-2">
+        {/* Selected Task Summary & Generate Action Bar */}
+        <div className="mt-5 rounded-xl border border-[rgba(130,170,255,0.22)] bg-[#02050B]/70 p-4 sm:p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-white">
+                <span className="text-[14.5px] font-semibold text-white">
                   {selectedSpec.label}
                 </span>
-                <span className="rounded-full border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-[10px] text-[#00A8FF]">
+                <span className="lot-chip ai">
                   {FORMAT_LABELS[selectedSpec.defaultFormatStyle]}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-[#93A6C7]">
+              <p className="mt-1.5 max-w-[68ch] text-[12.5px] leading-relaxed text-[#93A6C7]">
                 {selectedSpec.description}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               {isStaff && (
                 <select
                   aria-label="Draft visibility"
@@ -508,7 +533,7 @@ export function DraftingStudioTab({
                       e.target.value as "attorney_only" | "shared"
                     )
                   }
-                  className="rounded-lg border border-sky-400/25 bg-[#02050B] px-2 py-1.5 text-[11px] text-white"
+                  className="lot-input w-auto py-2 text-[12px]"
                 >
                   <option value="shared">Shared with Client</option>
                   <option value="attorney_only">Attorney Only (Private)</option>
@@ -518,7 +543,7 @@ export function DraftingStudioTab({
                 type="button"
                 disabled={generating || analysisRunning}
                 onClick={() => void handleGenerate()}
-                className="ja-btn inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#087CFF] to-[#00A8FF] px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-[#087CFF]/25 disabled:opacity-50"
+                className="lot-btn lot-btn-primary"
               >
                 {generating ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -530,71 +555,83 @@ export function DraftingStudioTab({
             </div>
           </div>
 
-          {showOptions && (
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-sky-400/15 pt-3 sm:grid-cols-2">
-              <input
-                type="text"
-                placeholder="Court / Forum Name (optional)"
-                value={headerDraft.courtName ?? ""}
-                onChange={(e) =>
-                  setHeaderDraft((p) => ({ ...p, courtName: e.target.value }))
-                }
-                className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
-              />
-              <input
-                type="text"
-                placeholder="Case / Matter Number (optional)"
-                value={headerDraft.caseNumber ?? ""}
-                onChange={(e) =>
-                  setHeaderDraft((p) => ({ ...p, caseNumber: e.target.value }))
-                }
-                className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
-              />
-              <input
-                type="text"
-                placeholder="Author / Attorney Name"
-                value={headerDraft.authorName ?? ""}
-                onChange={(e) =>
-                  setHeaderDraft((p) => ({ ...p, authorName: e.target.value }))
-                }
-                className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
-              />
-              <input
-                type="text"
-                placeholder="Law Firm / Organization"
-                value={headerDraft.firmOrOrg ?? ""}
-                onChange={(e) =>
-                  setHeaderDraft((p) => ({ ...p, firmOrOrg: e.target.value }))
-                }
-                className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
-              />
-              <input
-                type="text"
-                placeholder="Recipient / Judge Name"
-                value={headerDraft.recipientName ?? ""}
-                onChange={(e) =>
-                  setHeaderDraft((p) => ({ ...p, recipientName: e.target.value }))
-                }
-                className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
-              />
-              <input
-                type="text"
-                placeholder="Document Date (YYYY-MM-DD)"
-                value={headerDraft.documentDate ?? ""}
-                onChange={(e) =>
-                  setHeaderDraft((p) => ({ ...p, documentDate: e.target.value }))
-                }
-                className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
-              />
-              <textarea
-                rows={2}
-                placeholder="Custom drafting instructions (e.g., focus on breach of warranty, include jury demand, specific bequest details for Will...)"
-                value={customInstructions}
-                onChange={(e) => setCustomInstructions(e.target.value)}
-                className="sm:col-span-2 rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
-              />
+          <div
+            aria-hidden={!showOptions}
+            className={`lot-accordion${showOptions ? " open" : ""}`}
+          >
+            <div className="lot-accordion-inner">
+              <div className="mt-3 grid grid-cols-1 gap-2 border-t border-sky-400/15 pt-3 sm:grid-cols-2">
+                <input
+                  type="text"
+                  tabIndex={showOptions ? 0 : -1}
+                  placeholder="Court / Forum Name (optional)"
+                  value={headerDraft.courtName ?? ""}
+                  onChange={(e) =>
+                    setHeaderDraft((p) => ({ ...p, courtName: e.target.value }))
+                  }
+                  className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  tabIndex={showOptions ? 0 : -1}
+                  placeholder="Case / Matter Number (optional)"
+                  value={headerDraft.caseNumber ?? ""}
+                  onChange={(e) =>
+                    setHeaderDraft((p) => ({ ...p, caseNumber: e.target.value }))
+                  }
+                  className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  tabIndex={showOptions ? 0 : -1}
+                  placeholder="Author / Attorney Name"
+                  value={headerDraft.authorName ?? ""}
+                  onChange={(e) =>
+                    setHeaderDraft((p) => ({ ...p, authorName: e.target.value }))
+                  }
+                  className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  tabIndex={showOptions ? 0 : -1}
+                  placeholder="Law Firm / Organization"
+                  value={headerDraft.firmOrOrg ?? ""}
+                  onChange={(e) =>
+                    setHeaderDraft((p) => ({ ...p, firmOrOrg: e.target.value }))
+                  }
+                  className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  tabIndex={showOptions ? 0 : -1}
+                  placeholder="Recipient / Judge Name"
+                  value={headerDraft.recipientName ?? ""}
+                  onChange={(e) =>
+                    setHeaderDraft((p) => ({ ...p, recipientName: e.target.value }))
+                  }
+                  className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  tabIndex={showOptions ? 0 : -1}
+                  placeholder="Document Date (YYYY-MM-DD)"
+                  value={headerDraft.documentDate ?? ""}
+                  onChange={(e) =>
+                    setHeaderDraft((p) => ({ ...p, documentDate: e.target.value }))
+                  }
+                  className="rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                />
+                <textarea
+                  rows={2}
+                  tabIndex={showOptions ? 0 : -1}
+                  placeholder="Custom drafting instructions (e.g., focus on breach of warranty, include jury demand, specific bequest details for Will...)"
+                  value={customInstructions}
+                  onChange={(e) => setCustomInstructions(e.target.value)}
+                  className="sm:col-span-2 rounded border border-sky-400/25 bg-[#02050B] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                />
+              </div>
             </div>
-          )}
+          </div>
         </div>
 
         {error && (
@@ -964,84 +1001,86 @@ export function DraftingStudioTab({
           </div>
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-sky-400/25 bg-[#02050B]/50 p-5 text-center">
-          <FilePlus2 className="mx-auto h-6 w-6 text-[#00A8FF]" />
-          <p className="mt-2 text-xs font-medium text-white">
+        <div className="lot-empty-card py-8">
+          <FilePlus2 className="mx-auto mb-2.5 h-6 w-6 text-[#5F7398]" />
+          <div className="big">No draft open yet</div>
+          <p>
             {isStaff
-              ? "Select any of the 11 legal document types above and click Draft."
-              : "Select a self-help template above (Demand Letter, Agreement, or Will) and click Draft."}
-          </p>
-          <p className="mt-1 text-[11px] text-[#93A6C7]">
-            Every generated document includes formal captions/headers, signature blocks, and direct PDF, Word (.docx), and Plain Text downloads.
+              ? "Select any of the 11 legal document cards above and click Draft to generate an editable, filing-ready document."
+              : "Select a self-help template above and click Draft to build a document grounded in your uploaded files."}
           </p>
         </div>
       )}
 
       {/* Case Packets & Evidence Binders */}
-      <div className="rounded-xl border border-sky-400/20 bg-[#02050B]/70 p-3.5">
-        <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-          Case Packets &amp; Evidence Binders
-        </p>
-        <p className="mt-0.5 text-[11px] text-[#93A6C7]">
-          Download compiled case bundles containing your original exhibit files, timeline, and verification audit.
-        </p>
-        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="lot-panel p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="lot-mono text-[10.5px] uppercase tracking-[0.16em] text-[#5F7398]">
+              Case Packets &amp; Evidence Binders
+            </p>
+            <p className="mt-1 text-[12.5px] text-[#93A6C7]">
+              Download compiled bundles containing original exhibits, timeline, and verification audit.
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <button
             type="button"
             disabled={packetBusy !== null}
             onClick={() => void handleExportPacket("binder")}
-            className="ja-btn flex items-start gap-2 rounded-lg border border-sky-400/25 bg-[#061329] p-2.5 text-left hover:border-[#00A8FF] disabled:opacity-50"
+            className="lot-hover-card flex h-full flex-col items-start justify-between rounded-xl border border-[rgba(130,170,255,0.16)] bg-[#02050B]/60 p-4 text-left hover:border-[#C9A45C] disabled:opacity-50"
           >
-            {packetBusy === "binder" ? (
-              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[#C9A45C]" />
-            ) : (
-              <Scale className="mt-0.5 h-4 w-4 shrink-0 text-[#C9A45C]" />
-            )}
-            <span className="min-w-0">
-              <span className="block text-[11px] font-semibold text-white">
+            <div className="flex items-center gap-2">
+              {packetBusy === "binder" ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#C9A45C]" />
+              ) : (
+                <Scale className="h-4 w-4 shrink-0 text-[#C9A45C]" />
+              )}
+              <span className="text-[13px] font-semibold text-white">
                 Courtroom Binder (PDF)
               </span>
-              <span className="block text-[10px] leading-snug text-[#93A6C7]">
-                Hearing copy with tabbed original exhibits &amp; presenter notes.
-              </span>
-            </span>
+            </div>
+            <p className="mt-2 text-[12px] leading-relaxed text-[#93A6C7]">
+              Hearing copy with tabbed original exhibits &amp; presenter notes.
+            </p>
           </button>
 
           <button
             type="button"
             disabled={packetBusy !== null}
             onClick={() => void handleExportPacket("intake")}
-            className="ja-btn flex items-start gap-2 rounded-lg border border-sky-400/25 bg-[#061329] p-2.5 text-left hover:border-[#00A8FF] disabled:opacity-50"
+            className="lot-hover-card flex h-full flex-col items-start justify-between rounded-xl border border-[rgba(130,170,255,0.16)] bg-[#02050B]/60 p-4 text-left hover:border-[#2BD9A0] disabled:opacity-50"
           >
-            {packetBusy === "intake" ? (
-              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-emerald-400" />
-            ) : (
-              <FolderCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-            )}
-            <span className="min-w-0">
-              <span className="block text-[11px] font-semibold text-white">
+            <div className="flex items-center gap-2">
+              {packetBusy === "intake" ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#2BD9A0]" />
+              ) : (
+                <FolderCheck className="h-4 w-4 shrink-0 text-[#2BD9A0]" />
+              )}
+              <span className="text-[13px] font-semibold text-white">
                 Intake Packet (PDF)
               </span>
-              <span className="block text-[10px] leading-snug text-[#93A6C7]">
-                Full case audit: conflicts, deadlines, facts &amp; file hashes.
-              </span>
-            </span>
+            </div>
+            <p className="mt-2 text-[12px] leading-relaxed text-[#93A6C7]">
+              Full case audit: conflicts, deadlines, facts &amp; file hashes.
+            </p>
           </button>
 
           <button
             type="button"
             onClick={handleExportMarkdown}
-            className="ja-btn flex items-start gap-2 rounded-lg border border-sky-400/25 bg-[#061329] p-2.5 text-left hover:border-[#00A8FF]"
+            className="lot-hover-card flex h-full flex-col items-start justify-between rounded-xl border border-[rgba(130,170,255,0.16)] bg-[#02050B]/60 p-4 text-left hover:border-[#00A8FF]"
           >
-            <Download className="mt-0.5 h-4 w-4 shrink-0 text-[#00A8FF]" />
-            <span className="min-w-0">
-              <span className="block text-[11px] font-semibold text-white">
+            <div className="flex items-center gap-2">
+              <Download className="h-4 w-4 shrink-0 text-[#00A8FF]" />
+              <span className="text-[13px] font-semibold text-white">
                 Case Brief (.md)
               </span>
-              <span className="block text-[10px] leading-snug text-[#93A6C7]">
-                Plain Markdown summary of facts, risks, and files.
-              </span>
-            </span>
+            </div>
+            <p className="mt-2 text-[12px] leading-relaxed text-[#93A6C7]">
+              Plain Markdown summary of facts, risks, and files.
+            </p>
           </button>
         </div>
       </div>

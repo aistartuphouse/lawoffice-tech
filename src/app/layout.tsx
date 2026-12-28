@@ -32,7 +32,7 @@ const bigShoulders = Big_Shoulders({
 });
 
 export const metadata: Metadata = {
-  title: "Justice Amplified",
+  title: "lawoffice.tech",
   description:
     "AI-powered legal intelligence with human oversight. Start with affordable AI legal tools and add independent licensed-attorney help when you need it.",
 };

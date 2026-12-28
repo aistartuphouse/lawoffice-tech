@@ -16,6 +16,15 @@ const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_PASSWORD_LENGTH = 256;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_IN_USE = "An account with this email already exists.";
+const PHONE_PATTERN = /^\+?[\d\s().-]+(?:\s*(?:x|ext\.?)\s*\d{1,6})?$/i;
+const MAX_ADDRESS_LENGTH = 300;
+
+function isUniqueViolation(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  const msg = err instanceof Error ? err.message : String(err);
+  return code === "23505" || /UNIQUE constraint|duplicate key/i.test(msg);
+}
 
 export function isSecureRequest(req: Request): boolean {
   const proto = req.headers
@@ -57,7 +66,7 @@ export function getClientIp(req: Request): string {
 
 export async function consumeAuthRateLimit(
   req: Request,
-  bucket: "login" | "register",
+  bucket: "login" | "register" | "account",
   maxAttempts: number,
   windowMs: number
 ): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number }> {
@@ -119,6 +128,7 @@ export function hashPassword(password: string): string {
 
 export function verifyPassword(password: string, storedHash: string): boolean {
   if (!password || password.length > MAX_PASSWORD_LENGTH) return false;
+  if (!storedHash || storedHash === "oauth-only") return false;
   const parts = storedHash.split(":");
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
@@ -200,7 +210,7 @@ export async function createUserAccount(input: {
 
   const existing = await getUserByEmail(email);
   if (existing) {
-    throw new UserFacingError("An account with this email already exists.");
+    throw new UserFacingError(EMAIL_IN_USE);
   }
 
   const id = crypto.randomUUID();
@@ -222,11 +232,7 @@ export async function createUserAccount(input: {
       now
     );
   } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-    const msg = err instanceof Error ? err.message : String(err);
-    if (code === "23505" || /UNIQUE constraint|duplicate key/i.test(msg)) {
-      throw new UserFacingError("An account with this email already exists.");
-    }
+    if (isUniqueViolation(err)) throw new UserFacingError(EMAIL_IN_USE);
     throw err;
   }
 
@@ -425,6 +431,10 @@ export async function updateUserProfileAndSettings(
   userId: string,
   input: {
     fullName?: string;
+    /** Changing the sign-in email needs currentPassword when one is set. */
+    email?: string;
+    phone?: string | null;
+    address?: string | null;
     organization?: string | null;
     avatarDataUrl?: string | null;
     preferences?: UserPreferences;
@@ -450,6 +460,33 @@ export async function updateUserProfileAndSettings(
       );
     }
     nextFullName = trimmed;
+  }
+
+  let nextPhone: string | null = current.phone ?? null;
+  if (input.phone !== undefined) {
+    const trimmed = (input.phone ?? "").trim();
+    const digits = trimmed.replace(/\s*(?:x|ext).*$/i, "").replace(/\D/g, "");
+    if (
+      trimmed &&
+      (trimmed.length > 40 ||
+        !PHONE_PATTERN.test(trimmed) ||
+        digits.length < 7 ||
+        digits.length > 15)
+    ) {
+      throw new UserFacingError("Enter a valid phone number, including area code.");
+    }
+    nextPhone = trimmed || null;
+  }
+
+  let nextAddress: string | null = current.address ?? null;
+  if (input.address !== undefined) {
+    const trimmed = (input.address ?? "").replace(/\r\n?/g, "\n").trim();
+    if (trimmed.length > MAX_ADDRESS_LENGTH) {
+      throw new UserFacingError(
+        `Address must be ${MAX_ADDRESS_LENGTH} characters or fewer.`
+      );
+    }
+    nextAddress = trimmed || null;
   }
 
   let nextOrg: string | null = current.organization ?? null;
@@ -490,12 +527,35 @@ export async function updateUserProfileAndSettings(
     nextPrefs = { ...nextPrefs, ...sent };
   }
 
-  let nextPasswordHash = String(row.password_hash);
+  let nextPasswordHash = String(row.password_hash || "");
+  let nextPasswordAlgo = String(row.password_algo || "scrypt-v1");
   let passwordChanged = false;
+  const hasExistingPassword =
+    Boolean(nextPasswordHash) && nextPasswordAlgo !== "oauth-only";
+
+  let nextEmail = current.email;
+  if (input.email !== undefined && normalizeEmail(input.email) !== current.email) {
+    nextEmail = normalizeEmail(input.email);
+    if (nextEmail.length > 254 || !EMAIL_PATTERN.test(nextEmail)) {
+      throw new UserFacingError("A valid email address is required.");
+    }
+    // Checked before the lookup, so a borrowed session can't probe for accounts.
+    if (
+      hasExistingPassword &&
+      !verifyPassword(input.currentPassword ?? "", nextPasswordHash)
+    ) {
+      throw new UserFacingError(
+        "Enter your current password to change your email address."
+      );
+    }
+    if (await getUserByEmail(nextEmail)) throw new UserFacingError(EMAIL_IN_USE);
+  }
+
   if (input.newPassword !== undefined && input.newPassword !== "") {
     if (
-      !input.currentPassword ||
-      !verifyPassword(input.currentPassword, nextPasswordHash)
+      hasExistingPassword &&
+      (!input.currentPassword ||
+        !verifyPassword(input.currentPassword, nextPasswordHash))
     ) {
       throw new UserFacingError("Current password is incorrect.");
     }
@@ -508,29 +568,51 @@ export async function updateUserProfileAndSettings(
       );
     }
     nextPasswordHash = hashPassword(input.newPassword);
+    nextPasswordAlgo = "scrypt-v1";
     passwordChanged = true;
     await logSecurityEvent({
       userId,
-      eventType: "PASSWORD_CHANGED",
-      detail: `Account password updated (${current.email}).`,
+      eventType: hasExistingPassword ? "PASSWORD_CHANGED" : "PASSWORD_SET",
+      detail: `${hasExistingPassword ? "Account password updated" : "Initial workspace password set"} (${current.email}).`,
     });
   }
 
-  await db.run(
-    `UPDATE users SET
-       full_name = ?,
-       organization = ?,
-       avatar_data_url = ?,
-       preferences_json = ?,
-       password_hash = ?
-     WHERE id = ?`,
-    nextFullName,
-    nextOrg,
-    nextAvatar,
-    Object.keys(nextPrefs).length > 0 ? JSON.stringify(nextPrefs) : null,
-    nextPasswordHash,
-    userId
-  );
+  try {
+    await db.run(
+      `UPDATE users SET
+         email = ?,
+         full_name = ?,
+         phone = ?,
+         address = ?,
+         organization = ?,
+         avatar_data_url = ?,
+         preferences_json = ?,
+         password_hash = ?,
+         password_algo = ?
+       WHERE id = ?`,
+      nextEmail,
+      nextFullName,
+      nextPhone,
+      nextAddress,
+      nextOrg,
+      nextAvatar,
+      Object.keys(nextPrefs).length > 0 ? JSON.stringify(nextPrefs) : null,
+      nextPasswordHash,
+      nextPasswordAlgo,
+      userId
+    );
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new UserFacingError(EMAIL_IN_USE);
+    throw err;
+  }
+
+  if (nextEmail !== current.email) {
+    await logSecurityEvent({
+      userId,
+      eventType: "EMAIL_CHANGED",
+      detail: `Sign-in email changed from ${current.email} to ${nextEmail}.`,
+    });
+  }
 
   if (passwordChanged) {
     // Sign out every other session (e.g. a stolen cookie or a forgotten device).
@@ -560,6 +642,33 @@ export async function revokeAllUserSessions(userId: string): Promise<void> {
     new Date().toISOString(),
     userId
   );
+}
+
+export async function revokeOtherUserSessions(
+  userId: string,
+  currentSessionToken?: string
+): Promise<number> {
+  const db = await getDb();
+  const currentHash = currentSessionToken
+    ? hashSessionToken(currentSessionToken)
+    : "";
+  const result = await db.run(
+    `UPDATE sessions SET revoked_at = ?
+     WHERE user_id = ? AND revoked_at IS NULL AND token_hash != ?`,
+    new Date().toISOString(),
+    userId,
+    currentHash
+  );
+
+  if (result.changes > 0) {
+    await logSecurityEvent({
+      userId,
+      eventType: "OTHER_SESSIONS_REVOKED",
+      detail: `Signed out ${result.changes} other active session${result.changes === 1 ? "" : "s"}.`,
+    });
+  }
+
+  return result.changes;
 }
 
 const globalForBootstrap = globalThis as unknown as {

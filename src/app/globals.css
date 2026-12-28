@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "../styles/portal-ui.css";
+@import "../styles/client-portal.css";
 
 :root {
   --ja-bg0: #02050b;
@@ -6,10 +8,16 @@
   --ja-bg2: #081c38;
   --ja-ink: #f2f6ff;
   --ja-muted: #93a6c7;
+  --ja-dim: #5f7398;
   --ja-blue: #087cff;
   --ja-cyan: #00a8ff;
   --ja-gold: #c9a45c;
-  --ja-line: rgba(130, 170, 255, 0.16);
+  --ja-good: #2bd9a0;
+  --ja-warn: #ffb454;
+  --ja-bad: #ff6b6b;
+  --ja-line: rgba(130, 170, 255, 0.14);
+  --ja-line-strong: rgba(130, 170, 255, 0.28);
+  --ja-glow: rgba(8, 124, 255, 0.22);
 }
 
 body {
@@ -20,7 +28,7 @@ body {
 }
 
 .font-display {
-  font-family: var(--font-display), "Arial Narrow", sans-serif;
+  font-family: var(--font-big-shoulders), "Arial Narrow", "Helvetica Neue", sans-serif;
 }
 
 .font-mono-code {
@@ -147,6 +155,11 @@ button:disabled,
 
 .ja-btn:active:not(:disabled) {
   transform: translateY(0) scale(0.97);
+}
+
+.lot-reduced-motion .ja-btn:hover:not(:disabled),
+.lot-reduced-motion .ja-btn:active:not(:disabled) {
+  transform: none;
 }
 
 .ja-card {

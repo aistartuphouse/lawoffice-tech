@@ -1,19 +1,14 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ensureEnvAdminBootstrapped, getCurrentUser } from "@/lib/auth/auth";
+import { safeInternalPath } from "@/lib/auth/oauth";
+import { getOAuthProvidersForUI } from "@/lib/auth/oauth-providers";
 import { AuthScreen } from "@/components/auth/AuthScreen";
-
-function safeInternalPath(raw?: string): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
-    return "/portal";
-  }
-  return raw;
-}
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; oauthError?: string }>;
 }) {
   await connection();
   await ensureEnvAdminBootstrapped();
@@ -23,5 +18,12 @@ export default async function LoginPage({
   if (user) {
     redirect(nextPath);
   }
-  return <AuthScreen nextPath={nextPath} />;
+  const providers = getOAuthProvidersForUI();
+  return (
+    <AuthScreen
+      nextPath={nextPath}
+      providers={providers}
+      initialError={params.oauthError}
+    />
+  );
 }

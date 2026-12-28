@@ -5,67 +5,62 @@ import {
   AlertTriangle,
   ArrowDownUp,
   ArrowLeft,
-  Calendar,
-  CalendarClock,
-  ChevronDown,
+  CheckCircle2,
   ChevronRight,
-  ClipboardCheck,
-  Clock,
-  Download,
   FileSearch,
-  FileText,
   FolderCheck,
   HelpCircle,
   Loader2,
   RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
 } from "lucide-react";
 import type {
+  ClientWorkspaceTab,
   ExtractedFact,
   MatterWorkspace,
   SourceQuoteAnchor,
+  UserPreferences,
   VerificationStatus,
 } from "@/lib/domain/types";
-import { getClientStageDisplay } from "@/lib/domain/client-stage-labels";
 import { uploadMatterFiles } from "@/lib/client/upload-files";
-import { resolveClientNextSteps } from "@/lib/pipeline/client-steps";
-import { SourceViewer } from "./SourceViewer";
-import { ClientRolePanel } from "./ClientRolePanel";
-import { OpposingPartyPanel } from "./OpposingPartyPanel";
+import {
+  clientVisibleFacts as selectClientVisibleFacts,
+  datedFacts,
+  formatUsd,
+  type ClientTask,
+} from "@/lib/client/case-overview";
+import { CaseHeader } from "@/components/client/CaseHeader";
+import { CaseOverview } from "@/components/client/CaseOverview";
 import { NextLegalStepsTab } from "./NextLegalStepsTab";
 import { DeadlinesTab } from "./DeadlinesTab";
 import { DeadlineCalendarTab } from "./DeadlineCalendarTab";
-import { DraftingStudioTab } from "./DraftingStudioTab";
 import { MatterChatBox } from "./MatterChatBox";
 import { FileIndexModal } from "./FileIndexModal";
+import { DocumentsVaultView } from "./DocumentsVaultView";
 
 interface ClientWorkspaceProps {
   workspace: MatterWorkspace;
   currentUserId: string;
+  activeTab?: ClientTab;
+  onTabChange?: (tab: ClientTab) => void;
+  /** Every case the client can switch to, including this one. */
+  cases: Array<{ id: string; title: string }>;
+  switchingCase?: boolean;
+  onSwitchCase: (matterId: string) => void;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
-  onBackToDashboard?: () => void;
-  defaultShowTextLayer?: boolean;
-  compactMode?: boolean;
+  /** Calendar display choices, which are made on the calendar itself. */
+  preferences?: UserPreferences;
+  onUpdatePreferences?: (patch: Partial<UserPreferences>) => void;
 }
 
-type ClientTab =
-  | "overview"
-  | "timeline"
-  | "questions"
-  | "next_steps"
-  | "deadlines"
-  | "calendar"
-  | "drafting";
+export type ClientTab = ClientWorkspaceTab;
 
-function formatUsd(cents?: number): string {
-  if (cents === undefined || cents === null) return "—";
-  const sign = cents < 0 ? "-" : "";
-  return `${sign}$${(Math.abs(cents) / 100).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
+type TaskSection = "deadlines" | "calendar" | "next-steps";
+
+const STEVE = {
+  name: "Steve",
+  role: "AI case assistant, not a lawyer",
+  avatarSrc: "/steve-avatar.webp",
+};
 
 function clientFactBadge(status: VerificationStatus) {
   switch (status) {
@@ -100,23 +95,40 @@ function clientFactBadge(status: VerificationStatus) {
 export function ClientWorkspace({
   workspace,
   currentUserId,
+  activeTab: controlledTab,
+  onTabChange,
+  cases,
+  switchingCase = false,
+  onSwitchCase,
   onWorkspaceUpdated,
-  onBackToDashboard,
-  defaultShowTextLayer = true,
-  compactMode = false,
+  preferences,
+  onUpdatePreferences,
 }: ClientWorkspaceProps) {
-  const { matter, documents, pagesByDocument, facts, questions, metrics } =
-    workspace;
+  const { matter, documents, pagesByDocument, facts, questions } = workspace;
+  const firstDocId =
+    (documents.find((d) => d.ingestionStatus !== "duplicate") ?? documents[0])
+      ?.id ?? null;
 
-  const [activeTab, setActiveTab] = useState<ClientTab>("overview");
-  const [selectedDocId, setSelectedDocId] = useState<string | null>(
-    documents[0]?.id || null
+  const [internalTab, setInternalTab] = useState<ClientTab>("dashboard");
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (next: ClientTab) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
+  /** The part of the tasks page to bring into view; a new object each time. */
+  const [taskTarget, setTaskTarget] = useState<{ section: TaskSection } | null>(
+    null
   );
+  const [docViewerOpen, setDocViewerOpen] = useState(false);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(firstDocId);
   const [selectedPage, setSelectedPage] = useState<number>(1);
   const [activeAnchor, setActiveAnchor] = useState<SourceQuoteAnchor | null>(
     null
   );
+  const [inspectCount, setInspectCount] = useState(0);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
   const [taskError, setTaskError] = useState<{
     message: string;
     retry: () => void;
@@ -130,12 +142,19 @@ export function ClientWorkspace({
   );
 
   useEffect(() => {
-    setSelectedDocId(documents[0]?.id || null);
+    setSelectedDocId(firstDocId);
     setSelectedPage(1);
     setActiveAnchor(null);
     setTaskError(null);
+    setNotice(null);
     setFileIndexOpen(false);
   }, [matter.id]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const analysisJob = workspace.analysisJob;
   const analysisRunning = Boolean(analysisJob?.running);
@@ -215,6 +234,44 @@ export function ClientWorkspace({
     setSelectedDocId(anchor.documentId);
     setSelectedPage(anchor.pageNumber);
     setActiveAnchor(anchor);
+    // The overview has its own viewer beside the evidence, so stay there.
+    if (activeTab === "dashboard") {
+      setInspectCount((n) => n + 1);
+      return;
+    }
+    setDocViewerOpen(true);
+    setActiveTab("documents");
+  }
+
+  function openTasks(section: TaskSection, focusDate?: string) {
+    if (focusDate) setCalendarFocusDate(focusDate);
+    setActiveTab("tasks");
+    setTaskTarget({ section });
+  }
+
+  useEffect(() => {
+    if (!taskTarget || activeTab !== "tasks") return;
+    // The checklist comes first, so show the page from its title.
+    if (taskTarget.section === "next-steps") {
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    document
+      .getElementById(`cp-${taskTarget.section}`)
+      ?.scrollIntoView({ block: "start" });
+  }, [taskTarget, activeTab]);
+
+  function openTab(tab: ClientTab) {
+    if (tab === "documents") setDocViewerOpen(false);
+    setActiveTab(tab);
+    window.scrollTo({ top: 0 });
+  }
+
+  function handleTaskAction(task: ClientTask) {
+    if (task.action === "answer") openTab("messages");
+    else if (task.action === "upload") uploadInputRef.current?.click();
+    else if (task.action === "calendar") openTasks("calendar", task.dueDate);
+    else openTasks("next-steps");
   }
 
   async function handleRetryScan() {
@@ -227,7 +284,8 @@ export function ClientWorkspace({
         body: JSON.stringify({ reanalyze: true, retryFailedOnly: true }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.workspace) applyActionResult(data.workspace);
+      if (!res.ok || !data.workspace) throw new Error("scan not restarted");
+      applyActionResult(data.workspace);
     } catch {
       setTaskError({
         message: "Could not restart file scanning. Please try again.",
@@ -238,11 +296,13 @@ export function ClientWorkspace({
     }
   }
 
-  async function handleAddMoreFiles(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
-    const filesSnapshot = Array.from(fileList);
+  async function handleAddMoreFiles(files: FileList | File[] | null) {
+    if (!files || files.length === 0) return;
+    // Copy now: a FileList empties when its input is reset, which broke Retry.
+    const filesSnapshot = Array.from(files);
     setBusyAction("add-files");
     setTaskError(null);
+    setNotice(null);
     try {
       const items = filesSnapshot.map((f) => ({
         file: f,
@@ -258,15 +318,20 @@ export function ClientWorkspace({
             typeof data.error === "string"
               ? data.error
               : "Could not upload files. Please try again.",
-          retry: () => void handleAddMoreFiles(fileList),
+          retry: () => void handleAddMoreFiles(filesSnapshot),
         });
         return;
       }
       if (data.workspace) applyActionResult(data.workspace);
+      setNotice(
+        filesSnapshot.length === 1
+          ? `${filesSnapshot[0].name} was uploaded.`
+          : `${filesSnapshot.length} files were uploaded.`
+      );
     } catch {
       setTaskError({
         message: "Could not upload files. Please try again.",
-        retry: () => void handleAddMoreFiles(fileList),
+        retry: () => void handleAddMoreFiles(filesSnapshot),
       });
     } finally {
       setBusyAction(null);
@@ -306,9 +371,6 @@ export function ClientWorkspace({
     }
   }
 
-  const stageInfo = getClientStageDisplay(matter.stage);
-  const parsedCoverageCount =
-    metrics.coverage.parsedOk + metrics.coverage.ocrCompleted;
   const unscannedCount = useMemo(
     () =>
       documents.filter(
@@ -319,45 +381,13 @@ export function ClientWorkspace({
     [documents]
   );
 
-  const clientSteps = useMemo(() => resolveClientNextSteps(workspace), [workspace]);
-  const completedStepsCount = clientSteps.filter((s) => s.completed).length;
-  const pendingQuestions = useMemo(
-    () => questions.filter((q) => q.status === "pending"),
-    [questions]
-  );
-
-  const openDeadlinesCount = useMemo(
-    () =>
-      (workspace.deadlines || []).filter(
-        (d) =>
-          !d.completed &&
-          !(
-            d.entryType === "client_suggestion" &&
-            d.suggestionStatus === "declined"
-          )
-      ).length,
-    [workspace.deadlines]
-  );
-
   const clientVisibleFacts = useMemo(
-    () =>
-      facts.filter(
-        (f) =>
-          f.verificationStatus !== "attorney_rejected" &&
-          f.verificationStatus !== "unverified_inference"
-      ),
+    () => selectClientVisibleFacts(facts),
     [facts]
   );
 
   const datedTimelineFacts = useMemo(
-    () =>
-      clientVisibleFacts
-        .filter((f) => Boolean(f.eventDate))
-        .slice()
-        .sort((a, b) => {
-          const cmp = (a.eventDate || "").localeCompare(b.eventDate || "");
-          return timelineOrder === "asc" ? cmp : -cmp;
-        }),
+    () => datedFacts(clientVisibleFacts, timelineOrder),
     [clientVisibleFacts, timelineOrder]
   );
 
@@ -376,7 +406,7 @@ export function ClientWorkspace({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-              {f.category.replace("_", " ")}
+              {f.category.replace(/_/g, " ")}
             </span>
             {f.eventDate && (
               <span className="rounded bg-[#081C38] px-1.5 py-0.5 font-mono-code text-[11px] font-medium text-slate-200">
@@ -427,338 +457,257 @@ export function ClientWorkspace({
   }
 
   return (
-    <div className="ja-fade-in space-y-4">
-      {analysisJob && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-xl border border-[#00A8FF]/40 bg-[#081C38] px-4 py-3 text-xs text-sky-100 shadow-md"
+    <div className="cp-workspace">
+      <input
+        ref={uploadInputRef}
+        type="file"
+        multiple
+        aria-label="Upload documents"
+        data-testid="client-upload-input"
+        onChange={(e) => {
+          void handleAddMoreFiles(e.target.files);
+          e.target.value = "";
+        }}
+        className="hidden"
+      />
+
+      <CaseHeader
+        matter={matter}
+        cases={cases}
+        switchingCase={switchingCase}
+        uploading={busyAction === "add-files"}
+        onSwitchCase={onSwitchCase}
+        onUpload={() => uploadInputRef.current?.click()}
+        onContactAttorney={() => openTab("messages")}
+      />
+
+      {activeTab !== "dashboard" && (
+        <button
+          type="button"
+          onClick={() => openTab("dashboard")}
+          className="cp-link cp-back-to-case"
         >
-          <div className="flex items-start gap-2.5">
-            <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[#00A8FF]" />
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Back to case
+        </button>
+      )}
+
+      {taskError && (
+        <div role="alert" className="cp-notice bad">
+          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+          <span>{taskError.message}</span>
+          <button type="button" onClick={taskError.retry}>
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Try again
+          </button>
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="cp-notice good">
+          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+          <span>{notice}</span>
+        </div>
+      )}
+      {analysisJob && (
+        <div role="status" aria-live="polite" className="cp-notice">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <span>
+            We&rsquo;re reading your documents. This page updates by itself as
+            dates and evidence are found.
+          </span>
+        </div>
+      )}
+      {!analysisRunning && unscannedCount > 0 && (
+        <div className="cp-notice warn">
+          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+          <span>
+            {unscannedCount === 1
+              ? "1 uploaded document hasn't been read yet."
+              : `${unscannedCount} uploaded documents haven't been read yet.`}
+          </span>
+          <button
+            type="button"
+            disabled={busyAction === "retry-scan"}
+            onClick={() => void handleRetryScan()}
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            {busyAction === "retry-scan" ? "Starting..." : "Read them now"}
+          </button>
+        </div>
+      )}
+
+      {activeTab === "dashboard" && (
+        <CaseOverview
+          workspace={workspace}
+          currentUserId={currentUserId}
+          timelineOrder={timelineOrder}
+          selectedDocId={selectedDocId}
+          selectedPage={selectedPage}
+          activeAnchor={activeAnchor}
+          inspectCount={inspectCount}
+          uploading={busyAction === "add-files"}
+          onInspectAnchor={inspectAnchor}
+          onSelectDocument={(docId) => {
+            setSelectedDocId(docId);
+            setSelectedPage(1);
+            setActiveAnchor(null);
+          }}
+          onPageChange={setSelectedPage}
+          onWorkspaceUpdated={applyActionResult}
+          onUpload={() => uploadInputRef.current?.click()}
+          onTaskAction={handleTaskAction}
+          onOpenDocuments={() => openTab("documents")}
+          onOpenEvidence={() => openTab("evidence")}
+          onOpenTasks={() => openTasks("next-steps")}
+          onOpenTimeline={() => openTab("timeline")}
+        />
+      )}
+
+      {/* Full-Page View Headers (matching lawoffice-tech/main/portal/index.html) */}
+      {activeTab === "documents" && (
+        <div className="space-y-4">
+          <div className="lot-view-head mb-1">
             <div>
-              <p className="font-semibold text-white">
-                Organizing your uploaded files...
-              </p>
-              <p className="mt-0.5 text-[#93A6C7]">
-                Your files are safely stored — timeline updates and key dates appear here automatically.
+              <h1 className="lot-view-title">Document Vault.</h1>
+              <p className="lot-view-sub">
+                Secure upload and source inspection. Click any document to view original pages and extracted text.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setFileIndexOpen(true)}
+              className="lot-btn lot-btn-primary lot-btn-sm"
+            >
+              <FolderCheck className="h-3.5 w-3.5" />
+              File Index &amp; Upload ({documents.length})
+            </button>
+          </div>
+          <DocumentsVaultView
+            matterId={matter.id}
+            documents={documents}
+            pagesByDocument={pagesByDocument}
+            selectedDocId={selectedDocId}
+            selectedPage={selectedPage}
+            activeAnchor={activeAnchor}
+            viewerOpen={docViewerOpen}
+            analysisRunning={analysisRunning}
+            analysisPhase={analysisJob?.phase}
+            defaultShowTextLayer
+            showRetryScanButtons={false}
+            busyAction={busyAction}
+            onOpenViewer={(docId, page) => {
+              setSelectedDocId(docId);
+              setSelectedPage(page || 1);
+              setActiveAnchor(null);
+              setDocViewerOpen(true);
+            }}
+            onCloseViewer={() => setDocViewerOpen(false)}
+            onSelectDoc={(docId, p) => {
+              setSelectedDocId(docId);
+              setSelectedPage(p || 1);
+            }}
+            onOpenUploadModal={() => setFileIndexOpen(true)}
+          />
+        </div>
+      )}
+
+      {activeTab === "timeline" && (
+        <div className="lot-view-head mb-2">
+          <div>
+            <h1 className="lot-view-title">Timeline.</h1>
+            <p className="lot-view-sub">
+              Events and evidence organized chronologically from your uploaded records.
+            </p>
           </div>
         </div>
       )}
 
-      {/* Client Case Status Header */}
-      <div className="min-w-0 rounded-xl border border-sky-400/25 bg-[#061329] p-4 shadow-lg">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {onBackToDashboard && (
-                <button
-                  type="button"
-                  onClick={onBackToDashboard}
-                  className="ja-btn inline-flex items-center gap-1.5 rounded-lg border border-sky-400/25 bg-[#02050B]/80 px-2.5 py-1 text-xs font-medium text-[#F2F6FF] hover:border-[#00A8FF] hover:text-white"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5 text-[#00A8FF]" />
-                  Back to Dashboard
-                </button>
-              )}
-              <span
-                className={`rounded-full border px-2.5 py-0.5 font-mono-code text-[11px] font-semibold uppercase ${stageInfo.badgeClass}`}
-              >
-                {stageInfo.label}
-              </span>
-              {matter.urgency === "critical_deadline" && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 px-2.5 py-0.5 font-mono-code text-[11px] font-semibold uppercase text-rose-200">
-                  <ShieldAlert className="h-3 w-3" />
-                  Urgent Deadline: {matter.hardDeadlineDate}
-                </span>
-              )}
+      {activeTab === "evidence" && (
+        <div className="space-y-4">
+          <div className="lot-view-head mb-2">
+            <div>
+              <h1 className="lot-view-title">Evidence Map.</h1>
+              <p className="lot-view-sub">
+                Facts, documents, and communications connected back to their source pages.
+              </p>
             </div>
-            <h2 className="ja-wrap mt-2.5 text-xl font-bold text-white">
-              {matter.title}
-            </h2>
-            <p className="ja-wrap mt-1 text-xs leading-relaxed text-[#93A6C7]">
-              {stageInfo.description} · Opposing:{" "}
-              <strong className="text-white">{matter.opposingParty}</strong> ·{" "}
-              {matter.disputeType} · {matter.jurisdiction} · Amount:{" "}
-              <strong className="text-white">
-                {formatUsd(matter.claimedAmountCents)}
-              </strong>
-            </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setFileIndexOpen(true)}
-              aria-expanded={fileIndexOpen}
-              className="ja-btn inline-flex items-center gap-1.5 rounded-lg border border-sky-400/30 bg-[#081C38] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#00A8FF] hover:text-white"
-            >
-              <FolderCheck className="h-3.5 w-3.5 text-[#00A8FF]" />
-              File Index ({documents.length})
-            </button>
-            <a
-              href={`/api/matters/${matter.id}/export?type=intake`}
-              className="ja-btn inline-flex items-center gap-1.5 rounded-lg border border-sky-400/30 bg-[#081C38] px-3 py-1.5 text-xs font-medium text-[#00A8FF] hover:border-[#00A8FF]"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Case Summary (PDF)
-            </a>
-            <span className="rounded-lg border border-[#C9A45C]/40 bg-[#C9A45C]/10 px-3 py-1.5 text-xs font-medium text-[#C9A45C]">
-              Client View · Counsel Reviews Approvals
-            </span>
-          </div>
+          {clientVisibleFacts.length === 0 ? (
+            <div className="lot-empty-card">
+              <div className="big">No evidence items yet</div>
+              <p>Upload contracts, invoices, notices, or emails and citations will appear here automatically.</p>
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {clientVisibleFacts.map(renderClientFactCard)}
+            </div>
+          )}
         </div>
+      )}
 
-        {/* Strictly Read-Only Party & Role Panels */}
-        <ClientRolePanel
-          matterId={matter.id}
-          assessment={matter.clientRole}
-          readOnly
-          onWorkspaceUpdated={applyActionResult}
-          onInspectAnchor={inspectAnchor}
-        />
-        <OpposingPartyPanel
-          matterId={matter.id}
-          opposingParty={matter.opposingParty}
-          opposingAliases={matter.opposingAliases}
-          assessment={matter.opposingPartyAssessment}
-          readOnly
-          onWorkspaceUpdated={applyActionResult}
-          onInspectAnchor={inspectAnchor}
-        />
-
-        {/* 4 Client Summary Pills */}
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="rounded-lg border border-sky-400/15 bg-[#02050B]/70 px-3 py-2">
-            <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-              Uploaded Records
-            </p>
-            <p className="mt-0.5 text-sm font-semibold text-white">
-              {analysisRunning && parsedCoverageCount === 0 ? (
-                <span className="inline-flex items-center gap-1.5 text-[#00A8FF]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Organizing ({metrics.coverage.totalFiles})...
-                </span>
-              ) : (
-                `${parsedCoverageCount} / ${metrics.coverage.totalFiles} readable`
-              )}
-            </p>
-          </div>
-          <div className="rounded-lg border border-sky-400/15 bg-[#02050B]/70 px-3 py-2">
-            <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-              Questions from Counsel
-            </p>
-            <p
-              className={`mt-0.5 text-sm font-semibold ${
-                pendingQuestions.length > 0 ? "text-purple-200" : "text-emerald-300"
-              }`}
-            >
-              {pendingQuestions.length > 0
-                ? `${pendingQuestions.length} waiting for reply`
-                : "All caught up"}
-            </p>
-          </div>
-          <div className="rounded-lg border border-sky-400/15 bg-[#02050B]/70 px-3 py-2">
-            <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-              Upcoming Deadlines
-            </p>
-            <p className="mt-0.5 text-sm font-semibold text-[#00A8FF]">
-              {openDeadlinesCount} open date{openDeadlinesCount === 1 ? "" : "s"}
-            </p>
-          </div>
-          <div className="rounded-lg border border-sky-400/15 bg-[#02050B]/70 px-3 py-2">
-            <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#93A6C7]">
-              Your Checklist
-            </p>
-            <p className="mt-0.5 text-sm font-semibold text-white">
-              {completedStepsCount} / {clientSteps.length} completed
+      {activeTab === "messages" && (
+        <div className="lot-view-head mb-2">
+          <div>
+            <h1 className="lot-view-title">Messages.</h1>
+            <p className="lot-view-sub">
+              Questions and follow-ups from your legal team, kept separate from AI chat.
+              You can reply to any question here. Starting a new conversation from
+              the portal isn&rsquo;t available yet.
             </p>
           </div>
         </div>
+      )}
 
-        {pendingQuestions.length > 0 && activeTab !== "questions" && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-purple-400/35 bg-purple-950/35 px-3.5 py-2 text-xs text-purple-100">
-            <span>
-              <strong>Action Needed:</strong> Your legal team has{" "}
-              {pendingQuestions.length} follow-up question
-              {pendingQuestions.length === 1 ? "" : "s"} waiting for your reply.
-            </span>
-            <button
-              type="button"
-              onClick={() => setActiveTab("questions")}
-              className="rounded bg-purple-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-purple-500"
-            >
-              Answer Now
-            </button>
+      {activeTab === "tasks" && (
+        <div className="lot-view-head mb-2">
+          <div>
+            <h1 className="lot-view-title">Tasks &amp; Deadlines.</h1>
+            <p className="lot-view-sub">
+              Recommended next steps, dates you enter, dates spotted in your records, and your calendar.
+            </p>
           </div>
-        )}
+        </div>
+      )}
 
-        {taskError && (
+      {activeTab === "tasks" && (
+        <div className="cp-task-page">
+          <section id="cp-next-steps" aria-label="Next steps" className="lot-panel">
+            <NextLegalStepsTab
+              workspace={workspace}
+              analysisRunning={analysisRunning}
+              onWorkspaceUpdated={applyActionResult}
+              onJumpToDate={(iso) => openTasks("calendar", iso)}
+            />
+          </section>
+          <section id="cp-deadlines" aria-label="Dates and deadlines" className="lot-panel">
+            <DeadlinesTab
+              workspace={workspace}
+              userRole="client"
+              onWorkspaceUpdated={applyActionResult}
+              onInspectAnchor={inspectAnchor}
+              onOpenCalendar={(iso) => openTasks("calendar", iso)}
+            />
+          </section>
+          <section id="cp-calendar" aria-label="Calendar" className="lot-panel">
+            <DeadlineCalendarTab
+              workspace={workspace}
+              userRole="client"
+              initialFocusDate={calendarFocusDate}
+              accountPrefs={preferences}
+              onAccountPrefsChange={onUpdatePreferences}
+              onWorkspaceUpdated={applyActionResult}
+              onInspectAnchor={inspectAnchor}
+            />
+          </section>
+        </div>
+      )}
+
+      {(activeTab === "timeline" || activeTab === "messages") && (
+        <div className="lot-panel overflow-hidden min-w-0 text-[#F2F6FF]">
           <div
-            role="alert"
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/45 px-3.5 py-2 text-xs text-rose-100"
+            key={`${activeTab}-${timelineOrder}`}
+            className="ja-fade-in min-w-0 space-y-4 p-5"
           >
-            <span className="inline-flex items-center gap-1.5">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-300" />
-              {taskError.message}
-            </span>
-            <button
-              type="button"
-              onClick={taskError.retry}
-              className="inline-flex items-center gap-1 rounded border border-rose-300/40 bg-rose-900/60 px-2.5 py-1 font-semibold text-white hover:bg-rose-800/70"
-            >
-              <RefreshCw className="h-3 w-3" />
-              Retry
-            </button>
-          </div>
-        )}
-
-        {!analysisRunning && unscannedCount > 0 && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/35 bg-amber-950/30 px-3.5 py-2 text-xs text-amber-100">
-            <span>
-              {unscannedCount} uploaded file(s) still need to be scanned.
-            </span>
-            <button
-              type="button"
-              disabled={busyAction === "retry-scan"}
-              onClick={() => void handleRetryScan()}
-              className="inline-flex items-center gap-1 rounded border border-amber-300/40 bg-amber-900/50 px-2.5 py-1 font-semibold text-white hover:bg-amber-800/60 disabled:opacity-50"
-            >
-              <RefreshCw className="h-3 w-3" />
-              {busyAction === "retry-scan" ? "Scanning..." : "Scan Files"}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Client Workspace Navigation Tabs */}
-      <nav
-        aria-label="Client case sections"
-        className="grid w-full grid-cols-2 gap-1.5 rounded-xl border border-sky-400/20 bg-[#061329]/95 p-1.5 shadow-md sm:grid-cols-4 lg:grid-flow-col lg:auto-cols-fr"
-      >
-        {[
-          { id: "overview" as ClientTab, label: "Case Overview", icon: ShieldCheck },
-          {
-            id: "timeline" as ClientTab,
-            label: `Case Timeline (${datedTimelineFacts.length})`,
-            icon: Clock,
-          },
-          {
-            id: "questions" as ClientTab,
-            label: `Questions (${questions.length})`,
-            icon: HelpCircle,
-          },
-          {
-            id: "next_steps" as ClientTab,
-            label: `Next Legal Steps (${clientSteps.length})`,
-            icon: ClipboardCheck,
-          },
-          {
-            id: "deadlines" as ClientTab,
-            label: `Dates & Deadlines (${openDeadlinesCount})`,
-            icon: CalendarClock,
-          },
-          { id: "calendar" as ClientTab, label: "Calendar", icon: Calendar },
-          {
-            id: "drafting" as ClientTab,
-            label: `Self-Help & Drafts (${workspace.drafts?.length || 0})`,
-            icon: FileText,
-          },
-        ].map((t) => {
-          const Icon = t.icon;
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              aria-pressed={active}
-              type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`ja-btn inline-flex min-w-0 w-full items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-semibold xl:text-xs ${
-                active
-                  ? "bg-gradient-to-r from-[#087CFF] to-[#00A8FF] text-white shadow-md shadow-[#087CFF]/25"
-                  : "text-[#93A6C7] hover:bg-[#081C38] hover:text-white"
-              }`}
-            >
-              <Icon
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  active ? "text-white" : "text-[#00A8FF]"
-                }`}
-              />
-              <span className="truncate">{t.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Split-Pane Client Workspace */}
-      <div
-        className={`grid min-w-0 ${
-          compactMode ? "gap-3 lg:grid-cols-12" : "gap-4 lg:grid-cols-12"
-        }`}
-      >
-        <div
-          className={`flex min-w-0 flex-col overflow-hidden rounded-xl border border-sky-400/20 bg-[#061329] text-[#F2F6FF] shadow-lg lg:col-span-5 ${
-            compactMode ? "lg:h-[680px]" : "lg:h-[760px]"
-          }`}
-        >
-          <div
-            key={activeTab}
-            className="ja-fade-in min-w-0 flex-1 space-y-4 overflow-y-auto p-4"
-          >
-            {activeTab === "overview" && (
-              <>
-                {matter.clientSummary && (
-                  <div className="rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-3.5">
-                    <h3 className="font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#00A8FF]">
-                      Your Case Summary
-                    </h3>
-                    <p className="ja-wrap mt-1.5 text-xs leading-relaxed text-slate-200">
-                      {matter.clientSummary}
-                    </p>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-3.5 text-xs">
-                  <div>
-                    <p className="font-mono-code text-[10px] uppercase text-[#93A6C7]">
-                      Governing Law
-                    </p>
-                    <p className="mt-0.5 font-semibold text-white">
-                      {matter.governingLaw || "Not specified"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-mono-code text-[10px] uppercase text-[#93A6C7]">
-                      Notice / Cure Window
-                    </p>
-                    <p className="mt-0.5 font-semibold text-white">
-                      {matter.curePeriodDays !== undefined
-                        ? `${matter.curePeriodDays} days`
-                        : "None found"}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="min-w-0 space-y-2.5">
-                  <h3 className="flex items-center gap-1.5 font-mono-code text-xs font-semibold uppercase tracking-wider text-[#93A6C7]">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#00A8FF]" />
-                    Key Facts from Your Records ({clientVisibleFacts.length})
-                  </h3>
-                  {clientVisibleFacts.length === 0 ? (
-                    <div className="rounded-lg border border-sky-400/20 bg-[#02050B]/70 p-3 text-xs text-[#93A6C7]">
-                      {analysisRunning
-                        ? "Reading your files and linking key facts..."
-                        : "No key facts extracted yet. Upload contracts, letters, or invoices to get started."}
-                    </div>
-                  ) : (
-                    clientVisibleFacts.map(renderClientFactCard)
-                  )}
-                </div>
-              </>
-            )}
-
             {activeTab === "timeline" && (
               <div className="min-w-0 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -782,10 +731,9 @@ export function ClientWorkspace({
                     No dated events found in your uploaded files yet.
                   </p>
                 ) : (
-                  <div className="space-y-3 border-l-2 border-sky-400/30 pl-4">
+                  <div className="lot-tl">
                     {datedTimelineFacts.map((f) => (
-                      <div key={f.id} className="relative">
-                        <span className="absolute -left-[21px] top-4 h-2.5 w-2.5 rounded-full border-2 border-[#02050B] bg-[#00A8FF]" />
+                      <div key={f.id} className="lot-tl-item">
                         {renderClientFactCard(f)}
                       </div>
                     ))}
@@ -796,27 +744,33 @@ export function ClientWorkspace({
                   <div className="border-t border-sky-400/15 pt-3">
                     <button
                       type="button"
+                      aria-expanded={showUndatedInTimeline}
                       onClick={() => setShowUndatedInTimeline((v) => !v)}
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-[#00A8FF] hover:underline"
                     >
-                      {showUndatedInTimeline ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      )}
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 transition-transform duration-300 ${
+                          showUndatedInTimeline ? "rotate-90" : "rotate-0"
+                        }`}
+                      />
                       {showUndatedInTimeline ? "Hide" : "Show"} Undated Terms &amp; Background Details ({undatedTimelineFacts.length})
                     </button>
-                    {showUndatedInTimeline && (
-                      <div className="ja-panel-in mt-2.5 space-y-2.5">
-                        {undatedTimelineFacts.map(renderClientFactCard)}
+                    <div
+                      aria-hidden={!showUndatedInTimeline}
+                      className={`lot-accordion${showUndatedInTimeline ? " open" : ""}`}
+                    >
+                      <div className="lot-accordion-inner">
+                        <div className="mt-2.5 space-y-2.5">
+                          {undatedTimelineFacts.map(renderClientFactCard)}
+                        </div>
                       </div>
-                    )}
+                    </div>
                   </div>
                 )}
               </div>
             )}
 
-            {activeTab === "questions" && (
+            {activeTab === "messages" && (
               <div className="min-w-0 space-y-3">
                 <h3 className="flex items-center gap-1.5 font-mono-code text-xs font-semibold uppercase tracking-wider text-[#93A6C7]">
                   <HelpCircle className="h-3.5 w-3.5 shrink-0 text-purple-400" />
@@ -884,77 +838,9 @@ export function ClientWorkspace({
               </div>
             )}
 
-            {activeTab === "next_steps" && (
-              <NextLegalStepsTab
-                workspace={workspace}
-                analysisRunning={analysisRunning}
-                onWorkspaceUpdated={applyActionResult}
-                onJumpToDate={(iso) => {
-                  setCalendarFocusDate(iso);
-                  setActiveTab("calendar");
-                }}
-              />
-            )}
-
-            {activeTab === "deadlines" && (
-              <DeadlinesTab
-                workspace={workspace}
-                userRole="client"
-                onWorkspaceUpdated={applyActionResult}
-                onInspectAnchor={inspectAnchor}
-                onOpenCalendar={(iso) => {
-                  setCalendarFocusDate(iso);
-                  setActiveTab("calendar");
-                }}
-              />
-            )}
-
-            {activeTab === "calendar" && (
-              <DeadlineCalendarTab
-                workspace={workspace}
-                userRole="client"
-                initialFocusDate={calendarFocusDate}
-                onWorkspaceUpdated={applyActionResult}
-                onInspectAnchor={inspectAnchor}
-              />
-            )}
-
-            {activeTab === "drafting" && (
-              <DraftingStudioTab
-                workspace={workspace}
-                userRole="client"
-                currentUserId={currentUserId}
-                analysisRunning={analysisRunning}
-                onWorkspaceUpdated={applyActionResult}
-                onSelectAnchor={inspectAnchor}
-              />
-            )}
           </div>
         </div>
-
-        {/* Right Pane: Uploaded Document Viewer */}
-        <div
-          className={`min-w-0 lg:col-span-7 ${
-            compactMode ? "lg:h-[680px]" : "lg:h-[760px]"
-          }`}
-        >
-          <SourceViewer
-            matterId={matter.id}
-            documents={documents}
-            pagesByDocument={pagesByDocument}
-            selectedDocId={selectedDocId}
-            selectedPage={selectedPage}
-            activeAnchor={activeAnchor}
-            analysisRunning={analysisRunning}
-            analysisPhase={analysisJob?.phase}
-            defaultShowTextLayer={defaultShowTextLayer}
-            onSelectDoc={(docId, p) => {
-              setSelectedDocId(docId);
-              setSelectedPage(p || 1);
-            }}
-          />
-        </div>
-      </div>
+      )}
 
       <FileIndexModal
         open={fileIndexOpen}
@@ -971,10 +857,18 @@ export function ClientWorkspace({
           setSelectedDocId(docId);
           setSelectedPage(page);
           setActiveAnchor(null);
+          setDocViewerOpen(true);
+          setActiveTab("documents");
         }}
       />
 
       <MatterChatBox
+        persona={STEVE}
+        contextLinks={[
+          { label: "Documents", onSelect: () => openTab("documents") },
+          { label: "Tasks", onSelect: () => openTasks("next-steps") },
+          { label: "Deadlines", onSelect: () => openTasks("deadlines") },
+        ]}
         matterId={matter.id}
         matterTitle={matter.title}
         onInspectAnchor={inspectAnchor}

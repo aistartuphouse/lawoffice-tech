@@ -8,7 +8,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 
 const ARTIFACT_DIR = path.resolve("./test-results");
 
-test.describe("JusticeAmplified Auth, Dashboard & Contract-Dispute Workspace E2E", () => {
+test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E", () => {
   test("Marketing site loads at /, unauthenticated /portal redirects to /login; Attorney signs in (self-registration is client-only), creates a case, inspects dark-themed workspace quotes, and approves facts", async ({
     page,
   }) => {
@@ -313,11 +313,11 @@ test.describe("JusticeAmplified Auth, Dashboard & Contract-Dispute Workspace E2E
     await page.getByRole("button", { name: /Create Account & Enter/i }).click();
 
     await expect(
-      page.getByRole("heading", { name: "Welcome back, Dana Lin" })
+      page.getByRole("heading", { name: "Welcome, Dana" })
     ).toBeVisible();
 
     // Start New Case from Dashboard
-    await page.getByRole("button", { name: /Start New Case/i }).first().click();
+    await page.getByRole("button", { name: /Start Your First Case/i }).click();
     await expect(
       page.getByText(/Start a New Case — Drop Your Files & Folders/i)
     ).toBeVisible();
@@ -362,36 +362,32 @@ test.describe("JusticeAmplified Auth, Dashboard & Contract-Dispute Workspace E2E
         .getByRole("button", { name: /Scan Files & Build Attorney Brief/i })
         .click();
 
-      await expect(
-        page.getByRole("button", { name: /Back to Dashboard/i })
-      ).toBeVisible({ timeout: 10_000 });
-      await expect(page.getByText(/AI analysis in progress/i)).toHaveCount(0, {
+      await expect(page.getByRole("button", { name: "Back to My Cases" })).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(page.getByText(/reading your documents/i)).toHaveCount(0, {
         timeout: 30_000,
       });
-      await expect(page.getByText("2 / 2 readable")).toBeVisible();
-      await expect(page.getByText(/Client View · Counsel Reviews Approvals/i)).toBeVisible();
 
-      // The AI strategy plan is attorney-only: no tab, and not in any API response.
-      await expect(page.getByRole("button", { name: /Action Plan/i })).toHaveCount(0);
+      // The AI strategy plan is attorney-only: not on the page, and not in any API response.
+      await expect(page.getByText(/Action Plan/i)).toHaveCount(0);
+      await page.getByRole("button", { name: /^(Open tasks and calendar|View all \d+ tasks)/ }).click();
       // Party & role panels are read-only in Client View
       await expect(page.getByRole("button", { name: /Ask AI/i })).toHaveCount(0);
-      // Client DOES get the Next Legal Steps tab, Dates & Deadlines, Calendar, Self-Help & Drafts, and Case Bot
-      await expect(page.getByRole("button", { name: /Next Legal Steps/i })).toBeVisible();
-      await page.getByRole("button", { name: /Dates & Deadlines/i }).click();
+      // Clients can add their own dates and suggest others to counsel
       await expect(page.getByRole("button", { name: /Add Personal Deadline/i })).toBeVisible();
       await expect(page.getByRole("button", { name: /Suggest to Attorney/i })).toBeVisible();
-      await expect(page.getByRole("button", { name: /^Calendar$/i })).toBeVisible();
-      await page.getByRole("button", { name: /Self-Help & Drafts/i }).click();
-      await expect(page.getByText(/Self-Help Document Studio/i)).toBeVisible();
-      await expect(page.getByRole("button", { name: /Objective Memorandum/i })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /Persuasive \/ Demand Letter/i })).toBeVisible();
+      await page.getByRole("button", { name: "Back to case" }).click();
+      await expect(page.getByTestId("document-preview")).toBeVisible();
       const listRes = await page.request.get("/api/matters");
       const { matters } = await listRes.json();
       expect(matters).toHaveLength(1);
       expect(matters[0].matter.legalPlan).toBeUndefined();
       const matterId: string = matters[0].matter.id;
       const wsRes = await page.request.get(`/api/matters/${matterId}`);
-      expect((await wsRes.json()).workspace.matter.legalPlan).toBeUndefined();
+      const { workspace } = await wsRes.json();
+      expect(workspace.matter.legalPlan).toBeUndefined();
+      expect(workspace.metrics.coverage.parsedOk).toBe(2);
 
       // An uploaded HTML file must never be served as a page in the app's origin.
       const uploadRes = await page.request.post(`/api/matters/${matterId}/upload`, {
@@ -519,7 +515,7 @@ test.describe("JusticeAmplified Auth, Dashboard & Contract-Dispute Workspace E2E
       // Verify user lands in the authenticated My work workspace with their matter
       await expect(page).toHaveURL(/\/portal\?matter=/);
       await expect(
-        page.getByRole("button", { name: /Back to Dashboard/i })
+        page.getByRole("button", { name: "Back to My Cases" })
       ).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText(/Brooks Studio LLC/i).first()).toBeVisible();
     } finally {

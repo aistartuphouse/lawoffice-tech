@@ -1,6 +1,8 @@
-# Justice Amplified
+# lawoffice.tech
 
-**Contract Dispute Pilot Workspace** — an AI-assisted legal intake, source-linked evidence mapping, and attorney verification workspace built with Next.js, Supabase PostgreSQL (or local SQLite fallback), and Google Cloud Storage (or local disk fallback).
+**AI-Assisted Legal Intake & Case Workspace** — built by combining `lawoffice-tech/main`'s visual design, copy, and route structure with the full-stack Next.js application from `lawfirm-test`.
+
+Runs out of the box in **zero-key local mode** (local SQLite via `node:sqlite`, local disk archive under `DATA_DIR`, and deterministic AI mode). Designed to pair with **Google Cloud SQL (PostgreSQL)** and **Google Cloud Storage** when moving to cloud infrastructure.
 
 Every extracted fact, timeline entry, dispute element, and figure is linked directly back to its original uploaded file and page, with immutable local evidence preservation and matter-scoped access control.
 
@@ -33,7 +35,7 @@ Every extracted fact, timeline entry, dispute element, and figure is linked dire
 
 - **Framework:** Next.js 16 (App Router, Turbopack), React 19, TypeScript
 - **Styling:** Tailwind CSS v4, Lucide icons (`lucide-react`)
-- **Database:** Supabase PostgreSQL (`pg` via `DATABASE_URL` / `SUPABASE_DB_URL`), with automatic local SQLite fallback via Node.js built-in `node:sqlite` (`DatabaseSync`)
+- **Database:** Local SQLite fallback via Node.js built-in `node:sqlite` (`DatabaseSync`) by default; PostgreSQL (`pg` via `DATABASE_URL`) planned for **Google Cloud SQL** later. *(Current SQL files under `supabase/migrations/` are pure standard PostgreSQL DDL with no Supabase-specific dependencies.)*
 - **Document & PDF Processing:** `pdfjs-dist`, `pdf-lib`, `mammoth`
 - **AI SDKs:** `@google/genai`, `openai`, `@anthropic-ai/sdk`
 - **Testing:** Vitest (unit tests), Playwright (end-to-end tests)
@@ -97,7 +99,7 @@ Every extracted fact, timeline entry, dispute element, and figure is linked dire
    npm run dev
    ```
    Open [http://localhost:3000](http://localhost:3000):
-   - `/` — JusticeAmplified.com marketing landing page
+   - `/` — `lawoffice.tech` marketing landing page
    - `/start` — 10-step guided case intake funnel (supports file uploads and account creation/sign-in)
    - `/login` — Sign in or create a client account
    - `/portal` — Authenticated workspace (client dashboard, intake wizard, attorney verification workspace, source viewer, and admin oversight console; unauthenticated requests redirect to `/login`)
@@ -132,7 +134,11 @@ All configuration is read on the server (see `.env.example`, `src/lib/domain/run
 | `UPLOAD_MAX_FILE_MB` | `50` | Max size per uploaded file (MB) |
 | `UPLOAD_MAX_TOTAL_MB` | `300` | Max total upload payload size per request (MB) |
 | `DATA_DIR` | `./data` | Local directory for SQLite DB and archived evidence files |
-| `DATABASE_URL` | — | Optional Supabase PostgreSQL connection string (`SUPABASE_DB_URL`, `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, and `POSTGRES_URL_NON_POOLING` are also supported); when set and `JA_DB_PATH` is unset, connects to Supabase Postgres instead of local SQLite |
+| `DATABASE_URL` | — | Optional PostgreSQL connection string (`SUPABASE_DB_URL`, `POSTGRES_URL`, `POSTGRES_PRISMA_URL`, and `POSTGRES_URL_NON_POOLING` are also supported); when set and `JA_DB_PATH` is unset, connects to Postgres instead of local SQLite (also supplies user/password/database for `CLOUD_SQL_CONNECTION_NAME` when set) |
+| `CLOUD_SQL_CONNECTION_NAME` | — | Optional Google Cloud SQL instance connection name (`<project>:<region>:<instance>`). When set (and `JA_DB_PATH` is unset), connects via `@google-cloud/cloud-sql-connector` using the shared GCP Workload Identity / service account credentials so `0.0.0.0/0` does not need to be opened in Cloud SQL Authorized Networks |
+| `CLOUD_SQL_IP_TYPE` | `PUBLIC` | Cloud SQL Connector IP type (`PUBLIC` \| `PRIVATE` \| `PSC`) |
+| `CLOUD_SQL_AUTH_TYPE` | `PASSWORD` | Cloud SQL Connector auth mode (`PASSWORD` \| `IAM`) |
+| `CLOUD_SQL_USER` / `CLOUD_SQL_PASSWORD` / `CLOUD_SQL_DATABASE` | — | Optional DB credential overrides for `CLOUD_SQL_CONNECTION_NAME` (otherwise parsed from `DATABASE_URL` or `PGUSER`/`PGPASSWORD`/`PGDATABASE`) |
 | `JA_DB_PATH` | `<DATA_DIR>/justice-amplified.db` | Optional override for the SQLite database file path (also keeps local tests isolated when `DATABASE_URL` is set) |
 | `GCS_BUCKET_NAME` | — | Optional Google Cloud Storage bucket name for uploaded evidence files (falls back to local `DATA_DIR` when unset) |
 | `GCS_PROJECT_ID` | — | Optional GCP project ID (`GCP_PROJECT_ID` is also supported) |

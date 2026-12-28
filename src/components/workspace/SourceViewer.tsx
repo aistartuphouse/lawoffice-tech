@@ -23,6 +23,7 @@ import type {
   UploadedDocument,
 } from "@/lib/domain/types";
 import { documentStatusLabel } from "@/lib/domain/document-status";
+import { usePdfDocument } from "./usePdfDocument";
 
 interface SourceViewerProps {
   matterId: string;
@@ -34,6 +35,7 @@ interface SourceViewerProps {
   analysisRunning?: boolean;
   analysisPhase?: string;
   defaultShowTextLayer?: boolean;
+  embeddedInAccordion?: boolean;
   onSelectDoc: (docId: string, page?: number) => void;
 }
 
@@ -208,6 +210,7 @@ export function SourceViewer({
   analysisRunning = false,
   analysisPhase,
   defaultShowTextLayer = true,
+  embeddedInAccordion = false,
   onSelectDoc,
 }: SourceViewerProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -220,12 +223,6 @@ export function SourceViewer({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [docSearch, setDocSearch] = useState("");
   const [pageNum, setPageNum] = useState(selectedPage || 1);
-  const [pdfState, setPdfState] = useState<{
-    docId: string;
-    proxy: unknown;
-    numPages: number;
-  } | null>(null);
-  const [pdfLoadErr, setPdfLoadErr] = useState<string | null>(null);
 
   useEffect(() => {
     setShowTextLayer(defaultShowTextLayer);
@@ -283,8 +280,10 @@ export function SourceViewer({
       doc!.mimeType.startsWith("image/")) &&
     doc!.ingestionStatus !== "corrupt_unreadable";
 
-  const activePdfState =
-    pdfState && doc && pdfState.docId === doc.id ? pdfState : null;
+  const { pdf: activePdfState, error: pdfLoadErr } = usePdfDocument(
+    matterId,
+    doc && isPdf ? doc.id : null
+  );
   const pdfNumPages = activePdfState?.numPages || 0;
   const totalPages = Math.max(pdfNumPages, doc?.pageCount || 0, pages.length, 1);
 
@@ -313,58 +312,6 @@ export function SourceViewer({
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, []);
-
-  // Load whole PDF document once per selected PDF
-  useEffect(() => {
-    let cancelled = false;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let loadedDoc: any = null;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let loadingTask: any = null;
-
-    setPdfState(null);
-    setPdfLoadErr(null);
-
-    async function loadPdf() {
-      if (!doc || !isPdf) return;
-      const targetDocId = doc.id;
-      try {
-        const pdfjs = await import("pdfjs-dist");
-        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        const url = `/api/matters/${matterId}/documents/${targetDocId}`;
-        loadingTask = pdfjs.getDocument({ url });
-        const pdf = await loadingTask.promise;
-        if (cancelled) {
-          await pdf.cleanup();
-          await loadingTask.destroy();
-          return;
-        }
-        loadedDoc = pdf;
-        setPdfState({
-          docId: targetDocId,
-          proxy: pdf,
-          numPages: pdf.numPages,
-        });
-      } catch (err) {
-        if (!cancelled) {
-          console.error("[SourceViewer] PDF preview failed to load:", err);
-          setPdfLoadErr("Could not load a preview of this document.");
-        }
-      }
-    }
-
-    loadPdf();
-    return () => {
-      cancelled = true;
-      setPdfState(null);
-      try {
-        loadedDoc?.cleanup?.();
-        loadingTask?.destroy?.();
-      } catch {
-        // ignore cleanup errors
-      }
-    };
-  }, [matterId, doc?.id, isPdf]);
 
   // Jump synchronized row + highlight when an anchor or page is selected
   useEffect(() => {
@@ -411,7 +358,7 @@ export function SourceViewer({
 
   if (!doc) {
     return (
-      <div className="flex h-full min-w-0 items-center justify-center rounded-xl border border-sky-400/20 bg-[#061329] p-8 text-sm text-[#93A6C7]">
+      <div className="lot-panel flex h-full min-w-0 items-center justify-center p-8 text-[13.5px] text-[#93A6C7]">
         No source documents uploaded for this matter yet.
       </div>
     );
@@ -537,9 +484,82 @@ export function SourceViewer({
     pages.length > 0 ? pages.map((p) => p.pageNumber) : [1];
 
   return (
-    <div className="flex h-full w-full min-w-0 max-w-full flex-col overflow-hidden rounded-xl border border-sky-400/20 bg-[#061329] text-[#F2F6FF] shadow-lg">
-      {/* Clean Document Switcher Toolbar (Scales cleanly from 1 to 100+ documents) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-400/15 bg-[#02050B]/85 px-3 py-2">
+    <div className="lot-panel flex h-full w-full min-w-0 max-w-full flex-col overflow-hidden text-[#F2F6FF]">
+      {embeddedInAccordion ? (
+        /* Slim compact control strip when embedded inside a Document Accordion row */
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(130,170,255,0.14)] bg-[#061329]/80 px-3.5 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {doc.originalPath && (
+              <span className="lot-chip ok">
+                <ShieldCheck className="h-3 w-3" />
+                Original Archived
+              </span>
+            )}
+            {doc.unreadablePages && doc.unreadablePages.length > 0 && (
+              <span className="lot-chip bad">
+                Blank/Illegible pp. {doc.unreadablePages.join(", ")}
+              </span>
+            )}
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1.5 font-mono-code text-slate-200">
+                <button
+                  type="button"
+                  disabled={pageNum <= 1}
+                  onClick={() => scrollToPage(Math.max(1, pageNum - 1))}
+                  className="lot-btn lot-btn-sm lot-btn-ghost px-1.5 py-1"
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="text-[11px]">
+                  Page {pageNum} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={pageNum >= totalPages}
+                  onClick={() => scrollToPage(Math.min(totalPages, pageNum + 1))}
+                  className="lot-btn lot-btn-sm lot-btn-ghost px-1.5 py-1"
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowTextLayer((v) => !v)}
+              title="Toggle side-by-side synchronized Text Layer"
+              className={`lot-btn lot-btn-sm ${
+                showTextLayer ? "lot-btn-primary" : "lot-btn-ghost"
+              }`}
+            >
+              {showTextLayer ? (
+                <PanelRightClose className="h-3.5 w-3.5" />
+              ) : (
+                <PanelRightOpen className="h-3.5 w-3.5" />
+              )}
+              <span>Text Layer</span>
+            </button>
+
+            <a
+              href={`/api/matters/${matterId}/documents/${doc.id}?version=original`}
+              target="_blank"
+              rel="noreferrer"
+              title="Download immutable archived original upload"
+              className="lot-btn lot-btn-sm lot-btn-ghost"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Original
+            </a>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Clean Document Switcher Toolbar (Scales cleanly from 1 to 100+ documents) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-400/15 bg-[#02050B]/85 px-3 py-2">
         <div
           ref={pickerRef}
           className="relative flex min-w-0 flex-1 items-center gap-1.5"
@@ -763,6 +783,8 @@ export function SourceViewer({
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Active Quote Callout */}
       {hasAnchorInDoc && activeAnchor && (
@@ -816,11 +838,11 @@ export function SourceViewer({
                   key={`${doc.id}-sync-row-${p}`}
                   ref={(el) => registerRowEl(p, el)}
                   data-synchronized-row={p}
-                  className={
+                  className={`lot-view-enter transition-all duration-300 ${
                     showTextLayer
                       ? "grid min-w-0 grid-cols-1 items-start gap-3 md:grid-cols-12"
                       : "grid min-w-0 grid-cols-1"
-                  }
+                  }`}
                 >
                   <div
                     className={
@@ -843,7 +865,7 @@ export function SourceViewer({
                     />
                   </div>
                   {showTextLayer && (
-                    <div className="min-w-0 md:col-span-5">
+                    <div className="lot-text-layer-enter min-w-0 md:col-span-5">
                       {renderTextLayerCard(p)}
                     </div>
                   )}

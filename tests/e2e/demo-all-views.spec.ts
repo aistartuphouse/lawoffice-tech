@@ -23,7 +23,7 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     });
   });
 
-  test("walks through Admin View, Attorney View, and Client View using demo accounts", async ({
+  test("walks through Admin View and Attorney View using demo accounts", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 960 });
@@ -77,35 +77,37 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     await expect(
       page.getByRole("button", { name: "Attorney Only", exact: true })
     ).toBeVisible();
-    await signOut(page);
+  });
 
-    // 3. CLIENT VIEW
+  test("walks through Client View using the demo account", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 960 });
     await signIn(page, "client@demo.local");
-    await expect(page.getByText("Client Portal")).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Welcome back, Dana Lin" })
-    ).toBeVisible();
-    await expect(
-      page.getByText("Cascadia Cloud Systems LLC v. Redwood Retail Group Inc.")
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My Cases" })).toBeVisible();
     // Private attorney-only matter is not visible to the client
     await expect(
       page.getByText("Apex Logistics Inc. v. Meridian Supply Co.")
     ).toHaveCount(0);
 
-    await page.getByRole("button", { name: /Open My Case/i }).click();
-    await expect(
-      page.getByText(/Client View · Counsel Reviews Approvals/i)
-    ).toBeVisible();
+    await page
+      .getByRole("button", {
+        name: "Cascadia Cloud Systems LLC v. Redwood Retail Group Inc.",
+      })
+      .click();
+    await expect(page.getByTestId("document-preview")).toBeVisible();
 
     // Read-only party/role panels + redacted attorney work product
     await expect(page.getByRole("button", { name: /Ask AI/i })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Action Plan/i })).toHaveCount(0);
+    await expect(page.getByText(/Action Plan/i)).toHaveCount(0);
     await expect(page.getByText("Rejected Speculative Inference")).toHaveCount(0);
     await expect(page.getByText(/Internal counsel strategy/i)).toHaveCount(0);
+    await expect(page.getByText(/Internal counsel note/i)).toHaveCount(0);
+
+    // A quoted passage is highlighted on the real PDF page
+    await page.getByRole("button", { name: /View (evidence|passage)/i }).first().click();
+    await expect(page.locator(".cp-pdf-highlight").first()).toBeVisible();
 
     // Answer pending question
-    await page.getByRole("button", { name: /^Questions \(1\)/i }).click();
+    await page.getByRole("button", { name: "Contact Attorney" }).click();
     await page
       .getByPlaceholder("Type your reply...")
       .fill("Sent via certified mail and email on January 10.");
@@ -115,28 +117,43 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     ).toBeVisible();
 
     // Add personal deadline and suggest a deadline to counsel
-    await page.getByRole("button", { name: /Dates & Deadlines/i }).click();
-    await page.getByRole("button", { name: /Add Personal Deadline/i }).click();
+    await page.getByRole("button", { name: "Back to case" }).click();
+    await page.getByRole("button", { name: /^(Open tasks and calendar|View all \d+ tasks)/ }).click();
+    const dates = page.getByRole("region", { name: "Dates and deadlines" });
+    await dates.getByRole("button", { name: /Add Personal Deadline/i }).click();
     await page
       .getByPlaceholder(/Response to Demand Letter Due/i)
       .fill("Client prep checklist reminder");
-    await page.locator('input[type="date"]').fill("2027-01-20");
-    await page.getByRole("button", { name: /Save Deadline/i }).click();
-    await expect(page.getByText("Client prep checklist reminder")).toBeVisible();
+    await dates.locator('input[type="date"]').fill("2027-01-20");
+    await dates.getByRole("button", { name: /Save Deadline/i }).click();
+    await expect(dates.getByText("Client prep checklist reminder").first()).toBeVisible();
 
-    await page.getByRole("button", { name: /Suggest to Attorney/i }).click();
+    await dates.getByRole("button", { name: /Suggest to Attorney/i }).click();
     await page
       .getByPlaceholder(/Mediation date or response deadline/i)
       .fill("Client proposed status call");
-    await page.locator('input[type="date"]').fill("2027-02-10");
-    await page.getByRole("button", { name: /Send Suggestion/i }).click();
-    await expect(page.getByText("Client proposed status call")).toBeVisible();
+    await dates.locator('input[type="date"]').fill("2027-02-10");
+    await dates.getByRole("button", { name: /Send Suggestion/i }).click();
+    await expect(dates.getByText("Client proposed status call").first()).toBeVisible();
 
-    // Self-Help & Drafts: sees shared draft + self-help templates, never Objective Memo
-    await page.getByRole("button", { name: /Self-Help & Drafts/i }).click();
-    await expect(page.getByText(/Self-Help Document Studio/i)).toBeVisible();
-    await expect(page.getByRole("button", { name: /Objective Memorandum/i })).toHaveCount(0);
-    await expect(page.getByText("Shared by Counsel (Read-Only)")).toBeVisible();
-    await expect(page.getByText("Confidential Case Assessment Memo")).toHaveCount(0);
+    // Counsel's private memo is never sent to the client
+    const caseRes = await page.request.get("/api/matters/demo-matter-shared-001");
+    expect(caseRes.ok()).toBe(true);
+    expect(await caseRes.text()).not.toContain("Confidential Case Assessment Memo");
+
+    // Completing one of their own dates from the overview is saved
+    await page.getByRole("button", { name: "Back to case" }).click();
+    await page
+      .getByRole("checkbox", { name: 'Mark "Upload signed delivery receipt" done' })
+      .click();
+    await expect
+      .poll(async () => {
+        const res = await page.request.get("/api/matters/demo-matter-shared-001");
+        const { workspace } = await res.json();
+        return workspace.deadlines.find(
+          (d: { id: string }) => d.id === "demo-dl-personal"
+        )?.completed;
+      })
+      .toBe(true);
   });
 });

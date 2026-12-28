@@ -7,16 +7,71 @@ export type AIProviderName =
 
 export type UserRole = "client" | "attorney" | "staff" | "admin";
 
+export type AttorneyWorkspaceTab =
+  | "packet"
+  | "issues"
+  | "timeline"
+  | "documents"
+  | "tasks"
+  | "drafts"
+  | "ai"
+  | "messages";
+
+export type ClientWorkspaceTab =
+  | "dashboard"
+  | "documents"
+  | "timeline"
+  | "evidence"
+  | "messages"
+  | "tasks";
+
+export type ChatDefaultState = "closed" | "compact" | "expanded";
+export type CalendarViewMode = "month" | "week" | "agenda" | "year";
+export type CalendarDateScope = "all" | "deadlines_only";
+export type CalendarDensityMode = "detailed" | "compact";
+
 export interface UserPreferences {
   defaultShowTextLayer?: boolean;
   compactMode?: boolean;
+  sidebarPinned?: boolean;
+  reducedMotion?: boolean;
+  defaultAttorneyTab?: AttorneyWorkspaceTab;
+  defaultTimelineOrder?: "asc" | "desc";
+  defaultShowUndatedInTimeline?: boolean;
+  defaultChatState?: ChatDefaultState;
+  defaultDraftVisibility?: "shared" | "attorney_only";
   calendarView?: CalendarViewMode;
   calendarWeekStartsOn?: 0 | 1;
-  calendarDensity?: "detailed" | "compact";
+  calendarDensity?: CalendarDensityMode;
+  calendarScope?: CalendarDateScope;
+  calendarShowCompleted?: boolean;
   calendarShowWeekends?: boolean;
 }
 
-export type CalendarViewMode = "month" | "week" | "agenda" | "year";
+export type OAuthProviderId =
+  | "google"
+  | "microsoft"
+  | "apple"
+  | "github"
+  | "linkedin";
+
+export interface OAuthProviderPublicInfo {
+  id: OAuthProviderId;
+  name: string;
+  configured: boolean;
+  mockAvailable: boolean;
+  enabled: boolean;
+  envHint: string;
+}
+
+export interface LinkedOAuthAccount {
+  id: string;
+  provider: OAuthProviderId;
+  providerEmail?: string;
+  providerName?: string;
+  createdAt: string;
+  lastUsedAt?: string;
+}
 
 export interface UserAccount {
   id: string;
@@ -24,8 +79,11 @@ export interface UserAccount {
   fullName: string;
   role: UserRole;
   organization?: string;
+  phone?: string;
+  address?: string;
   avatarDataUrl?: string;
   preferences?: UserPreferences;
+  hasPassword?: boolean;
   isActive: boolean;
   createdAt: string;
   lastLoginAt?: string;

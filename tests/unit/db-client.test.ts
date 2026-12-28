@@ -1,7 +1,63 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { BaseExternalAccountClient, GoogleAuth } from "google-auth-library";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const connectorMocks = vi.hoisted(() => {
+  const getOptions = vi.fn();
+  const close = vi.fn();
+  const connectorInitArgs: Array<unknown> = [];
+  const poolInitArgs: Array<unknown> = [];
+  const poolEnd = vi.fn(async () => undefined);
+  const poolQuery = vi.fn(async () => ({ rows: [{ ok: 1 }], rowCount: 1 }));
+  return {
+    getOptions,
+    close,
+    connectorInitArgs,
+    poolInitArgs,
+    poolEnd,
+    poolQuery,
+  };
+});
+
+vi.mock("@vercel/oidc", () => ({
+  getVercelOidcToken: vi.fn(async () => "mock.vercel.oidc.jwt"),
+}));
+
+vi.mock("@google-cloud/cloud-sql-connector", () => {
+  class MockConnector {
+    constructor(opts?: unknown) {
+      connectorMocks.connectorInitArgs.push(opts);
+    }
+    getOptions = connectorMocks.getOptions;
+    close = connectorMocks.close;
+  }
+  return {
+    Connector: MockConnector,
+    IpAddressTypes: {
+      PUBLIC: "PUBLIC",
+      PRIVATE: "PRIVATE",
+      PSC: "PSC",
+    },
+    AuthTypes: {
+      PASSWORD: "PASSWORD",
+      IAM: "IAM",
+    },
+  };
+});
+
+vi.mock("pg", () => {
+  class MockPool {
+    constructor(config: unknown) {
+      connectorMocks.poolInitArgs.push(config);
+    }
+    query = connectorMocks.poolQuery;
+    connect = vi.fn();
+    end = connectorMocks.poolEnd;
+  }
+  return { Pool: MockPool, default: { Pool: MockPool } };
+});
 import {
   claimCleanContinuation,
   claimStallRecovery,
@@ -22,6 +78,8 @@ import {
 } from "@/lib/domain/db";
 import {
   createPostgresClient,
+  resolveCloudSqlConnectorAuth,
+  resolveCloudSqlPoolParameters,
   resolvePostgresConnectionConfig,
   toPostgresPlaceholders,
   type PostgresClientLike,
@@ -35,6 +93,12 @@ describe("Database Adapter (Supabase Postgres & Local SQLite Fallback)", () => {
 
   beforeEach(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ja-db-"));
+    connectorMocks.getOptions.mockReset();
+    connectorMocks.close.mockReset();
+    connectorMocks.poolEnd.mockClear();
+    connectorMocks.poolQuery.mockClear();
+    connectorMocks.connectorInitArgs.length = 0;
+    connectorMocks.poolInitArgs.length = 0;
     for (const k of [
       "DATA_DIR",
       "JA_DB_PATH",
@@ -44,6 +108,30 @@ describe("Database Adapter (Supabase Postgres & Local SQLite Fallback)", () => {
       "POSTGRES_PRISMA_URL",
       "POSTGRES_URL_NON_POOLING",
       "PGSSL_REJECT_UNAUTHORIZED",
+      "CLOUD_SQL_CONNECTION_NAME",
+      "CLOUD_SQL_IP_TYPE",
+      "CLOUD_SQL_AUTH_TYPE",
+      "CLOUD_SQL_USER",
+      "CLOUD_SQL_PASSWORD",
+      "CLOUD_SQL_DATABASE",
+      "PGUSER",
+      "PGPASSWORD",
+      "PGDATABASE",
+      "GCS_PROJECT_ID",
+      "GCP_PROJECT_ID",
+      "GCS_CLIENT_EMAIL",
+      "GCP_SERVICE_ACCOUNT_EMAIL",
+      "GCS_PRIVATE_KEY",
+      "GCS_SERVICE_ACCOUNT_JSON",
+      "GCS_WORKLOAD_IDENTITY_AUDIENCE",
+      "GCP_PROJECT_NUMBER",
+      "GCS_PROJECT_NUMBER",
+      "GCP_WORKLOAD_IDENTITY_POOL_ID",
+      "GCS_WORKLOAD_IDENTITY_POOL_ID",
+      "GCP_WORKLOAD_IDENTITY_PROVIDER_ID",
+      "GCS_WORKLOAD_IDENTITY_PROVIDER_ID",
+      "GCS_OIDC_AUDIENCE",
+      "GOOGLE_APPLICATION_CREDENTIALS",
       "VERCEL",
     ]) {
       savedEnv[k] = process.env[k];
@@ -412,5 +500,132 @@ describe("Database Adapter (Supabase Postgres & Local SQLite Fallback)", () => {
 
     await clearMatterAnalysisJob("m-job-1");
     expect(await getEffectiveMatterAnalysisStatus("m-job-1")).toBeUndefined();
+  });
+
+  it("resolves Cloud SQL Connector pool parameters from DATABASE_URL (including encoded backslash) and overrides", () => {
+    const parsed = resolveCloudSqlPoolParameters({
+      instanceConnectionName: "my-proj:us-central1:pg-main",
+      connectionString:
+        "postgresql://dbadmin:pass%40word%5C@34.1.2.3:5432/justice_db?sslmode=require",
+    });
+    expect(parsed).toEqual({
+      instanceConnectionName: "my-proj:us-central1:pg-main",
+      user: "dbadmin",
+      password: "pass@word\\",
+      database: "justice_db",
+      ipType: "PUBLIC",
+      authType: "PASSWORD",
+    });
+
+    process.env.CLOUD_SQL_USER = "iam-svc@my-proj.iam";
+    process.env.CLOUD_SQL_DATABASE = "override_db";
+    process.env.CLOUD_SQL_IP_TYPE = "private";
+    process.env.CLOUD_SQL_AUTH_TYPE = "iam";
+    const iamParams = resolveCloudSqlPoolParameters({
+      instanceConnectionName: "my-proj:us-central1:pg-main",
+    });
+    expect(iamParams).toEqual({
+      instanceConnectionName: "my-proj:us-central1:pg-main",
+      user: "iam-svc@my-proj.iam",
+      database: "override_db",
+      ipType: "PRIVATE",
+      authType: "IAM",
+    });
+
+    delete process.env.CLOUD_SQL_AUTH_TYPE;
+    delete process.env.CLOUD_SQL_IP_TYPE;
+    expect(() =>
+      resolveCloudSqlPoolParameters({
+        instanceConnectionName: "my-proj:us-central1:pg-main",
+      })
+    ).toThrow(/password is required/i);
+
+    process.env.CLOUD_SQL_IP_TYPE = "INVALID";
+    expect(() =>
+      resolveCloudSqlPoolParameters({
+        instanceConnectionName: "my-proj:us-central1:pg-main",
+        user: "u",
+        password: "p",
+      })
+    ).toThrow(/Invalid CLOUD_SQL_IP_TYPE/i);
+  });
+
+  it("reuses GCP Workload Identity Federation (Vercel OIDC) and static SA credentials for Cloud SQL Connector auth", async () => {
+    process.env.VERCEL = "1";
+    await expect(resolveCloudSqlConnectorAuth()).rejects.toThrow(
+      /Google Cloud SQL Connector credentials are not configured on Vercel/i
+    );
+
+    process.env.GCS_CLIENT_EMAIL =
+      "cloudsql-sa@justiceamplified.iam.gserviceaccount.com";
+    process.env.GCS_PROJECT_NUMBER = "271443362257";
+    process.env.GCP_WORKLOAD_IDENTITY_POOL_ID = "vercel-pool";
+    process.env.GCP_WORKLOAD_IDENTITY_PROVIDER_ID = "vercel-pool";
+
+    const wifAuth = await resolveCloudSqlConnectorAuth();
+    expect(wifAuth).toBeInstanceOf(BaseExternalAccountClient);
+
+    delete process.env.GCS_PROJECT_NUMBER;
+    delete process.env.GCP_WORKLOAD_IDENTITY_POOL_ID;
+    delete process.env.GCP_WORKLOAD_IDENTITY_PROVIDER_ID;
+    process.env.GCS_PRIVATE_KEY = "-----BEGIN PRIVATE KEY-----\\nabc";
+    const staticAuth = await resolveCloudSqlConnectorAuth();
+    expect(staticAuth).toBeInstanceOf(GoogleAuth);
+  });
+
+  it("creates a pg Pool using Cloud SQL Connector mTLS stream and closes connector on db.close() or init error", async () => {
+    process.env.VERCEL = "1";
+    process.env.GCS_CLIENT_EMAIL =
+      "cloudsql-sa@justiceamplified.iam.gserviceaccount.com";
+    process.env.GCS_PROJECT_NUMBER = "271443362257";
+    process.env.GCP_WORKLOAD_IDENTITY_POOL_ID = "vercel-pool";
+    process.env.GCP_WORKLOAD_IDENTITY_PROVIDER_ID = "vercel-pool";
+
+    const fakeStream = () => ({}) as never;
+    connectorMocks.getOptions.mockResolvedValueOnce({ stream: fakeStream });
+
+    const client = await createPostgresClient({
+      instanceConnectionName: "justiceamplified:us-central1:main-pg",
+      connectionString: "postgresql://postgres:secret%5C@ignored:5432/appdb",
+    });
+
+    expect(client.dialect).toBe("postgres");
+    expect(client.isRemote).toBe(true);
+    expect(connectorMocks.connectorInitArgs).toHaveLength(1);
+    expect(
+      (connectorMocks.connectorInitArgs[0] as { auth?: unknown }).auth
+    ).toBeInstanceOf(BaseExternalAccountClient);
+    expect(connectorMocks.getOptions).toHaveBeenCalledWith({
+      instanceConnectionName: "justiceamplified:us-central1:main-pg",
+      ipType: "PUBLIC",
+      authType: "PASSWORD",
+    });
+    expect(connectorMocks.poolInitArgs[0]).toMatchObject({
+      stream: fakeStream,
+      user: "postgres",
+      password: "secret\\",
+      database: "appdb",
+      max: 5,
+    });
+    expect(
+      (connectorMocks.poolInitArgs[0] as Record<string, unknown>).ssl
+    ).toBeUndefined();
+
+    await client.get("SELECT 1");
+    expect(connectorMocks.poolQuery).toHaveBeenCalledTimes(1);
+
+    await client.close();
+    expect(connectorMocks.poolEnd).toHaveBeenCalledTimes(1);
+    expect(connectorMocks.close).toHaveBeenCalledTimes(1);
+
+    connectorMocks.getOptions.mockRejectedValueOnce(new Error("IAM denied"));
+    await expect(
+      createPostgresClient({
+        instanceConnectionName: "justiceamplified:us-central1:main-pg",
+        user: "postgres",
+        password: "secret",
+      })
+    ).rejects.toThrow("IAM denied");
+    expect(connectorMocks.close).toHaveBeenCalledTimes(2);
   });
 });

@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
     "pdfjs-dist",
     "mammoth",
     "@google-cloud/storage",
+    "@google-cloud/cloud-sql-connector",
     "google-auth-library",
     "@vercel/oidc",
   ],

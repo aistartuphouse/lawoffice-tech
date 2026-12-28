@@ -38,7 +38,7 @@ export function AttorneyPreview({ isSignedIn }: { isSignedIn: boolean }) {
             <span />
             <span />
           </button>
-          <Link className="brand" href="/" title="Back to JusticeAmplified.com">
+          <Link className="brand" href="/" title="Back to lawoffice.tech">
             <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
               <path d="M16 3v22" stroke="#087CFF" strokeWidth="2" />
               <path d="M6 8h20" stroke="#087CFF" strokeWidth="2" />
@@ -47,7 +47,7 @@ export function AttorneyPreview({ isSignedIn }: { isSignedIn: boolean }) {
               <path d="M11 28h10" stroke="#C9A45C" strokeWidth="2" />
             </svg>
             <span className="brand-word">
-              Justice<span>Amplified</span>
+              LawOffice<span>.tech</span>
             </span>
           </Link>
           <span className="pro-tag">PRO</span>
@@ -81,7 +81,7 @@ export function AttorneyPreview({ isSignedIn }: { isSignedIn: boolean }) {
           <button type="button" className={`nav-item${view === "messages" ? " active" : ""}`} onClick={() => go("messages")}>Messages <span className="n">2</span></button>
           <div className="sidebar-foot">
             Independent attorneys. Engagements under your own terms, conflicts process, and professional rules.{" "}
-            <Link href="/#legal">Disclosures</Link> · <Link href="/">justiceamplified.com</Link>
+            <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link> · <Link href="/#legal">Disclosures</Link> · <Link href="/">lawoffice.tech</Link>
           </div>
         </nav>
 
@@ -133,7 +133,7 @@ export function AttorneyPreview({ isSignedIn }: { isSignedIn: boolean }) {
                   </div>
                 </div>
               </div>
-              <p className="foot-note">Justice Amplified Pro provides client-preparation technology. You remain the lawyer: engagements form only under your own terms after your own conflicts process. AI-generated summaries and issue flags are drafting aids to verify, never a substitute for professional judgment.</p>
+              <p className="foot-note">lawoffice.tech Pro provides client-preparation technology. You remain the lawyer: engagements form only under your own terms after your own conflicts process. AI-generated summaries and issue flags are drafting aids to verify, never a substitute for professional judgment.</p>
             </section>
           )}
 

@@ -167,7 +167,7 @@ function buildChatPrompt(params: {
         )}\nSteps: ${matter.legalPlan.steps.map((s) => clean(s.title)).join("; ")}\n`
       : "";
 
-  return `You are the Justice Amplified Case Assistant helping a ${
+  return `You are the lawoffice.tech Case Assistant helping a ${
     userRole === "client" ? "client" : "legal team member"
   } understand their case records, deadlines, next legal steps, and uploaded evidence for matter "${clean(
     matter.title

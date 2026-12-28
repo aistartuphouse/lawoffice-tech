@@ -700,6 +700,10 @@
   line-height: 1.5;
 }
 
+.ja-marketing .rung-note + .rung-note {
+  margin-top: 4px;
+}
+
 /* ---------- Versus ---------- */
 .ja-marketing .versus {
   margin-top: 64px;
