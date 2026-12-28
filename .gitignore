@@ -9,10 +9,20 @@ dist/
 build/
 .vercel/
 *.tsbuildinfo
+next-env.d.ts
+
+# Local data
+data/
+data-demo/
+data-e2e/
+*.db
+*.db-shm
+*.db-wal
 
 # Test & automation artifacts
 coverage/
 playwright-report/
+blob-report/
 test-results/
 
 # Logs
@@ -23,13 +33,19 @@ pnpm-debug.log*
 *.log
 
 # Environment & local secrets
-.env
-.env.local
-.env.*.local
+.env*
+!.env.example
+*.pem
+*.key
+*service-account*.json
 
 # OS & editor files
+.claude/settings.local.json
 .DS_Store
 Thumbs.db
 Desktop.ini
 *.swp
 *.swo
+
+# Design notes and screenshots
+docs/
