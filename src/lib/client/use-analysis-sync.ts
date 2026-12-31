@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { MatterWorkspace } from "@/lib/domain/types";
+import type { MatterWorkspace, TimelineEntry } from "@/lib/domain/types";
 
 /**
  * Keeps an open case current while its files are being read, and nudges the
@@ -84,7 +84,7 @@ export async function sendCaseChange(
   method: "POST" | "PATCH" | "DELETE",
   body: unknown,
   failure: string
-): Promise<{ workspace?: MatterWorkspace; error?: string }> {
+): Promise<{ workspace?: MatterWorkspace; error?: string; entry?: TimelineEntry }> {
   try {
     const res = await fetch(url, {
       method,
@@ -94,10 +94,12 @@ export async function sendCaseChange(
     const data = (await res.json().catch(() => ({}))) as {
       workspace?: MatterWorkspace;
       error?: string;
+      entry?: TimelineEntry;
     };
     if (res.ok) return { workspace: data.workspace };
     if (res.status >= 500) return { error: failure };
-    return { error: data.error || failure };
+    // What an edit ran into, when someone else got there first.
+    return { error: data.error || failure, entry: data.entry };
   } catch {
     return { error: `${failure.replace(/ Please try again\.$/, "")} Check your connection and try again.` };
   }

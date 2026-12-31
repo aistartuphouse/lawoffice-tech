@@ -115,22 +115,11 @@
   line-height: 20px;
 }
 
-.lot-auth-social p {
-  display: flex;
+.lot-auth-social hr {
   grid-column: 1 / -1;
-  align-items: center;
-  gap: 14px;
-  margin-top: 8px;
-  color: var(--ja-muted);
-  font-size: 15px;
-}
-
-.lot-auth-social p::before,
-.lot-auth-social p::after {
-  flex: 1;
-  height: 1px;
-  background: var(--ja-line);
-  content: "";
+  margin: 12px 0 4px;
+  border: 0;
+  border-top: 1px solid var(--ja-line);
 }
 
 .lot-auth-password {
@@ -152,6 +141,34 @@
   color: var(--ja-muted);
 }
 
+.lot-auth-forgot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 20px;
+  margin: -14px 0 -8px;
+}
+
+.lot-auth-forgot button {
+  min-height: 44px;
+  color: var(--ja-cyan);
+  font-size: 15px;
+}
+
+.lot-auth-forgot button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lot-auth-tips {
+  display: grid;
+  gap: 12px;
+  padding-left: 20px;
+  color: var(--ja-muted);
+  font-size: 15.5px;
+  list-style: disc;
+}
+
 .lot-auth-note {
   color: var(--ja-muted);
   font-size: 15px;
@@ -165,12 +182,12 @@
   margin-top: 8px;
 }
 
-.lot-auth-note :is(a, button),
+:is(.lot-auth-note, .lot-auth-tips) :is(a, button),
 .lot-auth-start {
   color: var(--ja-cyan);
 }
 
-.lot-auth-note :is(a, button) {
+:is(.lot-auth-note, .lot-auth-tips) :is(a, button) {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

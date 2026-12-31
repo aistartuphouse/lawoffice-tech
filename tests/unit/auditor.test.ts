@@ -17,8 +17,9 @@ import {
   reanalyzeMatter,
   runMatterAnalysisSlice,
 } from "@/lib/pipeline/run-pipeline";
+import { readClaudeRequest, sendClaude } from "../helpers/claude-mock";
 
-describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP client)", () => {
+describe("Pure AI Document Scan & Analysis Pipeline (via a local Claude API server)", () => {
   let tmpDir: string;
   let server: http.Server;
   let baseUrl: string;
@@ -38,27 +39,14 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
     scanHits = 0;
     analysisHits = 0;
 
-    // Spin up local OpenAI Responses API server to test real SDK HTTP integration
+    // A local stand-in for the Claude API, so the real SDK is exercised.
     server = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", () => {
-        const bodyRaw = Buffer.concat(chunks).toString("utf8");
-        const body = JSON.parse(bodyRaw || "{}");
-        const allInputs = Array.isArray(body?.input) ? body.input : [];
-        const userMsg = allInputs.find((m: { role?: string }) => m.role === "user") || allInputs[0];
-        const userContent = userMsg?.content;
-        const promptText = Array.isArray(userContent)
-          ? userContent.map((c: { text?: string }) => c.text || "").join("\n")
-          : String(userContent || "");
-
-        const hasPdfFile =
-          Array.isArray(userContent) &&
-          userContent.some(
-            (c: { type?: string; file_data?: string }) =>
-              c.type === "input_file" &&
-              String(c.file_data || "").startsWith("data:application/pdf;base64,")
-          );
+        const { prompt: promptText, hasPdf: hasPdfFile } = readClaudeRequest(
+          Buffer.concat(chunks).toString("utf8")
+        );
         if (hasPdfFile) capturedPdfInputs++;
 
         let jsonOutput: unknown;
@@ -243,25 +231,7 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
           };
         }
 
-        const payload = {
-          id: "resp_test",
-          object: "response",
-          output_text: JSON.stringify(jsonOutput),
-          output: [
-            {
-              type: "message",
-              role: "assistant",
-              content: [
-                {
-                  type: "output_text",
-                  text: JSON.stringify(jsonOutput),
-                },
-              ],
-            },
-          ],
-        };
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(payload));
+        sendClaude(res, jsonOutput);
       });
     });
 
@@ -269,17 +239,17 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
       server.listen(0, "127.0.0.1", () => resolve());
     });
     const addr = server.address() as { port: number };
-    baseUrl = `http://127.0.0.1:${addr.port}/v1`;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
 
-    process.env.AI_PROVIDER = "openai";
-    process.env.OPENAI_API_KEY = "test-openai-key";
-    process.env.OPENAI_BASE_URL = baseUrl;
+    process.env.AI_PROVIDER = "anthropic";
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    process.env.ANTHROPIC_BASE_URL = baseUrl;
     await resetDbConnectionForTests();
   });
 
   afterEach(async () => {
-    delete process.env.OPENAI_BASE_URL;
-    delete process.env.OPENAI_API_KEY;
+    delete process.env.ANTHROPIC_BASE_URL;
+    delete process.env.ANTHROPIC_API_KEY;
     delete process.env.AI_PROVIDER;
     await resetDbConnectionForTests();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -302,7 +272,7 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
       urgency: "normal",
       conflictStatus: "clear",
       engagementAcknowledged: true,
-      extractionProvider: "openai",
+      extractionProvider: "anthropic",
       isSample: false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -325,7 +295,7 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
 
     expect(ws).toBeTruthy();
     expect(capturedPdfInputs).toBe(1);
-    expect(ws!.matter.extractionProvider).toBe("openai");
+    expect(ws!.matter.extractionProvider).toBe("anthropic");
     expect(ws!.matter.governingLaw).toBe("California");
     expect(ws!.matter.curePeriodDays).toBe(15);
     expect(ws!.matter.liabilityCapCents).toBe(5000000);
@@ -379,7 +349,7 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
       role: "plaintiff",
       source: "ai",
       confidence: "high",
-      provider: "openai",
+      provider: "anthropic",
     });
     expect(ws!.matter.clientRole!.evidence).toHaveLength(1);
     expect(ws!.matter.clientRole!.evidence[0].documentName).toBe("Ledger.csv");
@@ -461,7 +431,7 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
       urgency: "normal",
       conflictStatus: "clear",
       engagementAcknowledged: true,
-      extractionProvider: "openai",
+      extractionProvider: "anthropic",
       isSample: false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -500,7 +470,7 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
       urgency: "normal",
       conflictStatus: "clear",
       engagementAcknowledged: true,
-      extractionProvider: "openai",
+      extractionProvider: "anthropic",
       isSample: false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -569,13 +539,7 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
       const chunks: Buffer[] = [];
       req.on("data", (c) => chunks.push(c));
       req.on("end", async () => {
-        const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
-        const allInputs = Array.isArray(body?.input) ? body.input : [];
-        const userMsg = allInputs.find((m: { role?: string }) => m.role === "user") || allInputs[0];
-        const userContent = userMsg?.content;
-        const promptText = Array.isArray(userContent)
-          ? userContent.map((c: { text?: string }) => c.text || "").join("\n")
-          : String(userContent || "");
+        const { prompt: promptText } = readClaudeRequest(Buffer.concat(chunks).toString("utf8"));
 
         let jsonOutput: unknown;
         const spanMatch = promptText.match(/original document pages (\d+) through (\d+)/);
@@ -639,21 +603,7 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
           };
         }
 
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            id: "resp_chunk_test",
-            object: "response",
-            output_text: JSON.stringify(jsonOutput),
-            output: [
-              {
-                type: "message",
-                role: "assistant",
-                content: [{ type: "output_text", text: JSON.stringify(jsonOutput) }],
-              },
-            ],
-          })
-        );
+        sendClaude(res, jsonOutput);
       });
     });
 
@@ -681,7 +631,7 @@ describe("Pure AI Document Scan & Analysis Pipeline (via OpenAI Responses HTTP c
       urgency: "normal",
       conflictStatus: "clear",
       engagementAcknowledged: true,
-      extractionProvider: "openai",
+      extractionProvider: "anthropic",
       isSample: false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),

@@ -113,6 +113,7 @@ describe("attorney table pages", () => {
 describe("attorney screen addresses", () => {
   it("round-trips every screen", () => {
     const routes: AttorneyRoute[] = [
+      { view: "cases" },
       { view: "clients" },
       { view: "client", clientId: "u&1" },
       { view: "case", matterId: "m1" },
@@ -122,19 +123,16 @@ describe("attorney screen addresses", () => {
       const { searchParams } = new URL(attorneyHref(route), "http://x");
       expect(parseAttorneyRoute(searchParams)).toEqual(route);
     }
-    // Links to the old case queues lead to the client list.
-    expect(parseAttorneyRoute(new URLSearchParams("cases=urgent"))).toEqual({ view: "clients" });
+    // Links to the old case queues lead to the homepage.
+    expect(parseAttorneyRoute(new URLSearchParams("cases=urgent"))).toEqual({ view: "cases" });
   });
 
   it("goes back from a case to a list that contains it", () => {
     const shared = item("1", [leo, maya]);
     const fromMaya: AttorneyRoute = { view: "client", clientId: "u-maya" };
     expect(caseListRoute(shared, fromMaya)).toEqual(fromMaya);
-    // Switched to another client's case since: go to that client instead.
-    expect(caseListRoute(item("2", [leo]), fromMaya)).toEqual({
-      view: "client",
-      clientId: "u-leo",
-    });
-    expect(caseListRoute(item("3", []))).toEqual({ view: "clients" });
+    // Switched to another client's case since: go to the homepage, which has them all.
+    expect(caseListRoute(item("2", [leo]), fromMaya)).toEqual({ view: "cases" });
+    expect(caseListRoute(item("3", []))).toEqual({ view: "cases" });
   });
 });

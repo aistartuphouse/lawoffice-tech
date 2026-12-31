@@ -11,10 +11,11 @@ import {
   TodoPanel,
   type DeliveredDocument,
 } from "@/components/client/CasePanels";
+import { LikelihoodPanel } from "@/components/client/LikelihoodPanel";
 import { HireAttorneyDialog } from "@/components/client/HireAttorneyDialog";
 import { ShareCaseDialog } from "@/components/client/ShareCaseDialog";
 import type { CaseCommand } from "@/lib/client/case-command";
-import { caseReference, formatUpdated } from "@/lib/client/case-overview";
+import { formatUpdated } from "@/lib/client/case-overview";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import { getClientStageDisplay, getClientStageTone } from "@/lib/domain/client-stage-labels";
 import type { MatterWorkspace, UserPreferences } from "@/lib/domain/types";
@@ -22,10 +23,13 @@ import { SUMMARY_ID, useCasePage } from "./useCasePage";
 
 interface ClientWorkspaceProps {
   workspace: MatterWorkspace;
+  /** The link to the list of cases. */
+  back?: React.ReactNode;
   currentUserId: string;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
   command?: CaseCommand | null;
-  onAskSteve: (refId?: string) => void;
+  /** About one item, or with a question to ask him. */
+  onAskSteve: (refId?: string, question?: string) => void;
   preferences?: UserPreferences;
   onUpdatePreferences?: (patch: Partial<UserPreferences>) => void;
   /** An administrator looking at this case the way the client sees it. */
@@ -35,6 +39,7 @@ interface ClientWorkspaceProps {
 /** One page for the whole case: what is known, the proof, and what comes next. */
 export function ClientWorkspace({
   workspace,
+  back,
   currentUserId,
   onWorkspaceUpdated,
   command,
@@ -93,14 +98,16 @@ export function ClientWorkspace({
     <div className={`cw${page.layout}`} {...page.dropArea}>
       <div className="cw-status">
         <p>
+          {back}
           {stage && (
             <span className={`cp-status ${getClientStageTone(matter.stage)}`}>
               <i aria-hidden="true" />
               {stage.label}
             </span>
           )}
-          <span>{caseReference(matter)}</span>
-          <span>{formatUpdated(matter.updatedAt)}</span>
+          {matter.docketNumber && <span>Docket {matter.docketNumber}</span>}
+          {/* With a link back, the header names the case and says this. */}
+          {!back && <span>{formatUpdated(matter.updatedAt)}</span>}
         </p>
         {!readOnly && (
           <div>
@@ -159,6 +166,10 @@ export function ClientWorkspace({
             onViewPdf={() => openDocument(SUMMARY_ID)}
           />
           <StrengthPanel workspace={workspace} />
+          <LikelihoodPanel
+            workspace={workspace}
+            onAskSteve={readOnly ? undefined : (question) => onAskSteve(undefined, question)}
+          />
           <TodoPanel
             workspace={workspace}
             audience="client"
@@ -200,7 +211,7 @@ export function ClientWorkspace({
         preferences={preferences}
         onUpdatePreferences={onUpdatePreferences}
         onInspectAnchor={inspect}
-        onUpload={(workItemId) => chooseFiles({ workItemId })}
+        onUpload={(requestKey) => chooseFiles({ requestKey })}
         onAskSteve={onAskSteve}
         onWorkspaceUpdated={apply}
       />
@@ -210,6 +221,7 @@ export function ClientWorkspace({
           workspace={workspace}
           audience="client"
           delivered={delivered}
+          userId={currentUserId}
           readOnly={readOnly}
           uploading={uploading}
           justAdded={page.justAdded}

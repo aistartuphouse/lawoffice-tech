@@ -12,7 +12,7 @@ import type {
 import { Dialog } from "@/components/ui/Dialog";
 import { HireAttorneyDialog } from "@/components/client/HireAttorneyDialog";
 import { ATTORNEY_TAB_OPTIONS, THEMES } from "@/lib/auth/preferences";
-import { PRICING_NOTE, formatPlanPrice, getPlan } from "@/lib/billing/plans";
+import { ENGAGEMENT_NOTE, PRICING_NOTE, formatPlanPrice, type AccountLevel, type PlanTerms } from "@/lib/billing/plans";
 import { resizeAvatar } from "@/lib/client/avatar";
 import {
   addressProblem,
@@ -398,7 +398,6 @@ export function SettingsDialog({
                   id="cp-address-2"
                   maxLength={100}
                   autoComplete="address-line2"
-                  placeholder="Apartment, suite or unit"
                   value={details.address.line2}
                   onChange={(e) => setAddress("line2", e.target.value)}
                   className="lot-input"
@@ -698,14 +697,19 @@ function AvatarField({
 
 interface Billing {
   checkoutReady: boolean;
+  /** The level an administrator set. */
+  given?: AccountLevel;
   subscription?: {
     planId: string;
+    /** As agreed when it was bought. */
+    terms?: PlanTerms;
+    paymentStatus?: "paid" | "failed" | "action_required";
     status: string;
     currentPeriodEnd?: string;
     cancelAtPeriodEnd: boolean;
     canManage: boolean;
   };
-  requests: Array<{ id: string; planId: string; priceCents: number; status: string; createdAt: string }>;
+  requests: Array<{ id: string; name: string; priceCents: number; status: string; createdAt: string }>;
 }
 
 const REQUEST_STATUS: Record<string, string> = {
@@ -749,7 +753,7 @@ function BillingSection() {
   }
 
   const sub = billing?.subscription;
-  const plan = getPlan(sub?.planId);
+  const plan = sub?.terms;
   const live = Boolean(sub && sub.status !== "canceled" && sub.status !== "incomplete_expired");
   return (
     <section id="billing" aria-labelledby="cp-settings-billing">
@@ -767,10 +771,18 @@ function BillingSection() {
         </p>
       ) : (
         <>
+          {billing.given && (
+            <p>
+              Your level is <strong>{billing.given.name}</strong>. Your legal team set it, and it doesn&rsquo;t change
+              what you pay.
+            </p>
+          )}
           {live && plan ? (
             <p>
               <strong>{plan.name}</strong>, {formatPlanPrice(plan)} per month.{" "}
-              {sub!.status === "past_due" || sub!.status === "unpaid"
+              {sub!.paymentStatus === "action_required"
+                ? "Your bank wants you to approve the last payment. Open billing to finish it."
+                : sub!.status === "past_due" || sub!.status === "unpaid" || sub!.paymentStatus === "failed"
                 ? "Your last payment didn't go through. Please update your payment method."
                 : sub!.currentPeriodEnd &&
                   (sub!.cancelAtPeriodEnd
@@ -779,6 +791,19 @@ function BillingSection() {
             </p>
           ) : (
             <p className="cp-quiet">You don&rsquo;t have a paid plan. {PRICING_NOTE}</p>
+          )}
+          {live && plan && (
+            <details>
+              <summary>What your plan covers</summary>
+              <p>{plan.summary}</p>
+              <ul>
+                {plan.included.map((i) => (
+                  <li key={i}>{i}</li>
+                ))}
+              </ul>
+              {plan.notIncluded && <p>{plan.notIncluded}</p>}
+              <p>{ENGAGEMENT_NOTE}</p>
+            </details>
           )}
           {live && sub!.canManage ? (
             <button
@@ -807,7 +832,7 @@ function BillingSection() {
               <ul className="set-list">
                 {billing.requests.map((r) => (
                   <li key={r.id}>
-                    <span>{getPlan(r.planId)?.name ?? "Service"}</span>
+                    <span>{r.name}</span>
                     <span>{formatTimestampDay(r.createdAt)}</span>
                     <span>${r.priceCents / 100}</span>
                     <span>{REQUEST_STATUS[r.status] ?? r.status}</span>

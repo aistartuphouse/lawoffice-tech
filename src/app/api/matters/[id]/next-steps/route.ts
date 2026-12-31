@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { requireMatterAccess } from "@/lib/auth/api-guard";
 import {
   addAuditEvent,
+  getMatter,
   getMatterWorkspaceForUser,
   updateMatterFields,
 } from "@/lib/domain/db";
 import { resolveEffectiveProvider } from "@/lib/domain/runtime-config";
 import { publicErrorMessage } from "@/lib/errors";
-import { resolveClientNextSteps } from "@/lib/pipeline/client-steps";
-import { generateAiClientNextSteps } from "@/lib/pipeline/extractor";
+import { needsUpload, resolveClientNextSteps, resolveFirmSteps } from "@/lib/pipeline/client-steps";
+import { refreshSuggestions } from "@/lib/pipeline/suggestions";
 
 export const maxDuration = 300;
 
@@ -30,30 +31,20 @@ export async function POST(
     return NextResponse.json(
       {
         error:
-          "No live AI provider is configured. Set an AI API key to generate AI-recommended next legal steps.",
+          "Steve can't work out new steps right now because the AI service isn't available. The current list still stands.",
       },
-      { status: 400 }
+      { status: 503 }
     );
   }
 
   try {
-    const completedTitles = new Set(
-      (workspace.matter.clientNextSteps || [])
-        .filter((s) => s.completed)
-        .map((s) => s.title.toLowerCase().trim())
-    );
-    const aiSteps = await generateAiClientNextSteps(workspace, provider);
-    const merged = aiSteps.map((s) => ({
-      ...s,
-      completed: completedTitles.has(s.title.toLowerCase().trim()),
-    }));
-
-    await updateMatterFields(id, { clientNextSteps: merged });
+    const steps = await refreshSuggestions(id, provider);
+    if (!steps) return NextResponse.json({ error: "Matter not found" }, { status: 404 });
     await addAuditEvent(
       id,
       guard.user.role === "client" ? "client" : "ai_pipeline",
       "AI_NEXT_STEPS_GENERATED",
-      `AI (${provider}) generated ${merged.length} tailored next legal step(s), requested by ${guard.user.fullName}.`
+      `AI (${provider}) generated ${steps.length} tailored next legal step(s), requested by ${guard.user.fullName}.`
     );
 
     return NextResponse.json({
@@ -94,14 +85,26 @@ export async function PATCH(
     return NextResponse.json({ error: "stepId is required." }, { status: 400 });
   }
 
-  const currentSteps = resolveClientNextSteps(workspace);
+  const currentSteps = [
+    ...resolveClientNextSteps(workspace),
+    ...(guard.user.role === "client" ? [] : resolveFirmSteps(workspace)),
+  ];
   const found = currentSteps.some((s) => s.id === stepId);
   if (!found) {
     return NextResponse.json({ error: "Next step not found." }, { status: 404 });
   }
 
-  const nextSteps = currentSteps.map((s) =>
-    s.id === stepId ? { ...s, completed } : s
+  const step = currentSteps.find((s) => s.id === stepId)!;
+  if (guard.user.role === "client" && needsUpload(step)) {
+    return NextResponse.json(
+      { error: "This is done once the record is uploaded. Upload it here, or ask your legal team if you don't have it." },
+      { status: 409 }
+    );
+  }
+  // Changes the saved list itself: what is on screen has been checked and trimmed.
+  const saved = (await getMatter(id))?.clientNextSteps;
+  const nextSteps = (saved?.length ? saved : [...currentSteps, ...resolveFirmSteps(workspace)]).map(
+    ({ uploads: _uploads, ...s }) => (s.id === stepId ? { ...s, completed } : s)
   );
 
   await updateMatterFields(id, { clientNextSteps: nextSteps });

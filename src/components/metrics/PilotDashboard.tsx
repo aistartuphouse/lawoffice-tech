@@ -44,7 +44,7 @@ export function PilotDashboard({ queue, onSelectMatter }: PilotDashboardProps) {
     <div className="space-y-5">
       <div className="lot-view-head">
         <div>
-          <h2 className="lot-view-title">Pilot telemetry.</h2>
+          <h2 className="cp-section-title">Quality and timing</h2>
           <p className="lot-view-sub">
             Human review time, quote-grounding verification rates, and caught AI issues.
           </p>

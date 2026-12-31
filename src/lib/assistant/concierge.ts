@@ -1,6 +1,6 @@
 import { asksForFile } from "./file-request";
 import { askLegalAi } from "@/lib/ai/gateway";
-import { PLANS, PRICING_NOTE, formatPlanPrice } from "@/lib/billing/plans";
+import { ENGAGEMENT_NOTE, PLANS, PRICING_NOTE, SELF_HELP, formatPlanPrice } from "@/lib/billing/plans";
 import { getSiteContact } from "@/lib/config/site";
 import { listSupportRequests } from "@/lib/domain/account-services";
 import { listDirectoryUsers, listUserCases } from "@/lib/domain/admin-users";
@@ -57,7 +57,7 @@ async function adminLookup(user: UserAccount, message: string): Promise<Concierg
       links: [
         ...page.cases.map((c) => ({
           label: c.title,
-          detail: c.caseNumber,
+          detail: c.docketNumber,
           href: adminHref({ view: "case", matterId: c.id, userId: person.id }),
         })),
         { label: `Open ${person.fullName}'s profile`, href: adminHref({ view: "user", userId: person.id }) },
@@ -129,7 +129,7 @@ async function caseLookup(user: UserAccount, message: string): Promise<Concierge
     .filter((w) => w.length > 2 && !/^(the|and|for|with|cases?|matters?|clients?|find|show|open|list|all|what|are|have|which|where|how|many|does|start|new)$/.test(w));
   const named = words.length
     ? queue.filter((q) => {
-        const hay = [q.matter.title, q.matter.clientName, q.matter.caseNumber, ...(q.clients ?? []).map((c) => c.fullName)]
+        const hay = [q.matter.title, q.matter.clientName, q.matter.docketNumber, ...(q.clients ?? []).map((c) => c.fullName)]
           .join(" ")
           .toLowerCase();
         return words.every((w) => hay.includes(w));
@@ -143,14 +143,17 @@ async function caseLookup(user: UserAccount, message: string): Promise<Concierge
       : `You have ${named.length === 1 ? "1 case" : `${named.length} cases`}.`,
     links: named.slice(0, 8).map((q) => ({
       label: q.matter.title,
-      detail: q.matter.caseNumber,
+      detail: q.matter.docketNumber,
       href: caseHref(q.matter.id),
     })),
   };
 }
 
 function priceList(): string {
-  return PLANS.map((p) => `${p.name}: ${formatPlanPrice(p)} per month. ${p.summary}`).join("\n");
+  return [
+    `Level 1, ${SELF_HELP.name}: ${SELF_HELP.price}. ${SELF_HELP.note}`,
+    ...PLANS.map((p) => `Level ${p.level}, ${p.name}: ${formatPlanPrice(p)} per month. ${p.summary}`),
+  ].join("\n");
 }
 
 function knownAnswer(user: UserAccount | null, message: string): ConciergeReply | null {
@@ -167,7 +170,7 @@ function knownAnswer(user: UserAccount | null, message: string): ConciergeReply 
   }
   if (/\b(price|prices|pricing|cost|costs|fee|fees|plan|plans|how much|hire|lawyer|attorney)\b/.test(q) && !/cases?|clients?/.test(q)) {
     return {
-      text: `${priceList()}\n\n${PRICING_NOTE}\nNothing is charged, and no attorney is contacted, until you choose a service and confirm it.`,
+      text: `${priceList()}\n\n${PRICING_NOTE}\n${ENGAGEMENT_NOTE}\nNothing is charged, and no attorney is contacted, until you choose a service and confirm it.`,
       links: [{ label: "See pricing", href: "/#pricing" }],
     };
   }
@@ -187,7 +190,9 @@ function knownAnswer(user: UserAccount | null, message: string): ConciergeReply 
     return {
       text: user
         ? "Open the menu under your picture at the top right and choose Account Settings. Your name, email, address, phone, password and billing are there."
-        : "Sign in first, then open Account Settings from the menu under your picture.",
+        : /\b(forgot|forgotten|lost|reset|remember)\b/.test(q)
+          ? "On the sign-in page, choose Forgot password or Forgot email under the sign-in button."
+          : "Sign in first, then open Account Settings from the menu under your picture.",
       links: user ? [] : [{ label: "Sign in", href: "/login" }],
     };
   }

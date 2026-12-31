@@ -57,6 +57,14 @@ export async function confirmSuperAction(
   return { reason: why };
 }
 
+/**
+ * Accounts of people who work here belong to the owners. Until the first owner
+ * is granted on the server, any administrator can set the firm up.
+ */
+export async function mayManageFirmAccounts(user: UserAccount): Promise<boolean> {
+  return user.role === "admin" && (Boolean(user.isSuperAdmin) || (await countSuperAdmins()) === 0);
+}
+
 export async function countSuperAdmins(): Promise<number> {
   const db = await getDb();
   const row = await db.get(

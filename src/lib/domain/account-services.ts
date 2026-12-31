@@ -1,3 +1,4 @@
+import { asLevel, type PlanTerms, type ServiceLevel } from "@/lib/billing/plans";
 import crypto from "node:crypto";
 import { getDb } from "./db";
 
@@ -56,23 +57,37 @@ export interface SupportRequest {
   topic: string;
   message: string;
   status: "open" | "closed";
+  /** Whether the email to the support address went out. */
+  delivery: "sent" | "off" | "failed" | "not_sent";
   createdAt: string;
 }
 
 export async function insertSupportRequest(
   r: Pick<SupportRequest, "userId" | "name" | "email" | "topic" | "message">
-): Promise<void> {
+): Promise<string> {
   const db = await getDb();
+  const id = crypto.randomUUID();
   await db.run(
     `INSERT INTO support_requests (id, user_id, name, email, topic, message, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, 'open', ?)`,
-    crypto.randomUUID(),
+    id,
     r.userId ?? null,
     r.name,
     r.email,
     r.topic,
     r.message,
     new Date().toISOString()
+  );
+  return id;
+}
+
+export async function setSupportDelivery(id: string, status: "sent" | "off" | "failed", error?: string): Promise<void> {
+  const db = await getDb();
+  await db.run(
+    "UPDATE support_requests SET delivery_status = ?, delivery_error = ? WHERE id = ?",
+    status,
+    error ?? null,
+    id
   );
 }
 
@@ -90,6 +105,7 @@ export async function listSupportRequests(limit = 100): Promise<SupportRequest[]
     topic: String(r.topic),
     message: String(r.message),
     status: r.status === "closed" ? "closed" : "open",
+    delivery: String(r.delivery_status ?? "not_sent") as SupportRequest["delivery"],
     createdAt: String(r.created_at),
   }));
 }
@@ -121,6 +137,8 @@ export interface ServiceRequest {
   planId: string;
   priceCents: number;
   status: ServiceRequestStatus;
+  /** What was shown when they asked for it. */
+  terms?: PlanTerms;
   createdAt: string;
   clientName?: string;
   clientEmail?: string;
@@ -133,15 +151,26 @@ const mapServiceRequest = (r: Record<string, unknown>): ServiceRequest => ({
   planId: String(r.plan_id),
   priceCents: Number(r.price_cents),
   status: String(r.status) as ServiceRequestStatus,
+  terms: r.terms_json ? (JSON.parse(String(r.terms_json)) as PlanTerms) : undefined,
   createdAt: String(r.created_at),
   clientName: r.full_name ? String(r.full_name) : undefined,
   clientEmail: r.email ? String(r.email) : undefined,
 });
 
 export async function insertServiceRequest(
-  r: Pick<ServiceRequest, "userId" | "matterId" | "planId" | "priceCents">
+  r: Pick<ServiceRequest, "userId" | "matterId" | "planId" | "priceCents" | "terms">
 ): Promise<ServiceRequest> {
   const db = await getDb();
+  // Pressing the button twice, or coming back from the payment page, is one request.
+  const same = (await listServiceRequests(r.userId)).find(
+    (o) =>
+      (o.status === "requested" || o.status === "checkout_started") &&
+      o.planId === r.planId &&
+      o.matterId === r.matterId &&
+      o.priceCents === r.priceCents &&
+      Date.now() - Date.parse(o.createdAt) < 30 * 60_000
+  );
+  if (same) return same;
   const now = new Date().toISOString();
   const created: ServiceRequest = {
     ...r,
@@ -150,13 +179,14 @@ export async function insertServiceRequest(
     createdAt: now,
   };
   await db.run(
-    `INSERT INTO service_requests (id, user_id, matter_id, plan_id, price_cents, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'requested', ?, ?)`,
+    `INSERT INTO service_requests (id, user_id, matter_id, plan_id, price_cents, terms_json, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'requested', ?, ?)`,
     created.id,
     created.userId,
     created.matterId ?? null,
     created.planId,
     created.priceCents,
+    created.terms ? JSON.stringify(created.terms) : null,
     now,
     now
   );
@@ -191,6 +221,14 @@ export async function listServiceRequests(userId?: string): Promise<ServiceReque
   return rows.map(mapServiceRequest);
 }
 
+/** The terms shown with a request, if it was for this plan. */
+export async function getServiceTerms(requestId?: string, planId?: string): Promise<PlanTerms | undefined> {
+  if (!requestId) return undefined;
+  const db = await getDb();
+  const row = await db.get("SELECT terms_json FROM service_requests WHERE id = ? AND plan_id = ?", requestId, planId ?? "");
+  return row?.terms_json ? (JSON.parse(String(row.terms_json)) as PlanTerms) : undefined;
+}
+
 /* ---------- Subscriptions ---------- */
 
 export interface Subscription {
@@ -201,6 +239,10 @@ export interface Subscription {
   stripeSubscriptionId?: string;
   currentPeriodEnd?: string;
   cancelAtPeriodEnd: boolean;
+  /** How the last payment went, when Stripe has said. */
+  paymentStatus?: "paid" | "failed" | "action_required";
+  /** What they agreed to when they bought it. */
+  terms?: PlanTerms;
 }
 
 const mapSubscription = (r: Record<string, unknown>): Subscription => ({
@@ -213,12 +255,26 @@ const mapSubscription = (r: Record<string, unknown>): Subscription => ({
     : undefined,
   currentPeriodEnd: r.current_period_end ? String(r.current_period_end) : undefined,
   cancelAtPeriodEnd: Boolean(Number(r.cancel_at_period_end)),
+  paymentStatus: r.payment_status ? (String(r.payment_status) as Subscription["paymentStatus"]) : undefined,
+  terms: r.terms_json ? (JSON.parse(String(r.terms_json)) as PlanTerms) : undefined,
 });
 
 export async function getSubscription(userId: string): Promise<Subscription | null> {
   const db = await getDb();
   const row = await db.get("SELECT * FROM subscriptions WHERE user_id = ?", userId);
   return row ? mapSubscription(row) : null;
+}
+
+/** The level an administrator gave this account. Missing when it follows the plan they pay for. */
+export async function getGivenLevel(userId: string): Promise<ServiceLevel | undefined> {
+  const db = await getDb();
+  const row = await db.get("SELECT given_level FROM users WHERE id = ?", userId);
+  return row?.given_level ? asLevel(Number(row.given_level)) : undefined;
+}
+
+export async function setGivenLevel(userId: string, level: ServiceLevel | null): Promise<void> {
+  const db = await getDb();
+  await db.run("UPDATE users SET given_level = ? WHERE id = ?", level, userId);
 }
 
 export async function findUserByStripeCustomer(customerId: string): Promise<string | null> {
@@ -239,14 +295,14 @@ export async function saveSubscription(s: Subscription, eventAt: number): Promis
   await db.run(
     `INSERT INTO subscriptions (
        user_id, plan_id, status, stripe_customer_id, stripe_subscription_id,
-       current_period_end, cancel_at_period_end, last_event_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       current_period_end, cancel_at_period_end, terms_json, last_event_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (user_id) DO UPDATE SET
        plan_id = excluded.plan_id, status = excluded.status,
        stripe_customer_id = COALESCE(excluded.stripe_customer_id, subscriptions.stripe_customer_id),
        stripe_subscription_id = COALESCE(excluded.stripe_subscription_id, subscriptions.stripe_subscription_id),
        current_period_end = excluded.current_period_end,
-       cancel_at_period_end = excluded.cancel_at_period_end,
+       cancel_at_period_end = excluded.cancel_at_period_end, terms_json = excluded.terms_json,
        last_event_at = excluded.last_event_at, updated_at = excluded.updated_at
      WHERE excluded.last_event_at >= subscriptions.last_event_at`,
     s.userId,
@@ -256,27 +312,52 @@ export async function saveSubscription(s: Subscription, eventAt: number): Promis
     s.stripeSubscriptionId ?? null,
     s.currentPeriodEnd ?? null,
     s.cancelAtPeriodEnd ? 1 : 0,
+    s.terms ? JSON.stringify(s.terms) : null,
     eventAt,
     new Date().toISOString()
   );
 }
 
-/** False when this event was already handled: Stripe retries deliveries. */
-export async function claimBillingEvent(id: string, type: string): Promise<boolean> {
+export async function listStripeSubscriptions(userId?: string): Promise<Subscription[]> {
   const db = await getDb();
-  const res = await db.run(
+  const rows = await db.all(
+    `SELECT * FROM subscriptions WHERE stripe_subscription_id IS NOT NULL${userId ? " AND user_id = ?" : ""} ORDER BY user_id`,
+    ...(userId ? [userId] : [])
+  );
+  return rows.map(mapSubscription);
+}
+
+/** How the latest payment went. Late news about an earlier one changes nothing. */
+export async function savePaymentStatus(
+  userId: string,
+  status: NonNullable<Subscription["paymentStatus"]>,
+  eventAt: number
+): Promise<void> {
+  const db = await getDb();
+  await db.run(
+    "UPDATE subscriptions SET payment_status = ?, payment_event_at = ? WHERE user_id = ? AND payment_event_at <= ?",
+    status,
+    eventAt,
+    userId,
+    eventAt
+  );
+}
+
+/** Stripe sends the same event again until it hears that it worked. */
+export async function wasBillingEventHandled(id: string): Promise<boolean> {
+  const db = await getDb();
+  return Boolean(await db.get("SELECT 1 FROM billing_events WHERE id = ?", id));
+}
+
+export async function recordBillingEvent(id: string, type: string): Promise<void> {
+  const db = await getDb();
+  await db.run(
     `INSERT INTO billing_events (id, event_type, created_at) VALUES (?, ?, ?)
      ON CONFLICT (id) DO NOTHING`,
     id,
     type,
     new Date().toISOString()
   );
-  return Number(res.changes) > 0;
-}
-
-export async function releaseBillingEvent(id: string): Promise<void> {
-  const db = await getDb();
-  await db.run("DELETE FROM billing_events WHERE id = ?", id);
 }
 
 /** False when this exact reminder was already sent. */

@@ -67,7 +67,9 @@ export async function uploadMatterFiles(
   onProgress?: (label: string) => void,
   /** The file this upload is a newer version of. */
   replaces?: string,
-  onStep?: (step: UploadStep) => void
+  onStep?: (step: UploadStep) => void,
+  /** The request these files answer. */
+  requestKey?: string
 ): Promise<Response> {
   const totalBytes = items.reduce((sum, item) => sum + item.file.size, 0);
 
@@ -206,6 +208,7 @@ export async function uploadMatterFiles(
             skipAnalysis: !isLast,
             totalFiles: stagedFiles.length,
             replaces,
+            requestKey,
           }),
         });
         if (!lastRes.ok) {
@@ -222,6 +225,7 @@ export async function uploadMatterFiles(
     fd.append("paths", item.relativePath);
   }
   if (replaces) fd.append("replaces", replaces);
+  if (requestKey) fd.append("requestKey", requestKey);
   return fetch(`/api/matters/${matterId}/upload`, {
     method: "POST",
     body: fd,

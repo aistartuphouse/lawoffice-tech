@@ -42,6 +42,7 @@ import { POST as webhook } from "@/app/api/billing/webhook/route";
 import { PATCH as steveState, POST as steveAnswer } from "@/app/api/matters/[id]/assistant/route";
 import { POST as createDraft } from "@/app/api/matters/[id]/drafts/route";
 import { PATCH as patchDraft } from "@/app/api/matters/[id]/drafts/[draftId]/route";
+import { POST as reviewDraft } from "@/app/api/matters/[id]/drafts/[draftId]/review/route";
 import { GET as accessList } from "@/app/api/matters/[id]/access/route";
 import { GET as shareList, PATCH as shareDecide, POST as shareAsk } from "@/app/api/matters/[id]/share-requests/route";
 import { PATCH as patchWork } from "@/app/api/matters/[id]/work-items/[itemId]/route";
@@ -236,10 +237,11 @@ describe("Steve", () => {
     });
     const before = buildGuidance(await workspaceFor(client), { role: "client", state: {} });
     const notice = before.notices.find((n) => n.key.startsWith("work:"))!;
-    expect(notice.read).toBe(false);
+    expect(notice).toMatchObject({ read: false, unanswered: true });
     const res = await steveState(send("PATCH", { read: [notice] }), on({}));
     const { guidance } = (await res.json()) as { guidance: ReturnType<typeof buildGuidance> };
-    expect(guidance.notices.find((n) => n.key === notice.key)?.read).toBe(true);
+    // Reading a request is not answering it.
+    expect(guidance.notices.find((n) => n.key === notice.key)).toMatchObject({ read: false, unanswered: true });
     // It counts as new again when the situation changes.
     const changed = buildGuidance(await workspaceFor(client), {
       role: "client",
@@ -258,7 +260,7 @@ describe("Steve", () => {
       return { all: notices.map((n) => n.key), pressing: notices.filter((n) => !n.optional).map((n) => n.key) };
     };
     // His own interview question is there to answer, but it is not a to-do.
-    expect(await pressing()).toEqual({ all: ["question"], pressing: [] });
+    expect(await pressing()).toEqual({ all: ["question:what-happened"], pressing: [] });
 
     await openWorkItem({
       matterId: matter.id, kind: "questionnaire", title: "Tell us about the delivery", detail: "", status: "awaiting_client",
@@ -273,7 +275,7 @@ describe("Steve", () => {
       { ...ws, questions: [{ id: "q-1", status: "pending", question: "When did it arrive?", reason: "" }] as typeof ws.questions },
       { role: "client", state: {} }
     );
-    expect(notices.find((n) => n.key === "question")?.optional).toBe(false);
+    expect(notices.find((n) => n.key.includes("q-1"))?.optional).toBe(false);
   });
 
   it("leads with the most urgent to-do, and keeps bringing it up until it is done", async () => {
@@ -309,6 +311,14 @@ describe("Steve", () => {
     const closed = await look({ acknowledged: { [todos[0].key]: todos[0].signature } });
     expect(closed.notices.some((n) => n.key === todos[0].key)).toBe(false);
     expect(closed.todos[0].key).toBe(todos[0].key);
+
+    // A question that was skipped or paused isn't prompted again, but it still counts.
+    const asked = todos[2].key;
+    for (const state of [{ skipped: [asked] }, { paused: true }]) {
+      const later = await look(state);
+      expect(later.todos.some((n) => n.key === asked)).toBe(false);
+      expect(later.notices.some((n) => n.key === asked && n.unanswered)).toBe(true);
+    }
   });
 
   it("pauses and resumes without losing its place", async () => {
@@ -348,11 +358,20 @@ describe("requests and reviews", () => {
     // The review can't be ticked off without approving the letter itself.
     const review = (await listWorkItems(matter.id)).find((w) => w.refId === draft.id)!;
     expect((await patchWork(send("PATCH", { status: "completed" }), on({ itemId: review.id }))).status).toBe(409);
+    const { sections, citations } = (await workspaceFor(attorney)).drafts!.find((d) => d.id === draft.id)!;
+    const step = (version: number, body: object) =>
+      reviewDraft(send("POST", { version, checkedSources: citations.map((_, i) => i + 1), confirmed: { files: true, citations: true, law: true, claims: true }, note: "Checked against the paper file.", ...body }), on({ draftId: draft.id }));
+    // Close the gaps the generator marked, then have someone else verify it.
+    await patchDraft(send("PATCH", { sections: sections.map((s) => ({ ...s, body: s.body.replace(/\[[a-z ]+ to be verified\]/g, "as agreed") })) }), on({ draftId: draft.id }));
+    const { version = 1 } = (await workspaceFor(attorney)).drafts!.find((d) => d.id === draft.id)!;
+    expect((await step(version, { step: "approve" })).status).toBe(409);
+    me = await account("sam@example.com", "staff", "Sam Paralegal");
+    await grantMatterAccess(matter.id, me.id, "staff");
+    expect((await step(version, { step: "verify" })).status).toBe(200);
     me = admin;
-    const approve = () => patchDraft(send("PATCH", { status: "ready_for_submission" }), on({ draftId: draft.id }));
-    expect((await approve()).status).toBe(403);
+    expect((await step(version, { step: "approve" })).status).toBe(403);
     me = attorney;
-    expect((await approve()).status).toBe(200);
+    expect((await step(version, { step: "approve" })).status).toBe(200);
     expect(await seen()).toBe(1);
     expect((await listWorkItems(matter.id)).find((w) => w.id === review.id)?.status).toBe("completed");
 
@@ -458,7 +477,7 @@ describe("billing", () => {
 
   it("records a request without charging when payment isn't set up, and needs a clear yes", async () => {
     me = client;
-    const ask = (body: object) => checkout(send("POST", { planId: "assistance", ...body }));
+    const ask = (body: object) => checkout(send("POST", { planId: "guided", ...body }));
     expect((await ask({})).status).toBe(400);
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
@@ -476,7 +495,7 @@ describe("billing", () => {
         id, created, type: "customer.subscription.updated",
         data: {
           object: {
-            id: "sub_1", customer: "cus_1", status, metadata: { user_id: client.id, plan_id: "assistance" },
+            id: "sub_1", customer: "cus_1", status, metadata: { user_id: client.id, plan_id: "guided" },
             items: { data: [{ price: { unit_amount: amount }, current_period_end: 1_800_000_000 }] },
           },
         },
@@ -487,7 +506,7 @@ describe("billing", () => {
     expect((await event("e2", 300, "active", 39_500)).status).toBe(200);
     // An older event that arrives late changes nothing.
     await event("e3", 200, "canceled", 29_500);
-    expect(await getSubscription(client.id)).toMatchObject({ planId: "representation", status: "active" });
+    expect(await getSubscription(client.id)).toMatchObject({ planId: "attorney_assistance", status: "active" });
     expect(planOf({ id: "s", customer: "c", status: "active", metadata: { plan_id: "premier" } })).toBe("premier");
   });
 });

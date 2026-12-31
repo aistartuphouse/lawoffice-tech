@@ -77,14 +77,30 @@ test("attorney finds a client, opens their case, and comes back to the same plac
   await page.locator("#auth-password").fill(PASSWORD);
   await page.getByRole("button", { name: /Sign In to My Account/i }).click();
 
+  // Home looks like the client's, with a search and nothing else to filter by.
+  await expect(page.getByRole("heading", { name: "My Cases" })).toBeVisible();
+  await expect(page.getByText("1–8 of 15 cases")).toBeVisible();
+  await expect(page.getByTestId("case-card")).toHaveCount(8);
+  await expect(page.getByRole("heading", { name: /cases? needs? you/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(All|To review|Waiting for client|Accepted)/ })).toHaveCount(0);
+  const cases = page.getByRole("searchbox", { name: "Search by case, client or docket number" });
+  await cases.fill("maya reed case 3");
+  await expect(page.getByTestId("case-card")).toHaveCount(1);
+  await expect(page.getByTestId("case-card").getByText("Maya Reed", { exact: true })).toBeVisible();
+  await cases.fill("nothing like this");
+  await page.getByRole("button", { name: "Show all cases" }).click();
+  await page.getByRole("button", { name: "Page 2" }).click();
+  await expect(page.getByText("9–15 of 15 cases")).toBeVisible();
+  await expect(page.getByText(/Last login|Registered/)).toHaveCount(0);
+
   // One row per account, eight to a page.
+  await page.getByRole("main").getByRole("link", { name: "My Clients" }).click();
   await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
   await expect(page.getByText("1–8 of 12 clients")).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(8);
   // Alerts wait in Messages and are counted on its button until they are seen.
-  await page.getByRole("button", { name: "Messages, 2 unread" }).click();
+  await page.getByRole("button", { name: /^Messages, \d+ unread$/ }).click();
   const messages = page.getByRole("dialog", { name: "Messages" });
-  await expect(messages.getByRole("button", { name: /^New: Urgent deadline Client 01 case 1/ })).toBeVisible();
   await expect(messages.getByRole("button", { name: /^New: No client account yet Unshared case/ })).toBeVisible();
   await messages.getByRole("button", { name: "Close messages" }).click();
   await expect(page.getByRole("button", { name: "Messages", exact: true })).toBeVisible();
@@ -102,8 +118,8 @@ test("attorney finds a client, opens their case, and comes back to the same plac
   // Client information and cases.
   await expect(page).toHaveURL(/client=e2e-roster-client-11/);
   await expect(page.getByRole("heading", { name: "Maya Reed" })).toBeVisible();
-  await expect(page.getByText("Active", { exact: true })).toBeVisible();
-  await expect(page.getByText("Mar 12, 2024")).toBeVisible();
+  await expect(page.getByText("Active", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Mar 12, 2024")).toHaveCount(0);
   await expect(page.getByText("1–3 of 3 cases")).toBeVisible();
 
   await page.getByRole("link", { name: "View case: Maya Reed case 3" }).click();
@@ -128,16 +144,16 @@ test("attorney finds a client, opens their case, and comes back to the same plac
   await conversation.getByRole("button", { name: "Open case" }).click();
   await expect(conversation).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Unshared case", level: 1 })).toBeVisible();
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Attorney Tools", exact: true }).click();
   await page.getByRole("menuitem", { name: "Delete case" }).click();
   const confirm = page.getByRole("alertdialog");
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("heading", { name: "Unshared case", level: 1 })).toBeVisible();
-  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Attorney Tools", exact: true }).click();
   await page.getByRole("menuitem", { name: "Delete case" }).click();
   await confirm.getByRole("button", { name: "Delete case" }).click();
   await expect(page.getByText("Case deleted.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My Cases" })).toBeVisible();
   await page.getByRole("button", { name: /^Messages/ }).click();
   await expect(messages.getByRole("button", { name: /Client 01 case 1/ }).first()).toBeVisible();
   await expect(messages.getByText("Unshared case")).toHaveCount(0);
@@ -157,7 +173,7 @@ test("attorney starts a case for an existing client", async ({ page }) => {
   await page.locator("#auth-email").fill(ATTORNEY_EMAIL);
   await page.locator("#auth-password").fill(PASSWORD);
   await page.getByRole("button", { name: /Sign In to My Account/i }).click();
-  await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My Cases" })).toBeVisible();
 
   await page.goto(`/portal?client=${PREFIX}client-5`);
   await expect(page.getByText("1–1 of 1 case")).toBeVisible();

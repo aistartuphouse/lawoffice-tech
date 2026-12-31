@@ -61,6 +61,9 @@ export async function PATCH(
       | "entryType"
       | "suggestionStatus"
       | "attorneyResponseNote"
+      | "confirmedAt"
+      | "confirmedByUserId"
+      | "confirmedByName"
     >
   > = {};
 
@@ -109,6 +112,24 @@ export async function PATCH(
     }
   }
 
+  // Only the person who answers for the date can stand behind it.
+  const confirming = body.confirm === true || suggestionAuditAction === "DEADLINE_SUGGESTION_APPROVED";
+  const moved = patch.dueDate !== undefined && patch.dueDate !== existing.dueDate;
+  if (body.confirm === true && guard.user.role !== "attorney" && guard.user.role !== "admin") {
+    return NextResponse.json({ error: "An attorney confirms case dates." }, { status: 403 });
+  }
+  const counsel = guard.user.role === "attorney" || guard.user.role === "admin";
+  if (counsel && (confirming || moved)) {
+    patch.confirmedAt = new Date().toISOString();
+    patch.confirmedByUserId = guard.user.id;
+    patch.confirmedByName = guard.user.fullName;
+    if (body.confirm === true) suggestionAuditAction = "DEADLINE_CONFIRMED";
+  } else if (moved) {
+    patch.confirmedAt = undefined;
+    patch.confirmedByUserId = undefined;
+    patch.confirmedByName = undefined;
+  }
+
   const updated = await updateDeadline(id, deadlineId, patch);
   if (!updated) {
     return NextResponse.json({ error: "Deadline not found." }, { status: 404 });
@@ -120,8 +141,10 @@ export async function PATCH(
     suggestionAuditAction || "DEADLINE_UPDATED",
     suggestionAuditAction === "DEADLINE_SUGGESTION_APPROVED"
       ? `${guard.user.fullName} approved client-suggested deadline "${updated.title}" (${updated.dueDate}) onto the case calendar.`
+      : suggestionAuditAction === "DEADLINE_CONFIRMED"
+      ? `${guard.user.fullName} confirmed the date "${updated.title}" (${updated.dueDate}).`
       : suggestionAuditAction === "DEADLINE_SUGGESTION_DECLINED"
-      ? `${guard.user.fullName} declined client-suggested deadline "${updated.title}".`
+      ? `${guard.user.fullName} decided "${updated.title}" (${updated.dueDate}) is not a case deadline.`
       : `${guard.user.fullName} updated deadline "${updated.title}" (${updated.dueDate}${
           updated.completed ? " · completed" : ""
         }).`

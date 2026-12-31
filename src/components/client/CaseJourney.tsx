@@ -25,12 +25,16 @@ import { DeadlineCalendarTab } from "@/components/workspace/DeadlineCalendarTab"
 import { Dialog } from "@/components/ui/Dialog";
 import {
   buildTimeline,
+  dueState,
+  DUE_WORD,
   openTasks,
   undatedTasks,
   type TimelineItem,
   type TimelineTone,
 } from "@/lib/client/case-story";
-import { daysUntil, formatDay, type CaseAudience } from "@/lib/client/case-overview";
+import { daysUntil, type CaseAudience } from "@/lib/client/case-overview";
+import { URGENCY_RULE } from "@/lib/domain/urgency";
+import { describeEventDate } from "@/lib/evidence/dates";
 import { DrawnCheck, EmptyArt } from "@/components/ui/Brand";
 import { EASE_OUT, prefersLessMotion } from "@/lib/client/motion";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
@@ -101,9 +105,8 @@ function howSoon(item: TimelineItem): string | undefined {
   return days === 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`;
 }
 
-/** Something due within a week, which is worth a second look. */
-const isClose = (item: TimelineItem) =>
-  item.tone !== "event" && !item.completed && !item.past && (daysUntil(item.date) ?? 99) <= 7;
+/** A confirmed date within the week. See URGENCY_RULE. */
+const isClose = (item: TimelineItem) => !item.completed && item.standing === "urgent";
 
 /** A wave through every event, entering and leaving at mid height. */
 function wavePath(places: number[], width: number): string {
@@ -133,7 +136,8 @@ interface CaseJourneyProps {
   preferences?: UserPreferences;
   onUpdatePreferences?: (patch: Partial<UserPreferences>) => void;
   onInspectAnchor: (anchor: SourceQuoteAnchor) => void;
-  onUpload: (workItemId?: string) => void;
+  /** Asks for a file, for the request with this key when there is one. */
+  onUpload: (requestKey?: string) => void;
   onAskSteve: (refId: string) => void;
   onReview?: (refId: string) => void;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
@@ -181,6 +185,7 @@ export function CaseJourney({
   const [called, setCalled] = useState<{ key: string; delay?: number } | null>(null);
   /** The item just marked as done here. */
   const [finished, setFinished] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const reveal = useRevealOnce(scroller, matterId, items.length > 0 && room > 0);
   const detailRef = useRef<HTMLDivElement>(null);
@@ -190,13 +195,8 @@ export function CaseJourney({
   /** Where the arrows are heading, so quick clicks add up. */
   const heading = useRef({ left: 0, at: 0 });
 
-  // Start where the case is now: the next thing coming up, or the latest event.
-  const currentIndex = useMemo(() => {
-    const next = items.findIndex((i) => !i.past && !i.completed);
-    return next >= 0 ? next : items.length - 1;
-  }, [items]);
-  const selected =
-    [...items, ...loose].find((i) => i.key === selectedKey) ?? items[currentIndex] ?? loose[0];
+  // Opens on the first event, until another one is picked.
+  const selected = [...items, ...loose].find((i) => i.key === selectedKey) ?? items[0] ?? loose[0];
 
   const hasEvents = items.length > 0;
   useLayoutEffect(() => {
@@ -324,7 +324,7 @@ export function CaseJourney({
 
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollLeft = (places[currentIndex] ?? 0) - el.clientWidth / 2;
+    if (el) el.scrollLeft = (places[items.indexOf(selected)] ?? 0) - el.clientWidth / 2;
     // Only when a case opens, its spacing changes, or a phone is turned sideways.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matterId, spacing, room > 0, room > 0 && window.matchMedia(NARROW).matches]);
@@ -384,6 +384,7 @@ export function CaseJourney({
   function select(item: TimelineItem) {
     setCalled(null);
     setFinished(null);
+    setRemoving(null);
     setSelectedKey(item.key);
     setError(null);
   }
@@ -465,6 +466,13 @@ export function CaseJourney({
           )}
         </div>
       </header>
+      {!readOnly && (
+        <p className="cw-hint">
+          {isClient
+            ? "Add an event, edit yours, or suggest a correction. Your legal team checks each one."
+            : "Add, edit or remove events here, or ask Steve to. Every change keeps the earlier wording."}
+        </p>
+      )}
 
       {items.length === 0 ? (
         <div className="jr-empty">
@@ -574,7 +582,7 @@ export function CaseJourney({
                         <Icon strokeWidth={1.75} />
                       </span>
                       <span className="jr-text">
-                        <time dateTime={item.date}>{formatDay(item.date, { alwaysYear: true })}</time>
+                        <time dateTime={item.date}>{item.when}</time>
                         <span className="jr-title" title={item.title}>
                           {item.title}
                         </span>
@@ -654,7 +662,7 @@ export function CaseJourney({
                     className={toneOf(item)}
                     {...callOut(item.key)}
                   >
-                    <strong>{formatDay(item.date, { alwaysYear: true })}</strong>
+                    <strong>{item.when}</strong>
                     <span>{item.title}</span>
                     <small>{item.completed ? "Done" : item.label}</small>
                   </button>
@@ -668,18 +676,25 @@ export function CaseJourney({
           <div ref={detailRef} tabIndex={-1} className="jr-detail" aria-live="polite" {...callOut(selected.key)}>
             <div key={selected.key}>
               <p className="jr-detail-date">
-                {selected.date ? formatDay(selected.date, { alwaysYear: true }) : "No date set"}
+                {selected.date ? selected.when : "No date set"}
                 {howSoon(selected) && (
                   <span className={`jr-soon${isClose(selected) ? " close" : ""}`}>{howSoon(selected)}</span>
                 )}
                 <span className={`jr-chip ${selected.completed ? "good" : selected.tone}`}>
                   {selected.completed ? "Done" : selected.label}
                 </span>
+                {dueState(selected) && selected.standing && (
+                  <span className="jr-soon close" title={URGENCY_RULE}>{DUE_WORD[selected.standing]}</span>
+                )}
               </p>
               <h3>{selected.title}</h3>
               {selected.description && selected.description !== selected.title && (
                 <p>{selected.description}</p>
               )}
+              {selected.source && <p className="jr-source">{selected.source}</p>}
+              {selected.standing === "urgent" && <p className="jr-source">{URGENCY_RULE}</p>}
+              {selected.progress && <p role="status" className="jr-source">{selected.progress}</p>}
+              {selected.entry && <EntryHistory entry={selected.entry} />}
               {selected.entry?.responseNote && <p>Note: {selected.entry.responseNote}</p>}
               {finished === selected.key && selected.completed && (
                 <p className="jr-finished">
@@ -711,9 +726,7 @@ export function CaseJourney({
                 <button
                   type="button"
                   className="lot-btn lot-btn-primary at-btn"
-                  onClick={() =>
-                    onUpload(selected.kind === "request" ? selected.sourceId : undefined)
-                  }
+                  onClick={() => onUpload(selected.key)}
                 >
                   Upload a file
                 </button>
@@ -739,11 +752,14 @@ export function CaseJourney({
               {!readOnly && selected.action === "review" && selected.kind === "deadline" && (
                 <Decide
                   busy={busy !== null}
+                  words={selected.label === "Date to confirm" ? ["Confirm this date", "Not a deadline"] : undefined}
                   onDecide={(yes) =>
                     change(
                       `${base}/deadlines/${selected.sourceId}`,
                       "PATCH",
-                      { suggestionDecision: yes ? "approve" : "decline" },
+                      yes && selected.label === "Date to confirm"
+                        ? { confirm: true }
+                        : { suggestionDecision: yes ? "approve" : "decline" },
                       "Your decision wasn't saved. Please try again."
                     )
                   }
@@ -784,21 +800,41 @@ export function CaseJourney({
                   >
                     Edit
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    className="cp-link"
-                    onClick={() =>
-                      void change(
-                        `${base}/timeline/${selected.sourceId}`,
-                        "DELETE",
-                        undefined,
-                        "It wasn't removed. Please try again."
-                      )
-                    }
-                  >
-                    Remove
-                  </button>
+                  {(!isClient || selected.entry.status === "pending_review") &&
+                    (removing === selected.key ? (
+                      <span role="alertdialog" aria-label="Remove this event?" className="jr-decide">
+                        <span>Remove this event?</span>
+                        <button
+                          type="button"
+                          autoFocus
+                          disabled={busy !== null}
+                          className="lot-btn lot-btn-primary at-btn"
+                          onClick={() => {
+                            setRemoving(null);
+                            void change(
+                              `${base}/timeline/${selected.sourceId}`,
+                              "DELETE",
+                              undefined,
+                              "It wasn't removed. Please try again."
+                            );
+                          }}
+                        >
+                          Remove
+                        </button>
+                        <button type="button" className="lot-btn lot-btn-ghost at-btn" onClick={() => setRemoving(null)}>
+                          Keep it
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        className="cp-link"
+                        onClick={() => setRemoving(selected.key)}
+                      >
+                        Remove
+                      </button>
+                    ))}
                 </>
               )}
               {!readOnly && selected.kind === "event" && (
@@ -823,7 +859,7 @@ export function CaseJourney({
               <li key={c.id}>
                 <p>
                   <strong>{c.title}</strong>
-                  {c.eventDate && `, ${formatDay(c.eventDate, { alwaysYear: true })}`}
+                  {c.eventDate && `, ${describeEventDate(c.eventDate, c.dateText)}`}
                   {c.description && <span>{c.description}</span>}
                   <small>
                     Changes &ldquo;
@@ -881,7 +917,46 @@ export function CaseJourney({
   );
 }
 
-function Decide({ busy, onDecide }: { busy: boolean; onDecide: (yes: boolean) => void }) {
+/** Who wrote an event, and what it said before. */
+function EntryHistory({ entry }: { entry: TimelineEntry }) {
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { dateStyle: "medium" });
+  return (
+    <>
+      <p className="jr-source">
+        Added by {entry.createdByName ?? "someone on this case"}, {day(entry.createdAt)}.
+        {entry.version > 1 && ` Changed${entry.updatedByName ? ` by ${entry.updatedByName}` : ""}, ${day(entry.updatedAt)}.`}
+      </p>
+      {(entry.history?.length ?? 0) > 0 && (
+        <details className="jr-history">
+          <summary>{entry.history!.length === 1 ? "1 earlier wording" : `${entry.history!.length} earlier wordings`}</summary>
+          <ul>
+            {entry.history!.map((h, i) => (
+              <li key={i}>
+                {h.eventDate && `${describeEventDate(h.eventDate)}: `}
+                {h.title}
+                {h.description && `. ${h.description}`}
+                <small>
+                  Replaced {day(h.replacedAt)}
+                  {h.replacedByName && ` by ${h.replacedByName}`}
+                </small>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+function Decide({
+  busy,
+  words = ["Accept", "Decline"],
+  onDecide,
+}: {
+  busy: boolean;
+  words?: [string, string];
+  onDecide: (yes: boolean) => void;
+}) {
   return (
     <span className="jr-decide">
       <button
@@ -890,7 +965,7 @@ function Decide({ busy, onDecide }: { busy: boolean; onDecide: (yes: boolean) =>
         onClick={() => onDecide(true)}
         className="lot-btn lot-btn-primary at-btn"
       >
-        Accept
+        {words[0]}
       </button>
       <button
         type="button"
@@ -898,7 +973,7 @@ function Decide({ busy, onDecide }: { busy: boolean; onDecide: (yes: boolean) =>
         onClick={() => onDecide(false)}
         className="lot-btn lot-btn-ghost at-btn"
       >
-        Decline
+        {words[1]}
       </button>
     </span>
   );
@@ -919,15 +994,22 @@ function TimelineEditor({
 }) {
   const start =
     state.mode === "correct"
-      ? { title: state.item.title, date: state.item.date, description: state.item.description }
+      ? {
+          title: state.item.title,
+          date: state.item.date && state.item.when,
+          description: state.item.description,
+        }
       : state.mode === "edit"
         ? {
             title: state.entry.title,
-            date: state.entry.eventDate ?? "",
+            date: state.entry.eventDate ? describeEventDate(state.entry.eventDate, state.entry.dateText) : "",
             description: state.entry.description,
           }
         : { title: "", date: "", description: "" };
   const [kind, setKind] = useState("event");
+  /** What the entry says now, when someone else changed it meanwhile. */
+  const [latest, setLatest] = useState(state.mode === "edit" ? state.entry : undefined);
+  const changed = state.mode === "edit" && latest !== state.entry ? latest : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -939,7 +1021,12 @@ function TimelineEditor({
     const failure = "It wasn't saved. Please try again.";
     const result =
       state.mode === "edit"
-        ? await sendCaseChange(`${base}/timeline/${state.entry.id}`, "PATCH", event, failure)
+        ? await sendCaseChange(
+            `${base}/timeline/${state.entry.id}`,
+            "PATCH",
+            { ...event, version: latest?.version },
+            failure
+          )
         : state.mode === "correct"
           ? await sendCaseChange(
               `${base}/timeline`,
@@ -961,8 +1048,9 @@ function TimelineEditor({
                 failure
               );
     setBusy(false);
-    if (result.workspace) onSaved(result.workspace);
-    else setError(result.error ?? failure);
+    if (result.workspace) return onSaved(result.workspace);
+    if (result.entry) setLatest(result.entry);
+    setError(result.error ?? failure);
   }
 
   const kinds = isClient
@@ -1010,13 +1098,23 @@ function TimelineEditor({
         </label>
         <label>
           Date
-          <input
-            name="date"
-            type="date"
-            required={state.mode !== "correct"}
-            defaultValue={start.date}
-            className="lot-input"
-          />
+          {kind === "event" ? (
+            <input
+              key="words"
+              name="date"
+              required={state.mode !== "correct"}
+              maxLength={60}
+              defaultValue={start.date}
+              placeholder="March 5, 2004"
+              aria-describedby="jr-date-hint"
+              className="lot-input"
+            />
+          ) : (
+            <input key="day" name="date" type="date" required className="lot-input" />
+          )}
+          {kind === "event" && (
+            <small id="jr-date-hint">Only know roughly? Enter 2004, March 2004 or early 2004.</small>
+          )}
         </label>
         <label>
           What should we know about it? (optional)
@@ -1032,6 +1130,13 @@ function TimelineEditor({
           <p role="alert" className="ad-inline-error">
             {error}
           </p>
+        )}
+        {changed && (
+          <blockquote className="jr-latest">
+            <strong>{changed.title}</strong>
+            {changed.eventDate && `, ${describeEventDate(changed.eventDate, changed.dateText)}`}
+            {changed.description && <span>{changed.description}</span>}
+          </blockquote>
         )}
         <div className="ad-dialog-actions">
           <button type="button" disabled={busy} onClick={onClose} className="lot-btn lot-btn-ghost at-btn">

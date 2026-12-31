@@ -11,9 +11,54 @@ import {
   requireSuperAdmin,
   setSuperAdmin,
 } from "@/lib/auth/super-admin";
-import { getAdminUserProfile } from "@/lib/domain/admin-users";
+import { getAdminUserProfile, listFirmAccounts, removeFirmAccount } from "@/lib/domain/admin-users";
 import { logSecurityEvent } from "@/lib/domain/db";
 import { UserFacingError } from "@/lib/errors";
+
+/** Everyone who works here. */
+export async function GET() {
+  const auth = await requireSuperAdmin();
+  if (auth.error) return auth.error;
+  return NextResponse.json({ accounts: await listFirmAccounts() });
+}
+
+/** Removes someone who works here, administrators included. Clients are never removed here. */
+export async function DELETE(req: Request) {
+  const auth = await requireSuperAdmin();
+  if (auth.error) return auth.error;
+  const actor = auth.user;
+  const rate = await consumeAuthRateLimit(req, "account", 20, 10 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: "Too many attempts. Please try again in a few minutes." }, { status: 429 });
+  }
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const target = (await listFirmAccounts()).find((a) => a.id === body.userId);
+  if (!target) return NextResponse.json({ error: "User not found." }, { status: 404 });
+  if (target.id === actor.id) {
+    return NextResponse.json({ error: "You can't remove your own account." }, { status: 400 });
+  }
+  if (target.isSuperAdmin) {
+    return NextResponse.json({ error: "Remove super administrator access first." }, { status: 409 });
+  }
+  if (target.ownedCases > 0) {
+    return NextResponse.json(
+      { error: `${target.fullName} owns ${target.ownedCases} ${target.ownedCases === 1 ? "case" : "cases"}. Give ${target.ownedCases === 1 ? "it" : "them"} to someone else first.` },
+      { status: 409 }
+    );
+  }
+  const confirmed = await confirmSuperAction(actor, body.password, body.reason);
+  if (confirmed.error) return confirmed.error;
+  await removeFirmAccount(target.id);
+  await logSecurityEvent({
+    userId: actor.id,
+    targetUserId: target.id,
+    eventType: "FIRM_ACCOUNT_REMOVED",
+    detail: `Admin ${actor.email} removed the ${target.role} account ${target.email}. Reason: ${confirmed.reason}`,
+    previousValue: `${target.role}, ${target.email}`,
+    newValue: "removed",
+  });
+  return NextResponse.json({ accounts: await listFirmAccounts() });
+}
 
 const FIELDS = ["fullName", "organization", "phone", "address"] as const;
 

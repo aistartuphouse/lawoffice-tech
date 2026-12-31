@@ -2,8 +2,8 @@
 
 import React, { useState } from "react";
 import {
+  ArrowRight,
   Check,
-  ChevronRight,
   Eye,
   MoreHorizontal,
   UserMinus,
@@ -14,26 +14,20 @@ import { Leaves } from "@/components/ui/Leaves";
 import { NoResults } from "@/components/ui/NoResults";
 import { useDismissableMenu } from "@/components/client/useDismissableMenu";
 import { ClientSearchBar } from "@/components/dashboard/ClientSearchBar";
-import { rowClick } from "@/components/dashboard/RouteLink";
+import { caseIcon } from "@/components/dashboard/CaseCard";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import {
-  ASSIGNABLE_ACCESS,
   CASE_STATUS_LABEL,
   caseStatus,
   relationshipLabel,
   type AdminRoute,
   type AdminUserProfile as Profile,
-  type CaseRelationship,
-  type CaseSort,
-  type CaseStatus,
   type UserCase,
   type UserCasePage,
 } from "@/lib/admin/directory";
-import { formatTimestampDay } from "@/lib/attorney/practice";
-import { caseReference, knownValue } from "@/lib/client/case-overview";
+import { formatUpdated } from "@/lib/client/case-overview";
 import type { MatterWorkspace, UserAccount, UserRole } from "@/lib/domain/types";
 import { AssignCaseDialog, CaseAccessDialog } from "./AdminCaseAssignment";
-import { AdminFilter } from "./AdminFilter";
 import { AdminBreadcrumbs, AdminLink } from "./AdminNavigation";
 import { AdminUserProfile } from "./AdminUserProfile";
 import { ClientWorkspace } from "@/components/workspace/ClientWorkspace";
@@ -44,26 +38,12 @@ import { sendAdminChange, useAdminFetch, useSettledUrl } from "./useAdminFetch";
 export interface UserCaseListState {
   userId: string;
   query: string;
-  status: CaseStatus | "";
-  relationship: CaseRelationship | "";
-  sort: CaseSort;
   page: number;
 }
 
 export function emptyCaseList(userId: string): UserCaseListState {
-  return { userId, query: "", status: "", relationship: "", sort: "updated", page: 1 };
+  return { userId, query: "", page: 1 };
 }
-
-const STATUS_OPTIONS: Array<[CaseStatus | "", string]> = [
-  ["", "All cases"],
-  ...(Object.entries(CASE_STATUS_LABEL) as Array<[CaseStatus, string]>),
-];
-
-const SORT_OPTIONS = [
-  ["updated", "Last updated"],
-  ["created", "Date created"],
-  ["title", "Case name"],
-] as const;
 
 interface AdminUserCaseListProps {
   currentUser: UserAccount;
@@ -85,10 +65,8 @@ export function AdminUserCaseList({
   const profile = account.data?.user;
 
   const query = state.query.trim();
-  const params = new URLSearchParams({ page: String(state.page), sort: state.sort });
+  const params = new URLSearchParams({ page: String(state.page) });
   if (query) params.set("search", query);
-  if (state.status) params.set("status", state.status);
-  if (state.relationship) params.set("relationship", state.relationship);
   const {
     data,
     status: casesStatus,
@@ -179,22 +157,6 @@ export function AdminUserCaseList({
     void reload();
   }
 
-  const assignCase = (
-    <button
-      type="button"
-      onClick={() => setAssigning(true)}
-      className="lot-btn lot-btn-ghost at-btn"
-    >
-      Assign Existing Case
-    </button>
-  );
-  const relationshipOptions: Array<[CaseRelationship | "", string]> = [
-    ["", "Any connection"],
-    ...(["owner", ...ASSIGNABLE_ACCESS[profile.role]] as CaseRelationship[]).map(
-      (r): [CaseRelationship, string] => [r, relationshipLabel(r, profile.role)]
-    ),
-  ];
-
   return (
     <div>
       <AdminBreadcrumbs
@@ -219,37 +181,15 @@ export function AdminUserCaseList({
 
       {data && data.associatedTotal > 0 && (
         <>
+          <h2 className="cp-section-title">
+            Cases <span>{data.total}</span>
+          </h2>
           <div className="at-case-tools">
             <ClientSearchBar
               value={state.query}
               placeholder="Search cases"
               onChange={(next) => change({ query: next })}
             />
-          </div>
-          <div className="ad-filters ad-case-filters">
-            <AdminFilter
-              label="Status"
-              value={state.status}
-              options={STATUS_OPTIONS}
-              onChange={(status) => change({ status })}
-            />
-            <AdminFilter
-              label="Connection"
-              value={state.relationship}
-              options={relationshipOptions}
-              onChange={(relationship) => change({ relationship })}
-            />
-            <AdminFilter
-              label="Sort by"
-              value={state.sort}
-              options={SORT_OPTIONS}
-              onChange={(sort) => change({ sort: sort || "updated" })}
-            />
-            {profile.isActive && (
-              <div className="ad-case-actions">
-                {assignCase}
-              </div>
-            )}
           </div>
         </>
       )}
@@ -263,101 +203,75 @@ export function AdminUserCaseList({
         </p>
       )}
 
-      <div className="lot-panel at-panel at-case-panel">
-        {!data ? (
-          casesStatus === "loading" ? (
-            <div className="at-state" role="status">
-              <BalanceLoader />
-              <p>Loading cases…</p>
+      {(!data || data.total === 0) && (
+        <div className="lot-panel at-panel at-case-panel">
+          {!data ? (
+            casesStatus === "loading" ? (
+              <div className="at-state" role="status">
+                <BalanceLoader />
+                <p>Loading cases…</p>
+              </div>
+            ) : (
+              <div className="at-state" role="alert">
+                <h2>Cases unavailable</h2>
+                <p>We couldn&apos;t load {profile.fullName}&apos;s cases.</p>
+                <button
+                  type="button"
+                  onClick={() => void reload()}
+                  className="lot-btn lot-btn-ghost at-btn"
+                >
+                  Try again
+                </button>
+              </div>
+            )
+          ) : data.associatedTotal === 0 ? (
+            <div className="at-state">
+              <EmptyArt name="case" />
+              <h2>No cases associated with this user</h2>
+              <p>
+                {profile.fullName} doesn&apos;t own any cases and hasn&apos;t been given
+                access to one.
+                {!profile.isActive && " Activate the account to assign cases."}
+                {profile.role === "admin" &&
+                  " Administrators can still open every case from All Cases."}
+              </p>
             </div>
           ) : (
-            <div className="at-state" role="alert">
-              <h2>Cases unavailable</h2>
-              <p>We couldn&apos;t load {profile.fullName}&apos;s cases.</p>
-              <button
-                type="button"
-                onClick={() => void reload()}
-                className="lot-btn lot-btn-ghost at-btn"
-              >
-                Try again
-              </button>
-            </div>
-          )
-        ) : data.associatedTotal === 0 ? (
-          <div className="at-state">
-            <EmptyArt name="case" />
-            <h2>No cases associated with this user</h2>
-            <p>
-              {profile.fullName} doesn&apos;t own any cases and hasn&apos;t been given
-              access to one.
-              {!profile.isActive && " Activate the account to assign cases."}
-              {profile.role === "admin" &&
-                " Administrators can still open every case from All Cases."}
-            </p>
-            {profile.isActive && (
-              <div className="ad-case-actions">
-                {assignCase}
-              </div>
-            )}
-          </div>
-        ) : (
-          <>
-            {data.total === 0 ? (
-              <NoResults
-                clearLabel="Show all cases"
-                onClear={() => change({ query: "", status: "", relationship: "" })}
-              >
-                None of {profile.fullName}&apos;s {data.associatedTotal} cases match this search and
-                these filters.
-              </NoResults>
-            ) : (
-              <table
-                className="at-table at-cases"
-                role="table"
-                aria-busy={casesStatus === "loading"}
-              >
-                <thead role="rowgroup">
-                  <tr role="row">
-                    <th role="columnheader" scope="col">
-                      Case <span className="at-count">({data.total})</span>
-                    </th>
-                    <th role="columnheader" scope="col">Case ID</th>
-                    <th role="columnheader" scope="col">Court Docket No.</th>
-                    <th role="columnheader" scope="col">Court</th>
-                    <th role="columnheader" scope="col">Type</th>
-                    <th role="columnheader" scope="col">Updated</th>
-                    <th role="columnheader" scope="col">
-                      <span className="sr-only">Action</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody role="rowgroup">
-                  {data.cases.map((c) => (
-                    <CaseRow
-                      key={c.id}
-                      item={c}
-                      userRole={profile.role}
-                      userName={profile.fullName}
-                      route={{ view: "case", matterId: c.id, userId }}
-                      onNavigate={onNavigate}
-                      onManageAccess={() => setAccessTarget(c)}
-                      onViewAs={canViewAs ? () => setViewAsTarget(c) : undefined}
-                      onRemove={async () => {
-                        const failed = await sendAdminChange(
-                          "/api/admin/access",
-                          "DELETE",
-                          { matterId: c.id, userId }
-                        );
-                        if (!failed) {
-                          onChanged(`${profile.fullName} was removed from ${c.title}.`);
-                        }
-                        return failed;
-                      }}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            )}
+            <NoResults clearLabel="Show all cases" onClear={() => change({ query: "" })}>
+              None of {profile.fullName}&apos;s {data.associatedTotal} cases match this search.
+            </NoResults>
+          )}
+        </div>
+      )}
+
+      {data && data.total > 0 && (
+        <>
+          <ul className="cp-case-grid" aria-busy={casesStatus === "loading"}>
+            {data.cases.map((c) => (
+              <UserCaseCard
+                key={c.id}
+                item={c}
+                userRole={profile.role}
+                userName={profile.fullName}
+                route={{ view: "case", matterId: c.id, userId }}
+                onNavigate={onNavigate}
+                onManageAccess={() => setAccessTarget(c)}
+                onViewAs={canViewAs ? () => setViewAsTarget(c) : undefined}
+                onRemove={async () => {
+                  const failed = await sendAdminChange(
+                    "/api/admin/access",
+                    "DELETE",
+                    { matterId: c.id, userId }
+                  );
+                  if (!failed) {
+                    onChanged(`${profile.fullName} was removed from ${c.title}.`);
+                  }
+                  return failed;
+                }}
+              />
+            ))}
+          </ul>
+          {data.pageCount > 1 && (
             <TablePagination
               page={data.page}
               pageCount={data.pageCount}
@@ -365,9 +279,9 @@ export function AdminUserCaseList({
               noun={["case", "cases"]}
               onPageChange={(page) => change({ page })}
             />
-          </>
-        )}
-      </div>
+          )}
+        </>
+      )}
 
       {assigning && (
         <AssignCaseDialog
@@ -427,7 +341,8 @@ async function postViewAs(
   }
 }
 
-function CaseRow({
+/** A case as the folder its client sees, with what an administrator can do in the corner. */
+function UserCaseCard({
   item,
   userRole,
   userName,
@@ -449,57 +364,44 @@ function CaseRow({
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const connection =
-    item.relationship && relationshipLabel(item.relationship, userRole);
-  const closed = caseStatus(item.stage) === "closed";
+  const Icon = caseIcon(item.disputeType);
+  const about = [
+    item.relationship && relationshipLabel(item.relationship, userRole),
+    caseStatus(item.stage) === "closed" && CASE_STATUS_LABEL.closed,
+  ].filter(Boolean);
 
   return (
-    <tr role="row" onClick={rowClick(() => onNavigate(route))}>
-      <td role="cell" className="at-case-cell">
-        <strong>{item.title}</strong>
-        <span className="at-case-ref">
-          {[connection, knownValue(item.jurisdiction), closed && CASE_STATUS_LABEL.closed]
-            .filter(Boolean)
-            .join(" · ")}
+    <li className="cp-case-card case-blue" data-testid="case-card">
+      <div className="cp-case-top">
+        <span className="cp-case-icon" aria-hidden="true">
+          <Icon className="h-6 w-6" strokeWidth={1.75} />
         </span>
-      </td>
-      <td role="cell" data-label="Case ID" className="at-date">
-        {caseReference(item)}
-      </td>
-      <td role="cell" data-label="Court Docket No.">
-        {item.docketNumber || <span className="at-none">Not filed yet</span>}
-      </td>
-      <td role="cell" data-label="Court">
-        {item.courtName || <span className="at-none">Not set</span>}
-      </td>
-      <td role="cell" data-label="Type">
-        {knownValue(item.disputeType) ?? <span className="at-none">Not set</span>}
-      </td>
-      <td role="cell" data-label="Updated" className="at-date">
-        {formatTimestampDay(item.updatedAt) ?? "Not recorded"}
-      </td>
-      <td role="cell" className="at-action-cell">
-        {confirming ? (
-          <div
-            className="at-confirm"
-            role="group"
-            aria-label={`Remove ${userName} from ${item.title}?`}
-          >
-            <span role={error ? "alert" : undefined}>
-              {error ?? "Remove from case?"}
-            </span>
-            <button
-              type="button"
-              autoFocus
-              disabled={removing}
-              onClick={() => {
-                setConfirming(false);
-                setError(null);
-              }}
-              className="lot-btn lot-btn-sm lot-btn-ghost"
-            >
-              Keep
-            </button>
+        {!confirming && (
+          <div className="cp-case-tools">
+            <CaseMenu
+              title={item.title}
+              onManageAccess={onManageAccess}
+              onViewAs={onViewAs}
+              onRemove={item.relationship === "owner" ? undefined : () => setConfirming(true)}
+            />
+          </div>
+        )}
+      </div>
+      <h3 className="cp-case-title">
+        {/* The link covers the card, so the whole card is one target. */}
+        <AdminLink route={route} onNavigate={onNavigate} className="cp-case-open">
+          {item.title}
+        </AdminLink>
+      </h3>
+      {about.length > 0 && <p className="cp-case-client">{about.join(" · ")}</p>}
+      <p className="cp-case-meta">
+        <span>{item.docketNumber ? `Docket ${item.docketNumber}` : formatUpdated(item.updatedAt)}</span>
+        {!confirming && <ArrowRight className="cp-case-arrow h-5 w-5" aria-hidden="true" />}
+      </p>
+      {confirming && (
+        <div className="cp-case-confirm" role="group" aria-label={`Remove ${userName} from ${item.title}?`}>
+          <span role={error ? "alert" : undefined}>{error ?? `Remove ${userName} from this case?`}</span>
+          <div>
             <button
               type="button"
               disabled={removing}
@@ -512,30 +414,22 @@ function CaseRow({
             >
               {removing ? "Removing…" : "Remove"}
             </button>
-          </div>
-        ) : (
-          <div className="at-actions">
-            <AdminLink
-              route={route}
-              onNavigate={onNavigate}
-              aria-label={`View case: ${item.title}`}
-              className="at-link"
+            <button
+              type="button"
+              autoFocus
+              disabled={removing}
+              onClick={() => {
+                setConfirming(false);
+                setError(null);
+              }}
+              className="lot-btn lot-btn-sm lot-btn-ghost"
             >
-              View Case
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </AdminLink>
-            <CaseMenu
-              title={item.title}
-              onManageAccess={onManageAccess}
-              onViewAs={onViewAs}
-              onRemove={
-                item.relationship === "owner" ? undefined : () => setConfirming(true)
-              }
-            />
+              Keep
+            </button>
           </div>
-        )}
-      </td>
-    </tr>
+        </div>
+      )}
+    </li>
   );
 }
 

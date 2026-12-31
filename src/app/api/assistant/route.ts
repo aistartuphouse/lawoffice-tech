@@ -7,7 +7,7 @@ import { listInbox } from "@/lib/domain/case-activity";
 import { getMatterWorkspaceForUser } from "@/lib/domain/db";
 import { publicErrorMessage } from "@/lib/errors";
 
-const MAX_CASES = 12;
+const MAX_CASES = 25;
 
 /** What Steve should bring up on a dashboard, across the person's own cases. */
 export async function GET() {
@@ -30,7 +30,7 @@ export async function GET() {
       return guidance.notices;
     })
   );
-  const notices = perCase.flat().sort(byUrgency).slice(0, 12);
+  const notices = perCase.flat().sort(byUrgency);
   const openSupport =
     user.role === "admin"
       ? (await listSupportRequests()).filter((r) => r.status === "open").length
@@ -39,6 +39,8 @@ export async function GET() {
     notices,
     todos: todos.sort(byTodo).slice(0, 12),
     openSupport,
+    /** Older cases that weren't looked at. */
+    notChecked: Math.max(0, inbox.length - MAX_CASES),
   });
 }
 

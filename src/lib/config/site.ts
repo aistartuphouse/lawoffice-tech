@@ -7,8 +7,8 @@ export interface SiteContact {
 
 export function getSiteContact(): SiteContact {
   return {
-    // Already published on the Terms and Privacy pages.
-    email: process.env.SUPPORT_EMAIL?.trim() || "hello@lawoffice.tech",
+    // Also where the contact form is delivered.
+    email: process.env.SUPPORT_EMAIL?.trim() || "admin@lawoffice.tech",
     phone: process.env.SUPPORT_PHONE?.trim() || undefined,
   };
 }

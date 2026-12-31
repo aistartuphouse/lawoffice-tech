@@ -1,7 +1,8 @@
+import type { SteveNotice } from "@/lib/assistant/guidance";
 import { formatDay } from "@/lib/client/case-overview";
 import { getClientStageDisplay } from "@/lib/domain/client-stage-labels";
 import type { MatterQueueItem, ShareRequest } from "@/lib/domain/types";
-import { hasNoClient, hasPotentialConflict, isUrgent } from "./practice";
+import { hasDateToConfirm, hasNoClient, hasPotentialConflict, isUrgent } from "./practice";
 
 export interface CaseAlert {
   /** Changes when there is something new to see, so a seen alert can come back. */
@@ -13,7 +14,12 @@ export interface CaseAlert {
   caseTitle: string;
   /** What to open besides the case. */
   opens?: "questions" | "sharing";
+  /** Something Steve found, which knows where in the case it belongs. */
+  notice?: SteveNotice;
 }
+
+/** Reading about a question doesn't answer it, so that one stays new until it is answered. */
+export const isNewAlert = (a: CaseAlert, seen: string[] = []) => a.opens === "questions" || !seen.includes(a.id);
 
 function makeAlert(
   kind: string,
@@ -64,7 +70,7 @@ export function buildClientAlerts(queue: MatterQueueItem[]): CaseAlert[] {
             "stage",
             item,
             {
-              level: stage === "escalated_urgent" ? "urgent" : waiting ? "important" : "standard",
+              level: waiting ? "important" : "standard",
               title: about.label,
               detail: about.description,
             },
@@ -110,24 +116,35 @@ export function buildCaseAlerts(queue: MatterQueueItem[]): CaseAlert[] {
   return [
     ...open
       .filter(isUrgent)
-      .sort((a, b) =>
-        (a.matter.hardDeadlineDate || "9999").localeCompare(b.matter.hardDeadlineDate || "9999")
-      )
+      .sort((a, b) => a.urgent!.date.localeCompare(b.urgent!.date))
       .map((item) => {
-        const { hardDeadlineDate: date, hardDeadlineReason: reason } = item.matter;
+        const { date, title, source, late } = item.urgent!;
         return makeAlert(
           "urgent",
           item,
           {
             level: "urgent",
-            title: "Urgent deadline",
-            detail:
-              [date && formatDay(date, { alwaysYear: true }), reason].filter(Boolean).join(": ") ||
-              "The date still has to be confirmed.",
+            title: late ? "Deadline has passed" : "Urgent deadline",
+            detail: `${formatDay(date, { alwaysYear: true })}: ${title}. ${source}`,
           },
           date
         );
       }),
+    ...open.filter(hasDateToConfirm).map((item) => {
+      const { hardDeadlineDate: date, hardDeadlineReason: reason } = item.matter;
+      return makeAlert(
+        "confirm-date",
+        item,
+        {
+          level: "important",
+          title: "Confirm a reported date",
+          detail:
+            [date && formatDay(date, { alwaysYear: true }), reason].filter(Boolean).join(": ") ||
+            "The case was opened with a close deadline. Check it against the file.",
+        },
+        date
+      );
+    }),
     ...open.filter(hasPotentialConflict).map((item) =>
       makeAlert("conflict", item, {
         level: "important",
@@ -145,4 +162,39 @@ export function buildCaseAlerts(queue: MatterQueueItem[]): CaseAlert[] {
         })
       ),
   ];
+}
+
+/**
+ * Reviews, red flags and client requests on counsel's cases, next to the alerts
+ * about the cases themselves. One case's alerts stay together, and the case with
+ * the most pressing one comes first.
+ */
+export function withNotices(alerts: CaseAlert[], notices: SteveNotice[]): CaseAlert[] {
+  const all = [...alerts];
+  for (const n of notices) {
+    // Messages are listed as conversations, and nobody is waiting for what is optional.
+    if (n.optional || n.key === "messages") continue;
+    const isDate = n.key.startsWith("deadline:");
+    // An urgent date is already an alert, with its source.
+    if (isDate && n.level === "urgent" && alerts.some((a) => a.matterId === n.matterId && a.level === "urgent")) continue;
+    all.push({
+      id: `notice:${n.matterId}:${n.key}:${n.signature}`.slice(0, 160),
+      level: n.level,
+      title: n.tag ?? (isDate ? "Date" : "To review"),
+      detail: n.text,
+      matterId: n.matterId,
+      caseTitle: n.caseTitle,
+      notice: n,
+    });
+  }
+  const rank = (a: CaseAlert) => LEVELS.indexOf(a.level);
+  const best = new Map<string, number>();
+  for (const a of all) best.set(a.matterId, Math.min(best.get(a.matterId) ?? 9, rank(a)));
+  return all.sort(
+    (a, b) =>
+      best.get(a.matterId)! - best.get(b.matterId)! ||
+      a.caseTitle.localeCompare(b.caseTitle) ||
+      a.matterId.localeCompare(b.matterId) ||
+      rank(a) - rank(b)
+  );
 }

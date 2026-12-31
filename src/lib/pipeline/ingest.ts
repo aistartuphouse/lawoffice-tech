@@ -16,6 +16,7 @@ export interface RawUploadFile {
   relativePath?: string;
   mimeType: string;
   buffer: Buffer;
+  uploadedByUserId?: string;
 }
 
 export interface IngestResult {
@@ -71,6 +72,7 @@ async function finalizeIngestedDocument(params: {
   sha256: string;
   originalPath: string;
   storagePath: string;
+  uploadedByUserId?: string;
   persist: boolean;
 }): Promise<IngestResult> {
   const {
@@ -82,6 +84,7 @@ async function finalizeIngestedDocument(params: {
     sha256,
     originalPath,
     storagePath,
+    uploadedByUserId,
     persist,
   } = params;
   const docId = crypto.randomUUID();
@@ -106,6 +109,7 @@ async function finalizeIngestedDocument(params: {
         originalPath: existing.originalPath || originalPath,
         storagePath: existing.storagePath || storagePath,
         uploadedAt,
+        uploadedByUserId,
       };
       await insertDocumentWithPages(dupDoc, []);
       return { document: dupDoc, pages: [] };
@@ -134,6 +138,7 @@ async function finalizeIngestedDocument(params: {
     originalPath: originalPath || undefined,
     storagePath,
     uploadedAt,
+    uploadedByUserId,
   };
 
   if (persist) {
@@ -178,6 +183,7 @@ export async function ingestUploadedFile(
     sha256,
     originalPath,
     storagePath,
+    uploadedByUserId: file.uploadedByUserId,
     persist,
   });
 }
@@ -192,6 +198,7 @@ export async function ingestPreStoredFile(params: {
   sha256: string;
   originalPath: string;
   storagePath: string;
+  uploadedByUserId?: string;
 }): Promise<IngestResult> {
   return finalizeIngestedDocument({ ...params, persist: true });
 }

@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ClientProfile, LinkedClient } from "@/lib/domain/types";
-import { formatTimestampDay } from "@/lib/attorney/practice";
 
 type ProfileStatus = "loading" | "ready" | "failed" | "not_found";
 
@@ -49,12 +48,6 @@ export function useClientProfile(clientId: string) {
   return { profile, status, retry: () => void load() };
 }
 
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length < 2) return (parts[0] ?? "?").slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 interface AttorneyClientProfileProps {
   client: LinkedClient;
   profile?: ClientProfile;
@@ -74,50 +67,24 @@ export function AttorneyClientProfile({
     headingRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const accountDate = (timestamp: string | undefined, none: string) =>
-    profile
-      ? (timestamp && formatTimestampDay(timestamp)) || none
-      : status === "failed"
-      ? "Unavailable"
-      : "Loading…";
-
   return (
-    <section className="lot-panel at-panel at-profile" aria-label="Client information">
+    <section className="lot-panel at-panel at-profile at-client" aria-label="Client information">
       <div className="at-identity">
-        <span className="lot-avatar gold at-avatar" aria-hidden="true">
-          {profile?.avatarDataUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={profile.avatarDataUrl}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            initialsOf(client.fullName)
-          )}
-        </span>
+        {profile?.avatarDataUrl && (
+          <span className="lot-avatar gold at-avatar" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={profile.avatarDataUrl} alt="" className="h-full w-full object-cover" />
+          </span>
+        )}
         <div className="min-w-0">
           <div className="at-name-row">
             <h1 ref={headingRef} tabIndex={-1}>
               {client.fullName}
             </h1>
-            {profile && (
-              <span className={`at-status${profile.isActive ? " ok" : ""}`}>
-                {profile.isActive ? "Active" : "Deactivated"}
-              </span>
-            )}
           </div>
           <p className="at-email">{client.email}</p>
         </div>
       </div>
-      <dl className="at-fact">
-        <dt>Registered</dt>
-        <dd>{accountDate(profile?.createdAt, "Not recorded")}</dd>
-      </dl>
-      <dl className="at-fact">
-        <dt>Last Login</dt>
-        <dd>{accountDate(profile?.lastLoginAt, "None recorded")}</dd>
-      </dl>
       {status === "failed" && (
         <p role="alert" className="at-profile-error">
           We couldn&apos;t load this client&apos;s account details.{" "}

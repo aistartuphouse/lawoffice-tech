@@ -1,9 +1,10 @@
-import { caseReference } from "@/lib/client/case-overview";
 import type { LinkedClient, MatterQueueItem } from "@/lib/domain/types";
 
 /* ---------- Screens and their addresses ---------- */
 
 export type AttorneyRoute =
+  /** The homepage: every case the attorney works on. */
+  | { view: "cases" }
   | { view: "clients" }
   | { view: "client"; clientId: string }
   | { view: "case"; matterId: string }
@@ -18,12 +19,13 @@ export function parseAttorneyRoute(params: {
   const clientId = read("client");
   if (read("new")) return { view: "new", clientId };
   if (clientId) return { view: "client", clientId };
-  return { view: "clients" };
+  return { view: read("list") === "clients" ? "clients" : "cases" };
 }
 
 export function attorneyHref(route: AttorneyRoute): string {
   const params = new URLSearchParams();
   if (route.view === "case") params.set("matter", route.matterId);
+  if (route.view === "clients") params.set("list", "clients");
   if (route.view === "new") params.set("new", "case");
   if ((route.view === "new" || route.view === "client") && route.clientId) {
     params.set("client", route.clientId);
@@ -37,18 +39,22 @@ export function caseListRoute(
   item: MatterQueueItem | undefined,
   openedFrom?: AttorneyRoute
 ): AttorneyRoute {
-  const clients = item?.clients ?? [];
-  const client =
-    clients.find(
-      (c) => openedFrom?.view === "client" && c.id === openedFrom.clientId
-    ) ?? clients[0];
-  return client ? { view: "client", clientId: client.id } : { view: "clients" };
+  const client = item?.clients?.find(
+    (c) => openedFrom?.view === "client" && c.id === openedFrom.clientId
+  );
+  return client ? { view: "client", clientId: client.id } : { view: "cases" };
 }
 
 /* ---------- What a case needs ---------- */
 
-export function isUrgent({ matter }: MatterQueueItem): boolean {
-  return matter.urgency === "critical_deadline";
+/** A confirmed, open date within the urgency rule. A date someone only reported isn't enough. */
+export function isUrgent({ urgent }: MatterQueueItem): boolean {
+  return Boolean(urgent);
+}
+
+/** A close date was reported when the case was opened, and nobody has confirmed it. */
+export function hasDateToConfirm({ matter, urgent }: MatterQueueItem): boolean {
+  return matter.urgency === "critical_deadline" && !urgent;
 }
 
 export function hasPotentialConflict({ matter }: MatterQueueItem): boolean {
@@ -68,7 +74,7 @@ export function needsReview(item: MatterQueueItem): boolean {
   const { stage } = item.matter;
   if (stage === "accepted" || stage === "declined") return false;
   return (
-    stage !== "client_clarification" || isUrgent(item) || hasPotentialConflict(item)
+    stage !== "client_clarification" || isUrgent(item) || hasDateToConfirm(item) || hasPotentialConflict(item)
   );
 }
 
@@ -78,18 +84,18 @@ export function hasNoClient({ clients }: MatterQueueItem): boolean {
 
 export type CaseQueueFilter = "all" | "review_queue" | "awaiting_client" | "accepted";
 
-/** The tabs on an administrator's own workspace. */
+/** The filters above the case list. */
 export const CASE_QUEUES: Array<{
   id: CaseQueueFilter;
   label: string;
   matches: (item: MatterQueueItem) => boolean;
 }> = [
   { id: "all", label: "All", matches: () => true },
-  { id: "review_queue", label: "Review Queue", matches: needsReview },
-  { id: "awaiting_client", label: "Client Activity", matches: isAwaitingClient },
+  { id: "review_queue", label: "To review", matches: needsReview },
+  { id: "awaiting_client", label: "Waiting for client", matches: isAwaitingClient },
   {
     id: "accepted",
-    label: "Engaged",
+    label: "Accepted",
     matches: ({ matter }) => matter.stage === "accepted",
   },
 ];
@@ -149,8 +155,9 @@ export function searchCases(
   return cases.filter(({ matter }) =>
     matchesText(query, [
       matter.title,
-      matter.id,
-      caseReference(matter),
+      matter.clientName,
+      matter.opposingParty,
+      matter.docketNumber ?? "",
       matter.disputeType,
       matter.jurisdiction,
     ])

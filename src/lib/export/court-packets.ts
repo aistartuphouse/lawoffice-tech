@@ -1,3 +1,4 @@
+import { describeEventDate, parseEventDate } from "@/lib/evidence/dates";
 import {
   PDFDocument,
   PDFName,
@@ -68,15 +69,11 @@ export function formatUsd(cents?: number | null): string {
   })}`;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /** Formats an ISO date without letting the server's time zone shift the day. */
 export function formatDate(iso?: string | null): string {
   if (!iso) return "Undated";
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (!m) return iso;
-  const month = MONTHS[Number(m[2]) - 1];
-  return month ? `${month} ${Number(m[3])}, ${m[1]}` : iso;
+  // "2004-03" reads "March 2004". A day is never added.
+  return parseEventDate(iso) ? describeEventDate(iso) : iso;
 }
 
 /** Exhibit labels the way courts mark them: A..Z, then AA, AB, ... */
@@ -670,7 +667,7 @@ async function buildBinder(
   } else {
     w.table(
       ["Date", "Event", "Evidence"],
-      dated.map((f) => [formatDate(f.eventDate), describe(f), citation(f, exhibitByDoc)]),
+      dated.map((f) => [describeEventDate(f.eventDate, f.dateText), describe(f), citation(f, exhibitByDoc)]),
       [0.16, 0.64, 0.2]
     );
   }
@@ -694,7 +691,7 @@ async function buildBinder(
     w.text("Amounts shown in the evidence:", { size: 10.5 });
     w.table(
       ["Date", "Item", "Amount", "Evidence"],
-      money.map((f) => [formatDate(f.eventDate), f.title, formatUsd(f.amountCents), citation(f, exhibitByDoc)]),
+      money.map((f) => [describeEventDate(f.eventDate, f.dateText), f.title, formatUsd(f.amountCents), citation(f, exhibitByDoc)]),
       [0.16, 0.46, 0.18, 0.2]
     );
   } else {
@@ -777,7 +774,9 @@ async function buildBinder(
     );
   }
   if (matter.hardDeadlineDate) {
-    checklist.unshift(`DEADLINE ${formatDate(matter.hardDeadlineDate)}: ${matter.hardDeadlineReason || "see the notice in the exhibits"}.`);
+    checklist.unshift(
+      `CHECK THIS DATE: ${formatDate(matter.hardDeadlineDate)}, ${matter.hardDeadlineReason || "reported when the case was opened"}. Confirm it against the notice or order.`
+    );
   }
   if (matter.venueOrArbitration && /arbitrat/i.test(matter.venueOrArbitration)) {
     checklist.unshift("The contract mentions arbitration. Check whether it requires arbitration instead of court before filing.");
@@ -845,7 +844,7 @@ async function buildBinder(
   );
   if (!heldBack.length) w.text("None.", { size: 10.5 });
   sortFactsChronologically(heldBack).forEach((f) =>
-    w.bullet(`${formatDate(f.eventDate)} - ${f.title}: ${f.summary} [${STATUS_LABELS[f.verificationStatus]}]`, { size: 10 })
+    w.bullet(`${describeEventDate(f.eventDate, f.dateText)} - ${f.title}: ${f.summary} [${STATUS_LABELS[f.verificationStatus]}]`, { size: 10 })
   );
   const uncertain = courtFacts.filter((f) => f.verificationStatus === "uncertain_scan_quote");
   if (uncertain.length) {
@@ -906,7 +905,7 @@ async function buildIntake(
     ["Stage", matter.stage.replace(/_/g, " ")],
     ["Urgency", matter.urgency.replace(/_/g, " ")],
     [
-      "Hard deadline",
+      "Reported deadline",
       matter.hardDeadlineDate
         ? `${formatDate(matter.hardDeadlineDate)} - ${matter.hardDeadlineReason || "reason not given"}`
         : "None reported",
@@ -925,7 +924,10 @@ async function buildIntake(
     ["Opened", formatDate(matter.createdAt)],
   ]);
   if (matter.urgency === "critical_deadline") {
-    w.notice("URGENT DEADLINE", `${formatDate(matter.hardDeadlineDate)}: ${matter.hardDeadlineReason || "Review immediately."}`);
+    w.notice(
+      "DATE TO CONFIRM",
+      `${formatDate(matter.hardDeadlineDate)}: ${matter.hardDeadlineReason || "Reported when the case was opened."} Check it against the notice or order.`
+    );
   }
   w.heading("Conflict check", 2);
   w.keyValues([
@@ -972,7 +974,7 @@ async function buildIntake(
   w.table(
     ["Date", "Fact", "Status", "Source"],
     sortFactsChronologically(facts).map((f) => [
-      formatDate(f.eventDate),
+      describeEventDate(f.eventDate, f.dateText),
       `${f.title}: ${f.summary}${f.amountCents !== undefined ? ` (${formatUsd(f.amountCents)})` : ""}${f.attorneyNote ? `\nNote: ${f.attorneyNote}` : ""}`,
       STATUS_LABELS[f.verificationStatus],
       f.anchor ? `${f.anchor.documentName}, p. ${f.anchor.pageNumber}` : f.sourceType.replace(/_/g, " "),

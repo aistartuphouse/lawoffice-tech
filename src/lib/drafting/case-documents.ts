@@ -1,4 +1,5 @@
 import { knownValue } from "@/lib/domain/case-title";
+import { endSentence } from "@/lib/domain/sentence";
 import type {
   ExtractedFact,
   LegalDraftMetadata,
@@ -6,6 +7,7 @@ import type {
   MatterWorkspace,
   SourceQuoteAnchor,
 } from "@/lib/domain/types";
+import { describeEventDate, isFullDate } from "@/lib/evidence/dates";
 import { formatDate, formatUsd } from "@/lib/export/court-packets";
 
 /*
@@ -15,7 +17,6 @@ import { formatDate, formatUsd } from "@/lib/export/court-packets";
 
 const usable = (f: ExtractedFact) =>
   f.anchor && f.anchor.matchConfidence !== "none" ? f.anchor : undefined;
-const end = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 const plainLabel = (s: string) => s.replace(/^\s*\d+[.)]\s*/, "").trim();
 
 /** Numbers sources as they are first used, so [1] is always the first one read. */
@@ -43,14 +44,14 @@ const toSections = (parts: Array<[string, string]>): LegalDraftSection[] =>
   parts.map(([heading, body], i) => ({ id: `sec-${i + 1}`, heading, body: body.trim() }));
 
 function factLine(f: ExtractedFact, notes: Footnotes): string {
-  const date = f.eventDate ? `On ${formatDate(f.eventDate)}: ` : "";
+  const date = f.eventDate ? `${describeEventDate(f.eventDate, f.dateText)}: ` : "";
   const status =
     f.verificationStatus === "attorney_approved" || usable(f)
       ? ""
       : f.sourceType === "client_narrative"
         ? " (Client statement, not verified.)"
         : " (Not confirmed by a document.)";
-  return `${date}${end(f.summary || f.title)}${status}${notes.mark(usable(f))}`;
+  return `${date}${endSentence(f.summary || f.title)}${status}${notes.mark(usable(f))}`;
 }
 
 /** Three sections, short enough for one to two pages. */
@@ -62,7 +63,7 @@ export function buildCaseMemo(ws: MatterWorkspace, facts: ExtractedFact[]): Draf
   const byId = new Map(facts.map((f) => [f.id, f]));
 
   const background = [
-    `${matter.clientName} ${side === "defendant" ? "is responding to a claim by" : "has a dispute with"} ${opposing ?? "a party that has not been identified yet"}${matter.disputeType ? ` (${matter.disputeType.toLowerCase()})` : ""}. ${matter.clientSummary ? end(matter.clientSummary) : ""}`,
+    `${endSentence(`${matter.clientName} ${side === "defendant" ? "is responding to a claim by" : "has a dispute with"} ${opposing ?? "a party that has not been identified yet"}${matter.disputeType ? ` (${matter.disputeType.toLowerCase()})` : ""}`)} ${matter.clientSummary ? endSentence(matter.clientSummary) : ""}`,
     facts.length
       ? facts.slice(0, 9).map((f, i) => `${i + 1}. ${factLine(f, notes)}`).join("\n")
       : "No facts have been drawn from documents yet.",
@@ -82,7 +83,7 @@ export function buildCaseMemo(ws: MatterWorkspace, facts: ExtractedFact[]): Draf
           : e.status === "partial_or_disputed"
             ? "The record supports this element in part."
             : "The record does not support this element yet.";
-      return `${plainLabel(e.label)}. ${standing} ${end(e.summary)}${support}${
+      return `${plainLabel(e.label)}. ${standing} ${endSentence(e.summary)}${support}${
         e.missingDetails.length ? ` Still needed: ${e.missingDetails.map((m) => m.replace(/\.$/, "")).join("; ")}.` : ""
       }`;
     }),
@@ -95,7 +96,7 @@ export function buildCaseMemo(ws: MatterWorkspace, facts: ExtractedFact[]): Draf
           .filter((f): f is ExtractedFact => Boolean(f))
           .map((f) => notes.mark(usable(f)))
           .join("");
-        return `Conflict in the record: ${end(c.description || c.title)}${cites}`;
+        return `Conflict in the record: ${endSentence(c.description || c.title)}${cites}`;
       }),
     matter.liabilityCapCents !== undefined &&
       `Limit on recovery. The agreement appears to cap liability at ${formatUsd(matter.liabilityCapCents)}${matter.claimedAmountCents !== undefined ? ` against a claim of ${formatUsd(matter.claimedAmountCents)}` : ""}. Whether the cap applies needs attorney review.`,
@@ -119,7 +120,8 @@ export function buildCaseMemo(ws: MatterWorkspace, facts: ExtractedFact[]): Draf
       `${supported} of ${ws.elements.length} elements are supported by documents on file.`,
     open.length > 0 &&
       `Open questions for the client: ${open.slice(0, 3).map((q) => q.question).join(" ")}`,
-    next && `Next date on file: ${next.title}, ${formatDate(next.dueDate)}.`,
+    next &&
+      `Next date on file: ${next.title}, ${formatDate(next.dueDate)}. ${endSentence(next.basis?.source ?? "Not confirmed yet")}`,
     "Recommended next step: check each cited passage, resolve the open points above, and confirm venue and deadlines before anything is filed or sent.",
   ].filter((l): l is string => Boolean(l));
 
@@ -138,7 +140,7 @@ export function suggestVenue(ws: MatterWorkspace): { text: string; found: boolea
   const clause = knownValue(ws.matter.venueOrArbitration);
   const place = knownValue(ws.matter.jurisdiction);
   if (ws.matter.courtName) {
-    return { text: `The case is recorded in ${end(ws.matter.courtName)}`, found: true };
+    return { text: `The case is recorded in ${endSentence(ws.matter.courtName)}`, found: true };
   }
   if (clause && /arbitrat/i.test(clause)) {
     return {
@@ -199,8 +201,12 @@ export function buildComplaint(
   const firstAllegation = n;
   const allegations = usableFacts.length
     ? usableFacts.slice(0, 16).map((f) => {
-        const date = f.eventDate ? `On or about ${formatDate(f.eventDate)}, ` : "";
-        const body = end(f.summary || f.title);
+        const date = !f.eventDate
+          ? ""
+          : isFullDate(f.eventDate)
+            ? `On or about ${formatDate(f.eventDate)}, `
+            : `In or about ${describeEventDate(f.eventDate, f.dateText).replace(/^(?:Early|Mid|Late)\b/, (w) => w.toLowerCase())}, `;
+        const body = endSentence(f.summary || f.title);
         const start = date && /^(The|A|An|This|These|Invoices?|Agreement)\b/.test(body)
           ? body[0].toLowerCase() + body.slice(1)
           : body;

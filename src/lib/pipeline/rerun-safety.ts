@@ -111,6 +111,12 @@ export function carryOverHumanReview(input: CarryOverInput): CarryOverResult {
     idMap.set(old.id, nf.id);
     return {
       ...nf,
+      // An approval covers the finding as counsel left it, corrections included.
+      ...(old.verificationStatus === "attorney_approved" && {
+        title: old.title,
+        eventDate: old.eventDate,
+        amountCents: old.amountCents,
+      }),
       verificationStatus: old.verificationStatus,
       summary: old.summary,
       attorneyNote: old.attorneyNote,

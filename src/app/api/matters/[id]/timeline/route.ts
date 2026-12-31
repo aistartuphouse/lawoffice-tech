@@ -56,7 +56,7 @@ export async function POST(
     id,
     byClient ? "client" : "attorney",
     targetFactId ? "TIMELINE_CORRECTION_PROPOSED" : "TIMELINE_EVENT_ADDED",
-    `${guard.user.fullName} ${targetFactId ? "proposed a correction to" : "added"} "${input.title}".`
+    `${guard.user.fullName}${body.viaSteve === true ? ", through Steve," : ""} ${targetFactId ? "proposed a correction to" : "added"} "${input.title}".`
   );
   await logAdminCrossAccess({
     user: guard.user,

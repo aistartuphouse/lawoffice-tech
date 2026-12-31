@@ -49,8 +49,8 @@ export function TermsText({ email }: { email: string }) {
           </li>
           <li>
             <strong>No Guarantee of Outcome:</strong> Nothing on the Platform—or
-            in any generated summary, element evaluation, draft, or case
-            study—guarantees any legal, financial, or procedural outcome.
+            in any generated summary, element evaluation, likelihood estimate,
+            draft, or case study—guarantees any legal, financial, or procedural outcome.
           </li>
         </ul>
       </section>

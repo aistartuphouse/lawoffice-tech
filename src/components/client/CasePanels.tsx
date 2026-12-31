@@ -2,13 +2,13 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-  Check,
   ChevronDown,
   Circle,
   Contrast,
   Download,
   FileText,
   Pencil,
+  Trash2,
   Upload,
   type LucideIcon,
 } from "lucide-react";
@@ -22,13 +22,17 @@ import {
   documentFacts,
   documentKindLabel,
   explainStrength,
+  dueState,
+  DUE_WORD,
   openTasks,
 } from "@/lib/client/case-story";
-import { formatDay, type CaseAudience } from "@/lib/client/case-overview";
+import type { CaseAudience } from "@/lib/client/case-overview";
+import { URGENCY_RULE } from "@/lib/domain/urgency";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import { useFold } from "@/lib/client/use-fold";
 import { Citation } from "./Citation";
 import { FileTypeIcon } from "./UploadTray";
+import { describeEventDate } from "@/lib/evidence/dates";
 import type { MatterWorkspace, SourceQuoteAnchor, UploadedDocument } from "@/lib/domain/types";
 
 interface PanelProps {
@@ -43,17 +47,17 @@ export function SummaryPanel({
   audience,
   onViewPdf,
 }: PanelProps & { onViewPdf: () => void }) {
-  const [open, setOpen] = useState(false);
+  const { listRef, buttonRef, open, full, toggle } = useFold(1);
   const bodyId = useId();
   const sections = buildCaseSummary(workspace, audience);
-  const shown = open ? sections : sections.slice(0, 1);
+  const shown = full ? sections : sections.slice(0, 1);
   return (
     <section aria-labelledby="cw-summary" className="cw-section">
       <h2 id="cw-summary">Case Summary</h2>
-      <div id={bodyId} className="cw-summary">
-        {shown.map((s) => (
+      <div ref={listRef as React.RefObject<HTMLDivElement>} id={bodyId} className="cw-summary">
+        {shown.map((s, at) => (
           <div key={s.heading}>
-            {open && <h3>{s.heading}</h3>}
+            {(open || at > 0) && <h3>{s.heading}</h3>}
             {s.lines.map((l, i) => (
               <p key={i}>{l}</p>
             ))}
@@ -62,10 +66,11 @@ export function SummaryPanel({
       </div>
       {sections.length > 1 && (
         <button
+          ref={buttonRef}
           type="button"
           aria-expanded={open}
           aria-controls={bodyId}
-          onClick={() => setOpen((v) => !v)}
+          onClick={toggle}
           className="cp-link"
         >
           {open ? "Show less" : "Read the full summary"}
@@ -93,7 +98,7 @@ export function SummaryPanel({
 /* ---------- Strength ---------- */
 
 const PART: Record<"backed" | "partly" | "open", { label: string; icon: LucideIcon }> = {
-  backed: { label: "Backed by documents", icon: Check },
+  backed: { label: "Backed", icon: Circle },
   partly: { label: "Partly backed", icon: Contrast },
   open: { label: "Not backed yet", icon: Circle },
 };
@@ -113,10 +118,25 @@ export function StrengthPanel({ workspace }: { workspace: MatterWorkspace }) {
     <section aria-labelledby="cw-strength" className="cw-section">
       <h2 id="cw-strength">Case Strength</h2>
       {!s ? (
-        <p>
-          There isn&apos;t enough information yet to show this. Upload your agreement, messages and
-          payment records, and it will fill in by itself.
-        </p>
+        <>
+          <p>
+            {workspace.analysisJob?.running
+              ? "Your files are being read. This fills in by itself when that is done."
+              : "Nothing has been counted yet. Upload your agreement, messages and payment records, and this fills in by itself."}
+          </p>
+          <ul className="cw-legend">
+            {(["backed", "partly", "open"] as const).map((k) => {
+              const { label, icon: Icon } = PART[k];
+              return (
+                <li key={k} className={k}>
+                  <Icon aria-hidden="true" />
+                  <span>{label}</span>
+                  <b>0</b>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       ) : (
         <>
           <div className="cw-strength">
@@ -129,13 +149,16 @@ export function StrengthPanel({ workspace }: { workspace: MatterWorkspace }) {
                 className="partial"
                 strokeDasharray={`${part(s.supported + s.partial)} ${round}`}
               />
-              <circle
-                cx="50"
-                cy="50"
-                r="42"
-                className="full"
-                strokeDasharray={`${part(s.supported)} ${round}`}
-              />
+              {/* Its round ends would still draw a dot at zero. */}
+              {s.supported > 0 && (
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="42"
+                  className="full"
+                  strokeDasharray={`${part(s.supported)} ${round}`}
+                />
+              )}
               <text x="50" y="49">
                 {s.supported}/{s.total}
               </text>
@@ -149,13 +172,11 @@ export function StrengthPanel({ workspace }: { workspace: MatterWorkspace }) {
                 {(["backed", "partly", "open"] as const).map((k) => {
                   const { label, icon: Icon } = PART[k];
                   return (
-                    counts![k] > 0 && (
-                      <li key={k} className={k}>
-                        <Icon aria-hidden="true" />
-                        <span>{label}</span>
-                        <b>{counts![k]}</b>
-                      </li>
-                    )
+                    <li key={k} className={k}>
+                      <Icon aria-hidden="true" />
+                      <span>{label}</span>
+                      <b>{counts![k]}</b>
+                    </li>
                   );
                 })}
               </ul>
@@ -167,9 +188,6 @@ export function StrengthPanel({ workspace }: { workspace: MatterWorkspace }) {
                   this page.
                 </p>
               )}
-              <p>
-                This counts how much of the case has documents behind it. It does not predict who will win.
-              </p>
               <button
                 type="button"
                 aria-expanded={open}
@@ -232,6 +250,7 @@ export function TodoPanel({
     () => openTasks(workspace, { audience, userId }),
     [workspace, audience, userId]
   );
+  const heading = audience === "client" ? "Your tasks" : "To do";
   if (tasks.length === 0) {
     // Before the files are read there may be nothing here yet, which isn't the same as done.
     if (audience !== "client" || workspace.analysisJob?.running || workspace.documents.length === 0) return null;
@@ -248,26 +267,32 @@ export function TodoPanel({
   return (
     <section aria-labelledby="cw-todo" className="cw-section">
       <h2 id="cw-todo">
-        To do{" "}
+        {heading}{" "}
         <span key={tasks.length} className="cw-count">
           {tasks.length}
         </span>
       </h2>
-      <ul ref={listRef as React.RefObject<HTMLUListElement>} id={listId} aria-labelledby="cw-todo" className="jr-list">
+      <ul ref={listRef as React.RefObject<HTMLUListElement>} id={listId} aria-labelledby="cw-todo" className="jr-list cw-todo">
         {(full ? tasks : tasks.slice(0, FIRST_TASKS)).map((t) => {
-          const overdue = t.past && t.date !== "";
+          const state = dueState(t);
           return (
             <li key={t.key}>
               <button
                 type="button"
                 onClick={() => onOpen(t.sourceId)}
-                className={overdue ? "overdue" : t.tone}
+                className={state === "late" ? "overdue" : t.tone}
+                title={t.standing ? `${URGENCY_RULE} ${t.source ?? ""}` : undefined}
               >
-                <strong>
-                  {t.date ? formatDay(t.date) : "Any time"}
-                  {overdue && <em> Overdue</em>}
-                </strong>
-                <span>{t.title}</span>
+                <span>
+                  {t.title}
+                  {t.progress && <small>{t.progress}</small>}
+                </span>
+                {(t.date || state) && (
+                  <strong>
+                    {t.when}
+                    {state && <em> {DUE_WORD[state]}</em>}
+                  </strong>
+                )}
               </button>
             </li>
           );
@@ -308,7 +333,16 @@ export function KeyFactsPanel({
   const shown = full ? facts : facts.slice(0, FIRST_FACTS);
   return (
     <section aria-labelledby="cw-facts" className="cw-section">
-      <h2 id="cw-facts">Key Facts</h2>
+      <div className="cw-beside">
+        <h2 id="cw-facts">Key Facts</h2>
+        {facts.length > 0 && (
+          <p>
+            {audience === "client"
+              ? "Select a number to see its source. Tell Steve if a fact is wrong."
+              : "Select a number to see its source. Correct facts under Evidence."}
+          </p>
+        )}
+      </div>
       {facts.length === 0 ? (
         <p>
           {workspace.analysisJob?.running
@@ -369,8 +403,10 @@ export function FileIndexDialog({
   onReplace,
   onWorkspaceUpdated,
   onClose,
+  userId,
 }: PanelProps & {
   delivered: DeliveredDocument[];
+  userId: string;
   readOnly?: boolean;
   uploading: boolean;
   /** Files from the upload that just finished. */
@@ -383,6 +419,25 @@ export function FileIndexDialog({
   onClose: () => void;
 }) {
   const files = currentDocuments(workspace);
+  const [removed, setRemoved] = useState<{ id: string; filename: string } | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function restore(file: { id: string; filename: string }) {
+    setRestoring(true);
+    setError(null);
+    const result = await sendCaseChange(
+      `/api/matters/${workspace.matter.id}/documents/${file.id}`,
+      "PATCH",
+      { restore: true },
+      "The file wasn't put back. Please try again."
+    );
+    setRestoring(false);
+    if (!result.workspace) return setError(result.error ?? "The file wasn't put back. Please try again.");
+    onWorkspaceUpdated(result.workspace);
+    setRemoved(null);
+  }
+
   return (
     <Dialog
       title="File Index"
@@ -390,6 +445,13 @@ export function FileIndexDialog({
       wide
       onClose={onClose}
     >
+      {!readOnly && (
+        <p className="cw-hint">
+          {audience === "client"
+            ? "You can upload a file, replace it with a newer version, describe it, or delete one you uploaded. Steve can help with each of these."
+            : "Upload, replace, describe or delete a file here, or ask Steve. Deleted files can be put back."}
+        </p>
+      )}
       {!readOnly && (
         <button
           type="button"
@@ -401,6 +463,15 @@ export function FileIndexDialog({
           {uploading ? "Uploading…" : "Upload Document"}
         </button>
       )}
+      {removed && (
+        <p role="status" className="cp-notice">
+          <span>Deleted {removed.filename}.</span>
+          <button type="button" disabled={restoring} onClick={() => void restore(removed)}>
+            {restoring ? "Putting it back…" : "Undo"}
+          </button>
+        </p>
+      )}
+      {error && <p role="alert" className="ad-inline-error">{error}</p>}
       {delivered.length > 0 && (
         <>
           <h3 className="fi-group">From your legal team</h3>
@@ -447,9 +518,31 @@ export function FileIndexDialog({
               onInspectAnchor={onInspectAnchor}
               onReplace={onReplace}
               onWorkspaceUpdated={onWorkspaceUpdated}
+              userId={userId}
+              onRemoved={(file, ws) => {
+                setRemoved(file);
+                onWorkspaceUpdated(ws);
+              }}
             />
           ))}
         </ul>
+      )}
+      {!readOnly && (workspace.removedFiles?.length ?? 0) > 0 && (
+        <details className="fi-removed">
+          <summary>
+            {workspace.removedFiles!.length === 1 ? "1 deleted file" : `${workspace.removedFiles!.length} deleted files`}
+          </summary>
+          <ul>
+            {workspace.removedFiles!.map((f) => (
+              <li key={f.id}>
+                {f.filename}{" "}
+                <button type="button" disabled={restoring} onClick={() => void restore(f)} className="cp-link">
+                  Put it back
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </Dialog>
   );
@@ -466,8 +559,12 @@ function FileRow({
   onInspectAnchor,
   onReplace,
   onWorkspaceUpdated,
+  userId,
+  onRemoved,
 }: PanelProps & {
   doc: UploadedDocument;
+  userId: string;
+  onRemoved: (doc: UploadedDocument, ws: MatterWorkspace) => void;
   readOnly: boolean;
   uploading: boolean;
   added: boolean;
@@ -481,6 +578,8 @@ function FileRow({
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const mayDelete = !readOnly && (audience === "counsel" || doc.uploadedByUserId === userId);
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(false), 3000);
@@ -495,6 +594,20 @@ function FileRow({
     d = workspace.documents.find((x) => x.id === d!.replacesDocumentId)
   ) {
     earlier.push(d);
+  }
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    const result = await sendCaseChange(
+      `/api/matters/${workspace.matter.id}/documents/${doc.id}`,
+      "DELETE",
+      { confirm: true },
+      "The file wasn't deleted. Please try again."
+    );
+    setBusy(false);
+    if (result.workspace) onRemoved(doc, result.workspace);
+    else setError(result.error ?? "The file wasn't deleted. Please try again.");
   }
 
   async function save(e: React.FormEvent) {
@@ -560,6 +673,24 @@ function FileRow({
         ) : (
           <p>{about}</p>
         )}
+        {deleting && (
+          <div role="alertdialog" aria-label={`Delete ${doc.filename}?`} className="fi-confirm">
+            <p>
+              Delete this file from the case?
+              {facts.length > 0 && ` ${facts.length === 1 ? "1 fact rests" : `${facts.length} facts rest`} on it and will lose the source.`}{" "}
+              The legal team can put it back.
+            </p>
+            {error && <p role="alert" className="ad-inline-error">{error}</p>}
+            <div>
+              <button type="button" autoFocus disabled={busy} onClick={() => void remove()} className="lot-btn lot-btn-sm lot-btn-primary">
+                {busy ? "Deleting…" : "Delete file"}
+              </button>
+              <button type="button" disabled={busy} onClick={() => setDeleting(false)} className="lot-btn lot-btn-sm lot-btn-ghost">
+                Keep it
+              </button>
+            </div>
+          </div>
+        )}
         {saved && (
           <p role="status" className="fi-saved">
             <DrawnCheck size={18} />
@@ -578,7 +709,7 @@ function FileRow({
                     {f.title}
                   </button>{" "}
                   (page {f.anchor!.pageNumber}
-                  {f.eventDate ? `, ${f.eventDate}` : ""})
+                  {f.eventDate ? `, ${describeEventDate(f.eventDate, f.dateText)}` : ""})
                 </li>
               ))}
             </ul>
@@ -621,6 +752,12 @@ function FileRow({
           <button type="button" disabled={uploading} onClick={() => onReplace(doc.id)} className="cp-link">
             <Upload className="h-4 w-4" aria-hidden="true" />
             Upload new version
+          </button>
+        )}
+        {mayDelete && !deleting && (
+          <button type="button" onClick={() => setDeleting(true)} className="cp-link">
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            Delete
           </button>
         )}
       </div>

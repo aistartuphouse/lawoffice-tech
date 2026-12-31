@@ -5,6 +5,8 @@ import {
   addAuditEvent,
   getDocument,
   getMatterWorkspaceForUser,
+  listRemovedDocuments,
+  setDocumentRemoved,
   updateDocumentDetails,
 } from "@/lib/domain/db";
 import {
@@ -42,10 +44,30 @@ export async function PATCH(
   const { id, docId } = await context.params;
   const guard = await requireMatterAccess(id);
   if (guard.error) return guard.error;
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (body.restore === true) {
+    // Counsel can bring back anything. A client can undo their own deletion.
+    const file = (await listRemovedDocuments(id)).find((f) => f.id === docId);
+    if (!file || (guard.user.role === "client" && file.removedByUserId !== guard.user.id)) {
+      return NextResponse.json({ error: "Document not found" }, { status: 404 });
+    }
+    await setDocumentRemoved(id, docId, null);
+    await addAuditEvent(
+      id,
+      guard.user.role === "client" ? "client" : "attorney",
+      "DOCUMENT_RESTORED",
+      `${guard.user.fullName} put "${file.filename}" back on the case.`
+    );
+    await logAdminCrossAccess({
+      user: guard.user,
+      matter: guard.matter,
+      eventType: "ADMIN_MATTER_MODIFIED",
+      detail: `Restored a file on "${guard.matter.title}".`,
+    });
+    return NextResponse.json({ workspace: await getMatterWorkspaceForUser(id, guard.user) });
+  }
   const doc = await getDocument(id, docId);
   if (!doc) return NextResponse.json({ error: "Document not found" }, { status: 404 });
-
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   if (typeof body.description !== "string") {
     return NextResponse.json({ error: "Write a description first." }, { status: 400 });
   }
@@ -61,7 +83,7 @@ export async function PATCH(
     id,
     guard.user.role === "client" ? "client" : "attorney",
     "DOCUMENT_DESCRIPTION_CHANGED",
-    `${guard.user.fullName} changed the description of "${doc.filename}" from "${doc.description ?? "none"}" to "${description || "none"}".`
+    `${guard.user.fullName}${body.viaSteve === true ? ", through Steve," : ""} changed the description of "${doc.filename}" from "${doc.description ?? "none"}" to "${description || "none"}".`
   );
   await logAdminCrossAccess({
     user: guard.user,
@@ -70,6 +92,48 @@ export async function PATCH(
     detail: `Changed a file description on "${guard.matter.title}".`,
   });
   return NextResponse.json({ workspace: await getMatterWorkspaceForUser(id, guard.user) });
+}
+
+/**
+ * Takes a file off the case once the person has confirmed it. Findings that
+ * rested on it lose their source and any request it answered opens again.
+ */
+export async function DELETE(
+  req: Request,
+  context: { params: Promise<{ id: string; docId: string }> }
+) {
+  const { id, docId } = await context.params;
+  const guard = await requireMatterAccess(id);
+  if (guard.error) return guard.error;
+  const doc = await getDocument(id, docId);
+  if (!doc) return NextResponse.json({ error: "Document not found" }, { status: 404 });
+  const { user, matter } = guard;
+  if (user.role === "client" && doc.uploadedByUserId !== user.id) {
+    return NextResponse.json(
+      { error: "You can delete only files you uploaded. Ask your legal team to remove this one." },
+      { status: 403 }
+    );
+  }
+  const body = (await req.json().catch(() => ({}))) as { confirm?: unknown; viaSteve?: unknown };
+  if (body.confirm !== true) {
+    return NextResponse.json({ error: `Confirm that you want to delete "${doc.filename}".` }, { status: 409 });
+  }
+  if (!(await setDocumentRemoved(id, docId, user.id))) {
+    return NextResponse.json({ error: "That file was already deleted." }, { status: 409 });
+  }
+  await addAuditEvent(
+    id,
+    user.role === "client" ? "client" : "attorney",
+    "DOCUMENT_REMOVED",
+    `${user.fullName}${body.viaSteve === true ? ", through Steve," : ""} deleted "${doc.filename}" from the case. The original is kept and the legal team can restore it.`
+  );
+  await logAdminCrossAccess({
+    user,
+    matter,
+    eventType: "ADMIN_MATTER_MODIFIED",
+    detail: `Deleted a file from "${matter.title}".`,
+  });
+  return NextResponse.json({ workspace: await getMatterWorkspaceForUser(id, user) });
 }
 
 export async function GET(

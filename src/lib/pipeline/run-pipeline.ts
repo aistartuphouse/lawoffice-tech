@@ -29,11 +29,12 @@ import {
 } from "@/lib/domain/analysis-jobs";
 import { documentStatusLabel } from "@/lib/domain/document-status";
 import { resolveEffectiveProvider } from "@/lib/domain/runtime-config";
+import { listRequestUploads } from "@/lib/domain/case-activity";
 import type { DocumentPage, MatterWorkspace, UploadedDocument } from "@/lib/domain/types";
+import { clientAnswers } from "@/lib/evidence/client-answers";
 import { ingestUploadedFile, type RawUploadFile } from "./ingest";
 import {
   analyzeMatterWithAi,
-  generateAiClientNextSteps,
   scanWorkingCopyWithAi,
   type LiveAiProvider,
 } from "./extractor";
@@ -43,6 +44,7 @@ import {
   isPendingOpposingParty,
   parseOpposingPartyResponse,
 } from "./opposing-party";
+import { mergeSuggestions, refreshSuggestions } from "./suggestions";
 import { getAiRequestSettings } from "./ai-throttle";
 import {
   carryOverHumanReview,
@@ -109,19 +111,21 @@ async function assessClientRole(
 
 /**
  * Archive originals and prepare working copies. Fast: no AI calls.
- * Returns false if the matter doesn't exist.
+ * Returns the new documents, or null if the matter doesn't exist.
  */
 export async function ingestMatterUploads(
   matterId: string,
   files: RawUploadFile[],
   /** The document the first file is a newer version of. */
   replacesDocumentId?: string
-): Promise<boolean> {
-  if (!(await getMatter(matterId))) return false;
+): Promise<UploadedDocument[] | null> {
+  if (!(await getMatter(matterId))) return null;
+  const added: UploadedDocument[] = [];
 
   if (files.length > 0) {
     for (const [i, f] of files.entries()) {
       const { document } = await ingestUploadedFile(matterId, f, true);
+      added.push(document);
       if (i === 0 && replacesDocumentId) {
         await updateDocumentDetails(matterId, document.id, { replacesDocumentId });
       }
@@ -134,7 +138,7 @@ export async function ingestMatterUploads(
       `Uploaded ${files.length} file(s); originals preserved unchanged.`
     );
   }
-  return true;
+  return added;
 }
 
 /** Ingest and analyze in one blocking call (used by the sample case generator). */
@@ -454,11 +458,9 @@ export async function runMatterAnalysisSlice(params: {
   );
 
   if (readableDocs.length === 0 && documents.length > 0) {
-    const details = documents
-      .map((d) => `${d.filename}: ${d.statusNote || documentStatusLabel(d.ingestionStatus)}`)
-      .join(" | ");
+    const statuses = documents.map((d) => documentStatusLabel(d.ingestionStatus)).join(" | ");
     console.error(
-      `[run-pipeline] No readable documents after scan for matter ${matterId}: ${details}`
+      `[run-pipeline] No readable documents after scan for matter ${matterId}: ${statuses}`
     );
     await flagPipelineAlert(
       matterId,
@@ -530,16 +532,12 @@ export async function runMatterAnalysisSlice(params: {
     merged.questions
   );
 
-  const completedStepTitles = new Set(
-    (current.clientNextSteps || [])
-      .filter((s) => s.completed)
-      .map((s) => s.title.toLowerCase().trim())
-  );
   const mergedClientSteps = analysis.clientNextSteps
-    ? analysis.clientNextSteps.map((s) => ({
-        ...s,
-        completed: completedStepTitles.has(s.title.toLowerCase().trim()),
-      }))
+    ? mergeSuggestions(
+        analysis.clientNextSteps,
+        current.clientNextSteps ?? [],
+        new Set((await listRequestUploads(matterId)).map((u) => u.key))
+      )
     : current.clientNextSteps;
 
   let opposingPatch: ReturnType<typeof buildMatterUpdateForOpposingParty> | undefined;
@@ -609,29 +607,17 @@ export async function runMatterAnalysisSlice(params: {
 
   await assessClientRole(matterId, documents, pagesByDocument, onProgress);
 
-  // Guarantee AI-recommended clientNextSteps when a live AI provider is active.
-  if (
-    (!mergedClientSteps || mergedClientSteps.length === 0) &&
-    analysis.providerUsed !== "deterministic"
-  ) {
-    const latestWs = await getMatterWorkspace(matterId);
-    if (latestWs) {
+  // An answer without the list at all is asked again. An empty list means nothing is needed.
+  // The client's answers are left out of the analysis above, because the likelihood
+  // estimate rests on it, so suggestions that use them are asked for on their own.
+  if (analysis.providerUsed !== "deterministic") {
+    const latest = await getMatterWorkspace(matterId);
+    if (latest && (!mergedClientSteps || clientAnswers(latest).length > 0)) {
       try {
-        onProgress("Generating AI-recommended next legal steps");
-        const aiSteps = polishDeep(
-          await generateAiClientNextSteps(
-            latestWs,
-            analysis.providerUsed as LiveAiProvider
-          )
-        );
-        await updateMatterFields(matterId, {
-          clientNextSteps: aiSteps.map((s) => ({
-            ...s,
-            completed: completedStepTitles.has(s.title.toLowerCase().trim()),
-          })),
-        });
+        onProgress("Working out which records would help");
+        await refreshSuggestions(matterId, analysis.providerUsed as LiveAiProvider);
       } catch (err) {
-        console.error(`[run-pipeline] Fallback AI next-steps generation failed for ${matterId}:`, err);
+        console.error(`[run-pipeline] Suggestions for ${matterId} could not be refreshed:`, err);
       }
     }
   }

@@ -88,7 +88,16 @@ export function usePdfDocument(
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
         const url = address ?? `/api/matters/${matterId}/documents/${docId}`;
-        loadingTask = pdfjs.getDocument({ url });
+        // Scans, embedded color and some fonts need these. Without them a page is
+        // drawn with parts missing, and no error. Copied from pdf.js on install.
+        const files = new URL("/pdfjs/", window.location.origin).href;
+        loadingTask = pdfjs.getDocument({
+          url,
+          wasmUrl: `${files}wasm/`,
+          cMapUrl: `${files}cmaps/`,
+          standardFontDataUrl: `${files}standard_fonts/`,
+          iccUrl: `${files}iccs/`,
+        });
         const proxy = await loadingTask.promise;
         if (cancelled) {
           await proxy.cleanup();

@@ -11,11 +11,13 @@ import { DraftDocument } from "./DraftDocument";
 export function AttorneyMemo({
   workspace,
   userRole,
+  currentUserId,
   onInspectAnchor,
   onWorkspaceUpdated,
 }: {
   workspace: MatterWorkspace;
   userRole: UserRole;
+  currentUserId: string;
   onInspectAnchor: (anchor: SourceQuoteAnchor) => void;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
 }) {
@@ -70,8 +72,9 @@ export function AttorneyMemo({
     <DraftDocument
       key={memo.id}
       draft={memo}
-      matterId={workspace.matter.id}
+      workspace={workspace}
       userRole={userRole}
+      currentUserId={currentUserId}
       onInspectAnchor={onInspectAnchor}
       onWorkspaceUpdated={onWorkspaceUpdated}
     />

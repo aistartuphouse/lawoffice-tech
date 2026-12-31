@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { requireMatterAccess } from "@/lib/auth/api-guard";
 import {
   addAuditEvent,
@@ -7,6 +7,11 @@ import {
   getMatterWorkspaceForUser,
   updateFactVerification,
 } from "@/lib/domain/db";
+import { resolveEffectiveProvider } from "@/lib/domain/runtime-config";
+import { suggestAfterAnswer } from "@/lib/pipeline/suggestions";
+
+/** Long enough for the suggestions to be refreshed after the reply is sent. */
+export const maxDuration = 300;
 
 export async function POST(
   req: Request,
@@ -52,6 +57,7 @@ export async function POST(
     `Answered "${updated.question}": "${answer}"`
   );
 
+  if (resolveEffectiveProvider() !== "deterministic") after(() => suggestAfterAnswer(id));
   const workspace = await getMatterWorkspaceForUser(id, guard.user);
   return NextResponse.json({ workspace });
 }

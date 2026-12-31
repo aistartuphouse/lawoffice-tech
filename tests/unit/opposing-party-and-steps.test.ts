@@ -47,7 +47,7 @@ function makeSampleMatter(ownerUserId: string): Matter {
     urgency: "normal",
     conflictStatus: "clear",
     engagementAcknowledged: true,
-    extractionProvider: "gemini",
+    extractionProvider: "anthropic",
     ownerUserId,
     isSample: false,
     createdAt: now,
@@ -112,7 +112,7 @@ describe("Opposing Party auto-detection, decisions, and AI next steps", () => {
         matter,
         docs,
         pages,
-        "gemini"
+        "anthropic"
       )
     ).toBeNull();
 
@@ -133,7 +133,7 @@ describe("Opposing Party auto-detection, decisions, and AI next steps", () => {
       matter,
       docs,
       pages,
-      "gemini"
+      "anthropic"
     );
 
     expect(parsed).not.toBeNull();
@@ -160,7 +160,7 @@ describe("Opposing Party auto-detection, decisions, and AI next steps", () => {
         confidence: "high",
         rationale: "Identified as counterparty.",
         evidence: [],
-        provider: "gemini",
+        provider: "anthropic",
         decidedAt: new Date().toISOString(),
       },
     });
@@ -215,15 +215,11 @@ describe("Opposing Party auto-detection, decisions, and AI next steps", () => {
     expect(res.status).toBe(403);
   });
 
-  it("returns 400 from POST /api/matters/:id/next-steps when no AI provider is configured", async () => {
+  it("returns 503 from POST /api/matters/:id/next-steps when no AI provider is configured", async () => {
     const prevProvider = process.env.AI_PROVIDER;
-    const prevGemini = process.env.GEMINI_API_KEY;
-    const prevOpenAi = process.env.OPENAI_API_KEY;
     const prevAnthropic = process.env.ANTHROPIC_API_KEY;
     try {
       process.env.AI_PROVIDER = "deterministic";
-      delete process.env.GEMINI_API_KEY;
-      delete process.env.OPENAI_API_KEY;
       delete process.env.ANTHROPIC_API_KEY;
 
       const matter = await createMatter(makeSampleMatter(mockCurrentUser!.id));
@@ -233,12 +229,10 @@ describe("Opposing Party auto-detection, decisions, and AI next steps", () => {
         }),
         { params: Promise.resolve({ id: matter.id }) }
       );
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(503);
     } finally {
       if (prevProvider === undefined) delete process.env.AI_PROVIDER;
       else process.env.AI_PROVIDER = prevProvider;
-      if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
-      if (prevOpenAi !== undefined) process.env.OPENAI_API_KEY = prevOpenAi;
       if (prevAnthropic !== undefined) process.env.ANTHROPIC_API_KEY = prevAnthropic;
     }
   });

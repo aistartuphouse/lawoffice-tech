@@ -19,6 +19,8 @@ function seed() {
      VALUES (?, ?, ?, ?, '${hash}', ?, ?)`
   );
   try {
+    // The whole suite signs in more often than one network may in ten minutes.
+    db.exec("DELETE FROM auth_rate_limits");
     db.exec(`DELETE FROM assistant_state WHERE matter_id LIKE '${PREFIX}%'`);
     db.exec(`DELETE FROM matters WHERE id LIKE '${PREFIX}%'`);
     db.exec(`DELETE FROM users WHERE id LIKE '${PREFIX}%'`);
@@ -113,9 +115,14 @@ test("a client asks to share a case and the attorney gets in only after approval
   expect((await outside.request.get(`/api/matters/${CASE}`)).status()).toBe(200);
 
   await client.reload();
+  await expect(client.getByRole("heading", { name: "Hale v. Ashford", level: 1 })).toBeVisible();
   await client.getByRole("button", { name: /^Messages/ }).click();
-  // On a case, its own conversation opens first.
-  await client.getByRole("button", { name: "All messages" }).click();
+  // On a case, its own conversation opens first. The arrow says there is something new behind it.
+  const back = client.getByRole("button", { name: /^All messages, \d+ new$/ });
+  await expect(back.locator(".cp-unread")).toBeVisible();
+  await back.click();
+  await expect(client.getByRole("heading", { name: "Alerts" }).locator(".cp-unread")).toBeVisible();
+  await expect(client.getByRole("button", { name: /Your case was shared/ }).locator(".cp-unread")).toBeVisible();
   await expect(client.getByText("share-outside@example.com can now open it.")).toBeVisible();
   await shot(client, "client-alert");
   await client.getByRole("button", { name: /Your case was shared/ }).click();
@@ -137,7 +144,7 @@ function addTask() {
   }
 }
 
-test("Steve speaks up only when something needs doing, falls quiet after ten seconds and leaves a badge", async ({ browser }) => {
+test("Steve speaks up only when something needs doing, and stays until he is dismissed", async ({ browser }) => {
   test.setTimeout(90_000);
   const page = await signIn(browser, "counsel");
   const prompt = page.getByTestId("steve-prompt");
@@ -153,14 +160,13 @@ test("Steve speaks up only when something needs doing, falls quiet after ten sec
   addTask();
   await page.reload();
   await expect(prompt).toContainText("Review the client's answers");
-  const shownAt = Date.now();
-  await expect(steve).toHaveAccessibleName("Ask Steve, 1 unread");
+  await expect(steve).toHaveAccessibleName("Ask Steve, 1 waiting");
   await shot(page, "steve-prompt");
+  // It used to leave by itself after ten seconds.
   await page.mouse.move(5, 5);
-  await expect(prompt).toHaveCount(0, { timeout: 14_000 });
-  expect(Date.now() - shownAt).toBeGreaterThan(8_500);
-  await expect(steve).toHaveAccessibleName("Ask Steve, 1 unread");
-  await shot(page, "steve-badge");
+  await page.waitForTimeout(11_000);
+  await expect(prompt).toBeVisible();
+  await expect(steve).toHaveAccessibleName("Ask Steve, 1 waiting");
 
   // Opening him is reading it, and what he said is there.
   await steve.click();
@@ -175,7 +181,7 @@ test("Steve speaks up only when something needs doing, falls quiet after ten sec
 
   // The next visit starts with a prompt again, and closing it leaves no badge.
   // Going back to the list isn't signing in, so he says nothing there.
-  await page.getByRole("banner").getByRole("link", { name: "Client's cases" }).click();
+  await page.getByRole("main").getByRole("link", { name: "My Cases" }).click();
   await expect(page.getByRole("banner").getByText("Hale v. Ashford")).toHaveCount(0);
   await page.waitForTimeout(1_000);
   await expect(prompt).toHaveCount(0);
@@ -190,11 +196,17 @@ test("Steve speaks up only when something needs doing, falls quiet after ten sec
   await expect(prompt).toContainText("Review the client's answers");
   const later = await signIn(browser, "counsel");
   await expect(later.getByTestId("steve-prompt")).toContainText("Review the client's answers");
+  // Reloading isn't dismissing it. Once dismissed, it is over for this sign-in.
+  await later.reload();
+  await later.getByTestId("steve-prompt").getByRole("button", { name: "Dismiss" }).click();
   await later.reload();
   await expect(later.getByTestId("open-steve")).toBeVisible();
   await later.waitForTimeout(1_000);
   await expect(later.getByTestId("steve-prompt")).toHaveCount(0);
   await later.context().close();
+  // Anywhere on the box opens it, not only the button.
+  await prompt.click({ position: { x: 12, y: 90 } });
+  await expect(prompt).toHaveCount(0);
 
   // With something to read, he answers from it.
   const upload = await page.request.post(`/api/matters/${CASE}/upload`, {

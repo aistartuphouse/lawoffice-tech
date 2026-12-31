@@ -7,6 +7,7 @@ import {
   markStatementsReviewed,
   setWorkItemStatus,
 } from "@/lib/domain/case-activity";
+import { UPLOAD_WORK_KINDS } from "@/lib/client/requests";
 import { addAuditEvent, getDraft, getMatterWorkspaceForUser } from "@/lib/domain/db";
 
 /** Moves a request or review along. Clients answer through Steve or an upload. */
@@ -32,6 +33,12 @@ export async function PATCH(
     status === "awaiting_attorney" &&
     item.status !== "completed" &&
     CLIENT_WORK_KINDS.includes(item.kind);
+  if (handingBack && UPLOAD_WORK_KINDS.includes(item.kind)) {
+    return NextResponse.json(
+      { error: "This is done once the file is uploaded. Upload it here, or write to your legal team if you don't have it." },
+      { status: 409 }
+    );
+  }
   if (!handingBack) {
     const roleError = await requireRole(guard.user, ["attorney", "staff", "admin"]);
     if (roleError) return roleError;

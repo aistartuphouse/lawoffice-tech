@@ -6,7 +6,7 @@ import {
   getDraft,
   getMatterWorkspaceForUser,
   isDeliveredToClient,
-  upsertDraft,
+  saveDraftChange,
 } from "@/lib/domain/db";
 import { listWorkItems, setWorkItemStatus } from "@/lib/domain/case-activity";
 import type { LegalDraft, LegalDraftSection, UserAccount } from "@/lib/domain/types";
@@ -46,6 +46,19 @@ export async function PATCH(
   }
 
   const body = await req.json().catch(() => ({}));
+  if (body.status === "ready_for_submission") {
+    return NextResponse.json(
+      { error: "A document is approved through its review steps, after someone else verifies it." },
+      { status: 409 }
+    );
+  }
+  const version = existing.version ?? 1;
+  if (body.version !== undefined && body.version !== version) {
+    return NextResponse.json(
+      { error: "Someone else changed this document. Open it again to see the current version." },
+      { status: 409 }
+    );
+  }
   const title =
     typeof body.title === "string" && body.title.trim()
       ? body.title.trim().slice(0, 240)
@@ -137,34 +150,35 @@ export async function PATCH(
       ? { ...existing.metadata, ...(body.metadata as Record<string, string>) }
       : existing.metadata;
 
-  const approving = body.status === "ready_for_submission";
-  if (approving && guard.user.role !== "attorney") {
-    return NextResponse.json(
-      { error: "An attorney has to approve this document." },
-      { status: 403 }
-    );
-  }
-  // An approval covers the words that were approved, so any later change to
-  // them puts the document back to draft.
+  // Checks and approvals cover one version of the words, so any later change
+  // makes a new version that starts over as a draft.
   const contentChanged =
     title !== existing.title ||
     JSON.stringify(sections) !== JSON.stringify(existing.sections) ||
     JSON.stringify(metadata) !== JSON.stringify(existing.metadata);
-  const status: LegalDraft["status"] = approving
-    ? "ready_for_submission"
-    : body.status === "draft" || contentChanged
-      ? "draft"
-      : existing.status;
+  if (contentChanged && existing.review?.filed) {
+    return NextResponse.json(
+      { error: "This version was filed or sent, so it can't change. Prepare a new document instead." },
+      { status: 409 }
+    );
+  }
+  const status: LegalDraft["status"] =
+    body.status === "draft" || contentChanged ? "draft" : existing.status;
   const now = new Date().toISOString();
 
   const updated: LegalDraft = {
     ...existing,
-    approvedByUserId: approving
-      ? guard.user.id
-      : status === "draft"
-        ? undefined
-        : existing.approvedByUserId,
-    approvedAt: approving ? now : status === "draft" ? undefined : existing.approvedAt,
+    approvedByUserId: status === "draft" ? undefined : existing.approvedByUserId,
+    approvedAt: status === "draft" ? undefined : existing.approvedAt,
+    ...(contentChanged && {
+      version: version + 1,
+      lastEditedByUserId: guard.user.id,
+      review: {
+        preparedBy: [
+          ...new Set([...(existing.review?.preparedBy ?? [existing.createdByUserId ?? ""]), guard.user.id].filter(Boolean)),
+        ],
+      },
+    }),
     title,
     formatStyle,
     status,
@@ -175,10 +189,15 @@ export async function PATCH(
     updatedAt: now,
   };
 
-  await upsertDraft(updated);
-  if (approving) {
+  if (!(await saveDraftChange(updated, { version, updatedAt: existing.updatedAt }))) {
+    return NextResponse.json(
+      { error: "Someone else changed this document. Open it again to see the current version." },
+      { status: 409 }
+    );
+  }
+  if (contentChanged) {
     for (const w of await listWorkItems(id)) {
-      if (w.refId === draftId && w.status !== "completed") {
+      if (w.refId === draftId && w.kind === "revise_draft" && w.status !== "completed") {
         await setWorkItemStatus(id, w.id, "completed", guard.user.id);
       }
     }
@@ -186,8 +205,10 @@ export async function PATCH(
   await addAuditEvent(
     id,
     guard.user.role === "client" ? "client" : "attorney",
-    approving ? "LEGAL_DRAFT_APPROVED" : "LEGAL_DRAFT_UPDATED",
-    `${guard.user.fullName} ${approving ? "approved" : "updated"} "${updated.title}".`
+    "LEGAL_DRAFT_UPDATED",
+    contentChanged
+      ? `${guard.user.fullName} changed "${updated.title}". It is now version ${updated.version} and has to be verified again.`
+      : `${guard.user.fullName} updated "${updated.title}".`
   );
 
   return NextResponse.json({
@@ -212,6 +233,12 @@ export async function DELETE(
     return NextResponse.json(
       { error: "Only counsel can delete attorney-created documents." },
       { status: 403 }
+    );
+  }
+  if (existing.review?.filed) {
+    return NextResponse.json(
+      { error: "This document was filed or sent, so it stays on the case." },
+      { status: 409 }
     );
   }
 

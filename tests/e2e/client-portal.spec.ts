@@ -99,8 +99,10 @@ test("Client opens a case, reviews evidence beside the case, uses Steve, and wor
     await expect(page.getByRole("button", { name: "Upload Document" })).toBeVisible();
   }
 
+  await expect(page.getByRole("banner").getByText("Updated today")).toBeVisible();
+
   // Back to the list; a case also opens from the keyboard.
-  await page.getByRole("banner").getByRole("link", { name: "My Cases" }).click();
+  await page.getByRole("main").getByRole("link", { name: "My Cases" }).click();
   const card = page.getByTestId("case-card");
   await expect(card).toHaveCount(1);
   await expect.poll(() => noSidewaysScroll(page)).toBe(true);

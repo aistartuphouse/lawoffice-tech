@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiUser, requireRole } from "@/lib/auth/api-guard";
+import { isDeskStaff } from "@/lib/auth/duties";
 import { getUserByEmail, getUserById } from "@/lib/auth/auth";
 import {
   getMatter,
@@ -65,6 +66,9 @@ export async function POST(req: Request) {
     ? (rawAccessRole as "owner" | "attorney" | "staff" | "viewer")
     : "viewer";
 
+  if (isDeskStaff(targetUser)) {
+    return NextResponse.json({ error: `${targetUser.fullName} works at the help or billing desk, so they can't be added to a case.` }, { status: 409 });
+  }
   if (matter.ownerUserId === targetUser.id) {
     return NextResponse.json(
       { error: `${targetUser.fullName} already owns this case.` },

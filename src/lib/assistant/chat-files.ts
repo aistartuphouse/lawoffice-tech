@@ -58,6 +58,22 @@ function fileName(raw: string, format: ChatFileFormat): string {
   return `${base || "Document"}.${format}`;
 }
 
+/**
+ * Whether what was written is a paper for a court or the other side. A summary
+ * may mention a complaint; a letter that makes a demand is one, whatever its name.
+ */
+export function isLegalPaper(name: string, content: string): boolean {
+  const opening = content.split("\n").filter((l) => l.trim()).slice(0, 2).join("\n").slice(0, 240);
+  if (!/\b(?:summary|timeline|list|checklist|index|calendar|questions)\b/i.test(name) && LEGAL_PAPER.test(`${name}\n${opening}`)) {
+    return true;
+  }
+  return (
+    (/^\W*(?:dear|to whom|sent (?:by|via)|via (?:certified|email|courier))\b/im.test(content) ||
+      /\b(?:hereby (?:demands?|notif\w+|gives? notice)|(?:plaintiff|petitioner)s? (?:alleges?|respectfully)|you are (?:hereby )?commanded)\b/i.test(content)) &&
+    LEGAL_PAPER.test(content.slice(0, 1500))
+  );
+}
+
 export function createChatFile(input: {
   name: string;
   format: ChatFileFormat;
@@ -67,7 +83,7 @@ export function createChatFile(input: {
   if (!content) return null;
   const legal =
     (input.format === "pdf" || input.format === "docx" || input.format === "txt") &&
-    LEGAL_PAPER.test(`${input.name}\n${content.slice(0, 400)}`);
+    isLegalPaper(input.name, content);
   return {
     id: crypto.randomUUID(),
     name: fileName(input.name, input.format),
@@ -94,9 +110,9 @@ export function caseCalendar(ws: MatterWorkspace): string | null {
     .filter((d) => d.suggestionStatus !== "declined")
     .map((d) => ({
       id: d.id,
-      title: d.title,
+      title: d.basis && !d.basis.confirmed ? `${d.title} (not confirmed)` : d.title,
       date: d.dueDate,
-      description: d.description,
+      description: [d.description, d.basis?.source].filter(Boolean).join(" "),
       kind: d.kind,
       priority: d.priority,
       completed: d.completed,

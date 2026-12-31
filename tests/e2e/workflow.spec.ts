@@ -84,8 +84,8 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
     await page.getByRole("button", { name: /Sign In to My Account/i }).click();
 
     await expect(page).toHaveURL("http://127.0.0.1:3100/portal");
-    await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "No clients yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My Cases" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No cases yet" })).toBeVisible();
 
     // Signed-in attorneys visiting /attorney are redirected into their live /portal Attorney View
     await page.goto("/attorney");
@@ -171,7 +171,7 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
       });
 
       // A source opens on its page of the real PDF, beside the evidence.
-      await page.getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("button", { name: "Attorney Tools", exact: true }).click();
       await page.getByRole("menuitem", { name: "Evidence Review" }).click();
       await page.getByRole("button", { name: "01_Apex_Agreement_Executed.pdf, page 2" }).first().click();
       const viewer = page.getByTestId("document-preview");
@@ -252,7 +252,7 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
 
       // The case has no client account, so there is an alert about it
       await page.getByRole("link", { name: /go to Attorney Dashboard/ }).click();
-      await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "My Cases" })).toBeVisible();
       await page.getByRole("button", { name: /^Messages/ }).click();
       const messages = page.getByRole("dialog", { name: "Messages" });
       await expect(messages.getByRole("button", { name: /No client account yet/ })).toBeVisible();
@@ -335,7 +335,7 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
         .getByRole("button", { name: /^Create Case$/i })
         .click();
 
-      await expect(page.getByRole("banner").getByRole("link", { name: "My Cases" })).toBeVisible({
+      await expect(page.getByRole("main").getByRole("link", { name: "My Cases" })).toBeVisible({
         timeout: 10_000,
       });
       await expect(page.getByText(/reading your documents/i)).toHaveCount(0, {
@@ -481,7 +481,7 @@ test.describe("lawoffice.tech Auth, Dashboard & Contract-Dispute Workspace E2E",
       // Verify user lands in the authenticated My work workspace with their matter
       await expect(page).toHaveURL(/\/portal\?matter=/);
       await expect(
-        page.getByRole("banner").getByRole("link", { name: "My Cases" })
+        page.getByRole("main").getByRole("link", { name: "My Cases" })
       ).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText(/Brooks Studio LLC/i).first()).toBeVisible();
     } finally {

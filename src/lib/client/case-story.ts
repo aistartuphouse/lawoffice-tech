@@ -3,8 +3,10 @@
  * summary, the numbered key facts, why each file matters, what makes the case
  * stronger, and one timeline of everything with a date.
  */
+import { endSentence } from "@/lib/domain/sentence";
 import { knownValue } from "@/lib/domain/case-title";
 import type {
+  ClientNextStep,
   DocumentKind,
   ExtractedFact,
   MatterWorkspace,
@@ -23,20 +25,31 @@ import {
   getCaseStrength,
   type CaseAudience,
 } from "./case-overview";
-import { resolveClientNextSteps } from "@/lib/pipeline/client-steps";
+import { needsUpload, resolveClientNextSteps } from "@/lib/pipeline/client-steps";
+import { compareEventDates, describeEventDate, isFullDate } from "@/lib/evidence/dates";
+import { isPlaceholder, milestone } from "@/lib/evidence/milestones";
+import { factSupport, SUPPORT_WORDS } from "@/lib/evidence/support";
+import { deadlineStanding, type DueStanding } from "@/lib/domain/urgency";
 
 const usable = (f?: ExtractedFact): SourceQuoteAnchor | undefined =>
   f?.anchor && f.anchor.matchConfidence !== "none" ? f.anchor : undefined;
-
-const sentence = (s: string) => {
-  const t = s.trim();
-  return !t || /[.!?]$/.test(t) ? t : `${t}.`;
-};
 
 export function visibleFacts(ws: MatterWorkspace, audience: CaseAudience) {
   return audience === "client"
     ? clientVisibleFacts(ws.facts)
     : counselVisibleFacts(ws.facts);
+}
+
+/** The statement with where it comes from, so a reader can check it. */
+function sourced(ws: MatterWorkspace, f: ExtractedFact): string {
+  const anchor = usable(f);
+  const support = factSupport(f, ws.contradictions);
+  const from = anchor
+    ? `${anchor.documentName}, page ${anchor.pageNumber}${support === "verified" ? "" : `; ${SUPPORT_WORDS[support]}`}`
+    : f.verificationStatus === "attorney_approved"
+      ? "confirmed by the legal team"
+      : SUPPORT_WORDS[support];
+  return `${endSentence(f.summary || f.title)} (${from})`;
 }
 
 /* ---------- Summary ---------- */
@@ -64,9 +77,9 @@ export function buildCaseSummary(
 
   const type = matter.disputeType.toLowerCase().replace(/\s*dispute$/, "");
   add("Background", [
-    matter.clientSummary && sentence(matter.clientSummary),
+    matter.clientSummary && endSentence(matter.clientSummary),
     !matter.clientSummary &&
-      `This is a ${type || "legal"} dispute${opposing ? ` with ${opposing}` : ""}${place ? ` in ${place}` : ""}.`,
+      endSentence(`This is a ${type || "legal"} dispute${opposing ? ` with ${opposing}` : ""}${place ? ` in ${place}` : ""}`),
   ]);
 
   const side = matter.clientRole?.role;
@@ -79,20 +92,20 @@ export function buildCaseSummary(
     "What happened",
     facts
       .filter((f) => f.eventDate && f.category !== "contract_term" && f.category !== "party")
-      .sort((a, b) => a.eventDate!.localeCompare(b.eventDate!))
+      .sort((a, b) => compareEventDates(a.eventDate, b.eventDate))
       .slice(0, 8)
-      .map((f) => `${formatDay(f.eventDate!, { alwaysYear: true })}: ${sentence(f.summary || f.title)}`)
+      .map((f) => `${describeEventDate(f.eventDate, f.dateText)}: ${sourced(ws, f)}`)
   );
 
   add("Agreements and terms", [
     ...facts
       .filter((f) => f.category === "contract_term" || f.category === "signature")
       .slice(0, 5)
-      .map((f) => sentence(f.summary || f.title)),
+      .map((f) => sourced(ws, f)),
     matter.curePeriodDays !== undefined &&
       `The agreement gives ${matter.curePeriodDays} days to fix a problem after written notice.`,
     knownValue(matter.governingLaw) && `It is governed by the law of ${matter.governingLaw!.replace(/^(the )?(laws? of )?(the )?(state of )?/i, "")}.`,
-    knownValue(matter.venueOrArbitration) && sentence(`Disputes go to: ${matter.venueOrArbitration}`),
+    knownValue(matter.venueOrArbitration) && endSentence(`Disputes go to: ${matter.venueOrArbitration}`),
   ]);
 
   const amount = formatUsd(matter.claimedAmountCents);
@@ -103,7 +116,7 @@ export function buildCaseSummary(
     ...facts
       .filter((f) => f.category === "payment" || f.category === "damages")
       .slice(0, 4)
-      .map((f) => sentence(f.summary || f.title)),
+      .map((f) => sourced(ws, f)),
   ]);
 
   const backed = facts.filter((f) => usable(f)).length;
@@ -118,7 +131,7 @@ export function buildCaseSummary(
     ws.contradictions
       .filter((c) => !c.resolved && c.severity !== "info")
       .slice(0, 4)
-      .map((c) => sentence(c.description || c.title))
+      .map((c) => endSentence(c.description || c.title))
   );
 
   add("Still needed", [
@@ -126,7 +139,7 @@ export function buildCaseSummary(
       .filter((q) => q.status === "pending")
       .slice(0, 3)
       .map((q) => q.question),
-    ...ws.elements.flatMap((e) => e.missingDetails).slice(0, 4).map(sentence),
+    ...ws.elements.flatMap((e) => e.missingDetails).slice(0, 4).map(endSentence),
   ]);
 
   const next = (ws.deadlines || [])
@@ -135,13 +148,13 @@ export function buildCaseSummary(
     .slice(0, 4);
   add(
     "Important dates",
-    next.map((d) => `${formatDay(d.dueDate, { alwaysYear: true })}: ${sentence(d.title)}`)
+    next.map((d) => `${formatDay(d.dueDate, { alwaysYear: true })}: ${endSentence(d.title)} ${endSentence(d.basis?.source ?? "Not confirmed yet")}`)
   );
 
   const told = (ws.clientStatements ?? []).slice(-5);
   add(
     you ? "What you told Steve" : "What the client told Steve (unverified)",
-    told.map((s) => sentence(s.response))
+    told.map((s) => endSentence(s.response))
   );
   return sections;
 }
@@ -180,12 +193,12 @@ export function buildKeyFacts(
       (a, b) =>
         Number(!usable(a)) - Number(!usable(b)) ||
         FACT_RANK[a.category] - FACT_RANK[b.category] ||
-        (a.eventDate ?? "9999").localeCompare(b.eventDate ?? "9999")
+        compareEventDates(a.eventDate, b.eventDate)
     )
     .map((f, i) => ({
       id: f.id,
       number: i + 1,
-      text: sentence(f.summary.trim() || f.title),
+      text: endSentence(f.summary.trim() || f.title),
       anchor: usable(f),
       confirmed: f.verificationStatus === "attorney_approved" || undefined,
       basis: usable(f)
@@ -291,7 +304,7 @@ export function explainStrength(ws: MatterWorkspace): StrengthExplanation | null
     e.status === "supported"
       ? []
       : e.missingDetails.length
-        ? e.missingDetails.map((m) => sentence(m))
+        ? e.missingDetails.map((m) => endSentence(m))
         : [`More proof of ${name(e.label).toLowerCase()}.`];
   return {
     ...s,
@@ -322,7 +335,10 @@ export interface TimelineItem {
   key: string;
   kind: "event" | "added" | "deadline" | "task" | "request";
   sourceId: string;
+  /** YYYY, YYYY-MM or YYYY-MM-DD, as exact as the source is. Empty when there is none. */
   date: string;
+  /** The date in words, such as "early 2004". */
+  when: string;
   title: string;
   description: string;
   tone: TimelineTone;
@@ -331,6 +347,12 @@ export interface TimelineItem {
   category?: ExtractedFact["category"];
   completed: boolean;
   past: boolean;
+  /** Only for a confirmed date that is close or past. */
+  standing?: DueStanding;
+  /** Where a due date comes from. */
+  source?: string;
+  /** What the files sent so far amount to. */
+  progress?: string;
   anchor?: SourceQuoteAnchor;
   /** What a click on the main button does, besides opening evidence. */
   action?: "upload" | "steve" | "calendar" | "review";
@@ -358,17 +380,23 @@ export function buildTimeline(
   options: { audience: CaseAudience; userId: string; now?: Date }
 ): TimelineItem[] {
   const { audience, userId, now = new Date() } = options;
-  const isPast = (date: string) => (daysUntil(date, now) ?? 0) < 0;
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  // A month or a year is over once the whole of it is.
+  const isPast = (date: string) => date.slice(0, 10) < today.slice(0, date.length);
   const items: TimelineItem[] = [];
 
   for (const f of visibleFacts(ws, audience)) {
-    if (!f.eventDate) continue;
-    const [label, tone] = EVENT_LABEL[f.category];
+    if (!f.eventDate || isPlaceholder(f.title)) continue;
+    const kind = milestone(f);
+    const [usual, usualTone] = EVENT_LABEL[f.category];
+    const label = kind?.label ?? usual;
+    const tone = f.category === "signature" && !kind?.agreed ? "event" : usualTone;
     items.push({
       key: `fact-${f.id}`,
       kind: "event",
       sourceId: f.id,
       date: f.eventDate,
+      when: describeEventDate(f.eventDate, f.dateText),
       title: f.title,
       description: f.summary,
       tone: ADVERSE.test(f.title) ? "bad" : tone,
@@ -381,19 +409,20 @@ export function buildTimeline(
   }
 
   for (const e of ws.timelineEntries ?? []) {
-    if (e.kind !== "event" || !e.eventDate || e.status === "declined") continue;
+    if (e.kind !== "event" || !e.eventDate || e.status === "declined" || isPlaceholder(e.title)) continue;
     items.push({
       key: `entry-${e.id}`,
       kind: "added",
       sourceId: e.id,
       date: e.eventDate,
+      when: describeEventDate(e.eventDate, e.dateText),
       title: e.title,
       description: e.description,
       tone: "event",
       label: e.status === "accepted" ? "Added event" : "Added, not yet verified",
       completed: false,
       past: isPast(e.eventDate),
-      editable: e.createdByUserId === userId && e.status === "pending_review",
+      editable: audience === "counsel" || e.createdByUserId === userId,
       entry: e,
     });
   }
@@ -404,16 +433,18 @@ export function buildTimeline(
       (audience === "client" || d.entryType !== "client_personal")
   );
   const { hardDeadlineDate, hardDeadlineReason } = ws.matter;
-  if (hardDeadlineDate && !deadlines.some((d) => d.dueDate === hardDeadlineDate)) {
+  if (hardDeadlineDate && !ws.deadlines?.some((d) => d.dueDate === hardDeadlineDate)) {
     items.push({
       key: "hard-deadline",
       kind: "deadline",
       sourceId: "hard-deadline",
       date: hardDeadlineDate,
-      title: hardDeadlineReason || "Deadline reported at intake",
-      description: "Reported when the case was opened.",
+      when: describeEventDate(hardDeadlineDate),
+      title: hardDeadlineReason || "Date reported when the case was opened",
+      description: "",
+      source: "Reported when the case was opened. Not confirmed yet.",
       tone: "deadline",
-      label: "Deadline",
+      label: "Date to confirm",
       completed: false,
       past: isPast(hardDeadlineDate),
     });
@@ -427,8 +458,15 @@ export function buildTimeline(
       kind: own ? "task" : "deadline",
       sourceId: d.id,
       date: d.dueDate,
+      when: describeEventDate(d.dueDate),
       title: d.title,
       description: d.description ?? "",
+      standing: deadlineStanding(d, now),
+      source: own
+        ? undefined
+        : d.basis?.maybeMet
+          ? `${d.basis.source} Another record suggests this was already done.`
+          : d.basis?.source,
       tone: own ? "task" : court ? "court" : "deadline",
       label: suggested
         ? audience === "client"
@@ -436,34 +474,35 @@ export function buildTimeline(
           : "Suggested by the client"
         : own
           ? "Your reminder"
-          : court
-            ? "Court date"
-            : "Deadline",
+          : !d.basis?.confirmed
+            ? "Date to confirm"
+            : court
+              ? "Court date"
+              : "Deadline",
       completed: d.completed,
       past: isPast(d.dueDate),
       editable:
         audience === "client" ? canClientEditDeadline(d, userId) : !suggested,
-      action: suggested && audience === "counsel" ? "review" : undefined,
+      action: audience === "counsel" && !own && (suggested || !d.basis?.confirmed) ? "review" : undefined,
     });
   }
 
   if (audience === "client") {
     for (const s of resolveClientNextSteps(ws)) {
       if (!s.dueDate || items.some((i) => i.date === s.dueDate && i.title === s.title)) continue;
-      if (s.id === "step-deadline-watch") continue;
       items.push({
         key: `step-${s.id}`,
         kind: "task",
         sourceId: s.id,
         date: s.dueDate,
+        when: describeEventDate(s.dueDate),
         title: s.title,
         description: s.whyItMatters,
         tone: "task",
         label: "To do",
         completed: Boolean(s.completed),
         past: isPast(s.dueDate),
-        editable: true,
-        action: s.category === "documentation" ? "upload" : undefined,
+        ...stepAction(s),
       });
     }
   }
@@ -475,12 +514,14 @@ export function buildTimeline(
       kind: "request",
       sourceId: w.id,
       date: w.dueDate,
+      when: describeEventDate(w.dueDate),
       title: w.title,
       description: w.detail,
       tone: "task",
       label: workStatusLabel(w, now),
       completed: w.status === "completed",
       past: isPast(w.dueDate),
+      progress: w.uploads?.message,
       action: audience === "client" ? requestAction(w) : "review",
     });
   }
@@ -488,17 +529,23 @@ export function buildTimeline(
   return items.sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
 }
 
+/** A step that asks for a file is settled by the file, so it can't be ticked off. */
+const stepAction = (s: ClientNextStep) =>
+  needsUpload(s)
+    ? { action: "upload" as const, progress: s.uploads?.message }
+    : { editable: true };
+
 export function requestAction(w: WorkItem): "upload" | "steve" {
   return w.kind === "missing_documents" || w.kind === "signature" ? "upload" : "steve";
 }
 
 /** Open things to do that have no date, so they can't be placed on the path. */
 export function undatedTasks(ws: MatterWorkspace, audience: CaseAudience): TimelineItem[] {
-  const base = { date: "", tone: "task" as const, completed: false, past: false };
+  const base = { date: "", when: "", tone: "task" as const, completed: false, past: false };
   const items: TimelineItem[] = [];
   if (audience === "client") {
     for (const s of resolveClientNextSteps(ws)) {
-      if (s.dueDate || s.id === "step-answer-questions" || s.id === "step-deadline-watch") continue;
+      if (s.dueDate || s.id === "step-answer-questions") continue;
       items.push({
         ...base,
         key: `step-${s.id}`,
@@ -508,8 +555,7 @@ export function undatedTasks(ws: MatterWorkspace, audience: CaseAudience): Timel
         description: s.whyItMatters,
         label: "To do",
         completed: Boolean(s.completed),
-        editable: true,
-        action: s.category === "documentation" ? "upload" : undefined,
+        ...stepAction(s),
       });
     }
   }
@@ -524,26 +570,48 @@ export function undatedTasks(ws: MatterWorkspace, audience: CaseAudience): Timel
       description: w.detail,
       label: workStatusLabel(w),
       completed: w.status === "completed",
+      progress: w.uploads?.message,
       action: audience === "client" ? requestAction(w) : "review",
     });
   }
   return items.sort((a, b) => Number(a.completed) - Number(b.completed));
 }
 
-/** What still has to be done: dated things in date order, then the rest. */
+/**
+ * What still has to be done: dated things in date order, then the rest. A
+ * client sees only their own part here. Case deadlines are the firm's to meet.
+ */
 export function openTasks(
   ws: MatterWorkspace,
   options: { audience: CaseAudience; userId: string; now?: Date }
 ): TimelineItem[] {
   return [
-    ...buildTimeline(ws, options).filter((i) => i.kind !== "event" && i.kind !== "added"),
+    ...buildTimeline(ws, options).filter(
+      (i) => i.kind === "task" || i.kind === "request" || (i.kind === "deadline" && options.audience === "counsel")
+    ),
     ...undatedTasks(ws, options.audience),
   ].filter((i) => !i.completed);
 }
 
+/** Confirmed dates still to come, which the legal team looks after. */
+export function firmDates(ws: MatterWorkspace, options: { userId: string; now?: Date }): TimelineItem[] {
+  return buildTimeline(ws, { ...options, audience: "client" }).filter(
+    (i) => i.kind === "deadline" && !i.completed && !i.past && i.label !== "Date to confirm" && i.label !== "Date you suggested"
+  );
+}
+
+/** Only a confirmed date, or one the legal team set on a request, can be late. */
+export function dueState(item: Pick<TimelineItem, "completed" | "standing" | "label">): DueStanding | undefined {
+  if (item.completed) return undefined;
+  return item.standing ?? (item.label === "Overdue" ? "late" : undefined);
+}
+
+export const DUE_WORD: Record<DueStanding, string> = { urgent: "Urgent", late: "Past due" };
+
 export function workStatusLabel(w: WorkItem, now: Date = new Date()): string {
-  if (w.status !== "completed" && w.dueDate && (daysUntil(w.dueDate, now) ?? 0) < 0) {
-    return "Overdue";
+  // The date was set by the legal team. Once the reply is in, nobody is late.
+  if (w.status === "pending" || w.status === "awaiting_client") {
+    if (w.dueDate && isFullDate(w.dueDate) && (daysUntil(w.dueDate, now) ?? 0) < 0) return "Overdue";
   }
   return {
     pending: "Pending",

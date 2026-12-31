@@ -255,8 +255,9 @@ export function IntakeWizard({
             intakeFor: intakeTarget,
             // Left blank, the case is named from its parties and renamed as they become clear.
             title: caseTitle.trim() || undefined,
-            clientName: effectiveClient,
-            clientEmail: trimmedClientEmail || undefined,
+            // For a client the server takes both from the signed-in account.
+            clientName: isProviderRole ? effectiveClient : undefined,
+            clientEmail: (isProviderRole && trimmedClientEmail) || undefined,
             clientUserId: selectedClient?.id,
             ...(participants.length > 0 && {
               participants: participants.map((p) => ({
@@ -462,13 +463,13 @@ export function IntakeWizard({
         <section aria-labelledby="intake-client">
           <div className="in-head">
             <h2 id="intake-client">Client</h2>
-            <div role="group" aria-label="Who is this case for?" className="in-switch">
+            {isProviderRole && <div role="group" aria-label="Who is this case for?" className="in-switch">
               <button
                 type="button"
                 aria-pressed={intakeTarget === "client"}
                 onClick={() => handleIntakeTargetChange("client")}
               >
-                {isProviderRole ? "A client" : "Someone else"}
+                A client
               </button>
               <button
                 type="button"
@@ -477,8 +478,14 @@ export function IntakeWizard({
               >
                 Me or my company
               </button>
-            </div>
+            </div>}
           </div>
+          {!isProviderRole && (
+            <p>
+              This case will be in the name of <strong>{selfDefaultName}</strong>, {user.email}. To change that,
+              update your name or company in Account Settings.
+            </p>
+          )}
 
           {intakeTarget === "client" && clients && clients.length > 0 && (
             <IntakeClientPicker
@@ -499,7 +506,7 @@ export function IntakeWizard({
             />
           )}
 
-          <div hidden={usesExistingClient && !selectedClient} className="cp-field-grid">
+          <div hidden={!isProviderRole || (usesExistingClient && !selectedClient)} className="cp-field-grid">
             <div className="cp-field">
               <label htmlFor="intake-client-name">Client or business name</label>
               <input

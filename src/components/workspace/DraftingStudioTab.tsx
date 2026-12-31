@@ -13,11 +13,13 @@ import type {
   SourceQuoteAnchor,
   UserRole,
 } from "@/lib/domain/types";
+import { draftStanding } from "@/lib/drafting/review-steps";
 import { LEGAL_TASK_CATALOG, LEGAL_TASK_LIST } from "@/lib/drafting/task-catalog";
 
 interface DraftingStudioTabProps {
   workspace: MatterWorkspace;
   userRole: UserRole;
+  currentUserId: string;
   /** The document to open first, for example from a review task. */
   openDraftId?: string;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
@@ -30,6 +32,7 @@ const CATEGORIES = [...new Set(LEGAL_TASK_LIST.map((t) => t.category))];
 export function DraftingStudioTab({
   workspace,
   userRole,
+  currentUserId,
   openDraftId,
   onWorkspaceUpdated,
   onSelectAnchor,
@@ -63,7 +66,7 @@ export function DraftingStudioTab({
                 >
                   <strong>{d.title}</strong>
                   <span>
-                    {d.status === "ready_for_submission" ? "Approved" : "Draft"}, {formatTimestampDay(d.updatedAt)}
+                    {draftStanding(d).label}, {formatTimestampDay(d.updatedAt)}
                   </span>
                 </button>
               </li>
@@ -75,8 +78,9 @@ export function DraftingStudioTab({
         <DraftDocument
           key={active.id}
           draft={active}
-          matterId={workspace.matter.id}
+          workspace={workspace}
           userRole={userRole}
+          currentUserId={currentUserId}
           onInspectAnchor={onSelectAnchor}
           onWorkspaceUpdated={onWorkspaceUpdated}
         />
@@ -140,7 +144,7 @@ function NewDocumentDialog({
   return (
     <Dialog
       title="New document"
-      subtitle="Prepared from the facts on this case. It stays a draft until an attorney approves it."
+      subtitle="Prepared from the facts on this case. Someone else verifies it before an attorney approves it."
       busy={busy}
       onClose={onClose}
     >

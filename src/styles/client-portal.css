@@ -756,13 +756,31 @@
   }
 }
 
+/* Over the page like the File Index, with its place in the page kept. */
 .cp-viewer.fullscreen {
   position: fixed;
   inset: 0;
   z-index: 90;
   height: auto;
-  padding: 12px clamp(12px, 3vw, 40px);
+  min-height: 0;
+  padding: 12px;
   background: var(--ja-bg0);
+}
+
+.cp-viewer-back {
+  position: fixed;
+  inset: 0;
+  z-index: 89;
+  background: rgb(0 0 0 / 0.62);
+}
+
+@media (min-width: 768px) {
+  .cp-viewer.fullscreen {
+    inset: 3vh max(3vw, calc((100vw - 1180px) / 2));
+    padding: 18px 22px;
+    border: 1px solid var(--ja-line-strong);
+    border-radius: 16px;
+  }
 }
 
 .cp-viewer-empty {

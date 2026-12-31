@@ -2,15 +2,13 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import type { OAuthProviderPublicInfo } from "@/lib/domain/types";
-import { openContact } from "@/components/shell/SiteFooter";
-import { GoldRule } from "@/components/ui/Brand";
-import { BrandLockup } from "@/components/ui/PortalPrimitives";
 import { OAuthProviderIcon } from "./OAuthProviderIcon";
-import "./auth.css";
+import { PasswordField } from "./PasswordField";
+import { AuthSheet, ForgotEmail, ForgotPassword } from "./Recovery";
 
-type AuthMode = "login" | "register";
+type AuthMode = "login" | "register" | "forgot-password" | "forgot-email";
 
 interface AuthScreenProps {
   nextPath?: string;
@@ -31,7 +29,6 @@ export function AuthScreen({
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [organization, setOrganization] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(initialError || null);
 
@@ -91,143 +88,116 @@ export function AuthScreen({
     }
   }
 
+  const back = () => changeMode("login");
+  if (mode === "forgot-password") return <ForgotPassword email={email} onBack={back} />;
+  if (mode === "forgot-email") return <ForgotEmail onBack={back} />;
+
   return (
-    <div className="lot-scope lot-auth">
-      <header className="lg-bar">
-        <Link href="/" aria-label="lawoffice.tech home">
-          <BrandLockup size="md" />
-        </Link>
-      </header>
+    <AuthSheet title={registering ? "Create your account" : "Sign in"}>
+      <div className="lot-auth-modes">
+        <button type="button" aria-pressed={!registering} onClick={() => changeMode("login")}>
+          Sign In
+        </button>
+        <button type="button" aria-pressed={registering} onClick={() => changeMode("register")}>
+          Create Account
+        </button>
+      </div>
 
-      <main className="lot-auth-main">
-        <div>
-          <h1>{registering ? "Create your account" : "Sign in"}</h1>
-          <GoldRule />
+      {error && (
+        <p role="alert" className="cp-notice bad">
+          {error}
+        </p>
+      )}
+
+      {offered.length > 0 && (
+        <div className="lot-auth-social">
+          {offered.map((provider) => (
+            <button
+              key={provider.id}
+              type="button"
+              disabled={busy !== null}
+              onClick={() => continueWith(provider)}
+            >
+              {busy === provider.id ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+              ) : (
+                <OAuthProviderIcon provider={provider.id} className="h-5 w-5" />
+              )}
+              Continue with {provider.name}
+              {lastUsed === provider.id && <small>Last used</small>}
+            </button>
+          ))}
+          <hr />
         </div>
+      )}
 
-        <div className="lot-auth-modes">
-          <button type="button" aria-pressed={!registering} onClick={() => changeMode("login")}>
-            Sign In
-          </button>
-          <button type="button" aria-pressed={registering} onClick={() => changeMode("register")}>
-            Create Account
-          </button>
-        </div>
-
-        {error && (
-          <p role="alert" className="cp-notice bad">
-            {error}
-          </p>
-        )}
-
-        {offered.length > 0 && (
-          <div className="lot-auth-social">
-            {offered.map((provider) => (
-              <button
-                key={provider.id}
-                type="button"
-                disabled={busy !== null}
-                onClick={() => continueWith(provider)}
-              >
-                {busy === provider.id ? (
-                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <OAuthProviderIcon provider={provider.id} className="h-5 w-5" />
-                )}
-                Continue with {provider.name}
-                {lastUsed === provider.id && <small>Last used</small>}
-              </button>
-            ))}
-            <p>
-              <span>{lastUsed === "email" ? "or use your email, like last time" : "or use your email"}</span>
-            </p>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="sh-form">
-          {registering && (
-            <>
-              <label htmlFor="auth-fullname">
-                Full name
-                <input
-                  id="auth-fullname"
-                  required
-                  autoComplete="name"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="lot-input"
-                />
-              </label>
-              <label htmlFor="auth-org">
-                Company, if this is for a business
-                <input
-                  id="auth-org"
-                  autoComplete="organization"
-                  value={organization}
-                  onChange={(e) => setOrganization(e.target.value)}
-                  className="lot-input"
-                />
-              </label>
-            </>
-          )}
-          <label htmlFor="auth-email">
-            Email
-            <input
-              id="auth-email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="lot-input"
-            />
-          </label>
-          <div className="lot-auth-password">
-            <label htmlFor="auth-password">
-              {registering ? "Password, at least 8 characters" : "Password"}
+      <form onSubmit={handleSubmit} className="sh-form">
+        {registering && (
+          <>
+            <label htmlFor="auth-fullname">
+              Full name
               <input
-                id="auth-password"
-                type={showPassword ? "text" : "password"}
+                id="auth-fullname"
                 required
-                minLength={registering ? 8 : 1}
-                autoComplete={registering ? "new-password" : "current-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
                 className="lot-input"
               />
             </label>
-            <button
-              type="button"
-              onClick={() => setShowPassword((prev) => !prev)}
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              aria-pressed={showPassword}
-            >
-              {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-            </button>
-          </div>
-          <button type="submit" disabled={busy !== null} className="lot-btn lot-btn-primary at-btn">
-            {busy === "email" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            {registering ? "Create My Account" : "Sign In to My Account"}
-          </button>
-        </form>
+            <label htmlFor="auth-org">
+              Company, if this is for a business
+              <input
+                id="auth-org"
+                autoComplete="organization"
+                value={organization}
+                onChange={(e) => setOrganization(e.target.value)}
+                className="lot-input"
+              />
+            </label>
+          </>
+        )}
+        <label htmlFor="auth-email">
+          Email
+          <input
+            id="auth-email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="lot-input"
+          />
+        </label>
+        <PasswordField isNew={registering} value={password} onChange={setPassword} />
+        <button type="submit" disabled={busy !== null} className="lot-btn lot-btn-primary at-btn">
+          {busy === "email" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+          {registering ? "Create My Account" : "Sign In to My Account"}
+        </button>
+      </form>
 
-        {registering ? (
-          <p className="lot-auth-note">
-            By creating an account you agree to our{" "}
-            <Link href="/legal">Terms &amp; Privacy Policy</Link>. An account does not create an
-            attorney-client relationship.
-          </p>
-        ) : (
-          <>
+      {!registering && (
+        <div className="lot-auth-forgot">
+          <button type="button" onClick={() => changeMode("forgot-password")}>
+            Forgot password?
+          </button>
+          <button type="button" onClick={() => changeMode("forgot-email")}>
+            Forgot email?
+          </button>
+        </div>
+      )}
+
+      {registering ? (
+        <p className="lot-auth-note">
+          By creating an account you agree to our{" "}
+          <Link href="/legal">Terms &amp; Privacy Policy</Link>. An account does not create an
+          attorney-client relationship.
+        </p>
+      ) : (
+        <>
+          {retired.length > 0 && (
             <details className="lot-auth-note">
               <summary>Trouble signing in?</summary>
-              <p>
-                If you forgot your password,{" "}
-                <button type="button" onClick={openContact}>
-                  contact us
-                </button>{" "}
-                and we will help you get back in.
-              </p>
               {retired.map((provider) => (
                 <p key={provider.id}>
                   If you have always signed in with {provider.name},{" "}
@@ -238,13 +208,13 @@ export function AuthScreen({
                 </p>
               ))}
             </details>
-            <Link href="/start" className="lot-auth-start">
-              New here? Start your case
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          </>
-        )}
-      </main>
-    </div>
+          )}
+          <Link href="/start" className="lot-auth-start">
+            New here? Start your case
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </>
+      )}
+    </AuthSheet>
   );
 }

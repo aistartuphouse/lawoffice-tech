@@ -37,9 +37,11 @@ import type {
   MatterChatMessage,
   MatterWorkspace,
   SourceQuoteAnchor,
+  SteveAction,
   UserRole,
 } from "@/lib/domain/types";
-import { SteveAvatar, type SteveMood } from "./SteveAvatar";
+import type { NewCaseCommand } from "@/lib/client/case-command";
+import { SteveAvatar } from "./SteveAvatar";
 
 interface Line {
   id: string;
@@ -47,6 +49,7 @@ interface Line {
   text: string;
   citations?: SourceQuoteAnchor[];
   attachments?: ChatAttachment[];
+  actions?: SteveAction[];
   links?: ConciergeReply["links"];
 }
 
@@ -63,23 +66,28 @@ interface SteveWidgetProps {
   /** The open case's files are being read right now. */
   reviewing?: boolean;
   /** A new object each time something on the page asks for Steve. */
-  request?: { refId?: string } | null;
+  request?: { refId?: string; ask?: string } | null;
   onNotice?: (notice: SteveNotice) => void;
   onInspectAnchor?: (anchor: SourceQuoteAnchor) => void;
   /** Shows a file from the open case in its viewer. */
   onOpenFile?: (documentId: string) => void;
   onUpload?: (workItemId?: string) => void;
+  /** Shows another part of the open case. */
+  onOpenPart?: (command: NewCaseCommand | "details") => void;
   onHireAttorney?: () => void;
   onOpenMessages?: () => void;
   onFollowLink?: (href: string) => void;
   onWorkspaceUpdated?: (ws: MatterWorkspace) => void;
 }
 
-/** How long he speaks up before it is left as an unread message. */
-const PROMPT_MS = 10_000;
+/** The smallest his panel can be made, in pixels. */
+const MIN_SIZE = { w: 340, h: 380 };
+const SIZE_KEY = "steve-size";
 
 /** What the reader already dismissed during this visit, so he doesn't repeat himself. */
 const quieted = new Set<string>();
+/** Whose visit it is: a new sign-in on the same page starts clean. */
+let visitor = "";
 /** What they have seen in his panel during this visit. */
 const seen = new Set<string>();
 /** Moves on with each case opened, so his panel doesn't offer the same thing every time. */
@@ -106,14 +114,20 @@ function remember(field: "acknowledge" | "read", list: SteveNotice[]) {
   }
 }
 
-/** True the first time it is asked after someone signs in, also when the page is reloaded. */
-function justSignedIn(signIn: string) {
+/** Whether what he says after someone signs in is over with, also when the page is reloaded. */
+function greeted(signIn: string) {
   try {
-    if (sessionStorage.getItem("steve-sign-in") === signIn) return false;
-    sessionStorage.setItem("steve-sign-in", signIn);
-    return true;
+    return sessionStorage.getItem("steve-sign-in") === signIn;
   } catch {
-    return false;
+    return true;
+  }
+}
+
+function endGreeting(signIn: string) {
+  try {
+    sessionStorage.setItem("steve-sign-in", signIn);
+  } catch {
+    // Then he doesn't greet at all.
   }
 }
 
@@ -132,12 +146,14 @@ export function SteveWidget({
   onInspectAnchor,
   onOpenFile,
   onUpload,
+  onOpenPart,
   onHireAttorney,
   onOpenMessages,
   onFollowLink,
   onWorkspaceUpdated,
 }: SteveWidgetProps) {
   const caseId = openCase?.id;
+  const place = `${signIn}|${caseId ?? ""}`;
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
@@ -146,11 +162,9 @@ export function SteveWidget({
   /** Across every case, for the pages outside one. */
   const [allTodos, setAllTodos] = useState<SteveNotice[]>([]);
   const [input, setInput] = useState("");
-  const [writingTo, setWritingTo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [answering, setAnswering] = useState(false);
-  const [mood, setMood] = useState<SteveMood>("idle");
   const [, rerender] = useState(0);
   /** The page the notices belong to: a case, or "" for the rest of the portal. */
   const [loadedFor, setLoadedFor] = useState<string>();
@@ -162,11 +176,19 @@ export function SteveWidget({
   const [unheard, setUnheard] = useState(false);
   /** Answers that arrived while his panel was closed. */
   const [missed, setMissed] = useState(0);
-  /** The reader is on the prompt, so it stays. */
-  const [held, setHeld] = useState(false);
   /** Asked once the earlier conversation is on screen. */
   const [queued, setQueued] = useState<string>();
   const [historyReady, setHistoryReady] = useState(false);
+  /** The question the reader chose to answer, when it isn't the next one. */
+  const [picked, setPicked] = useState<string>();
+  /** A question put off for now. It still counts, and is still listed. */
+  const [putOff, setPutOff] = useState<string>();
+  /** What came up right after an answer was saved: the next question, or "none". */
+  const [cameNext, setCameNext] = useState<string>();
+  /** They are talking to him, so the log follows that and not the open question. */
+  const talking = useRef(false);
+  /** The size the reader gave his panel. Without one, it has its usual size. */
+  const { size, sizer, resizeByKey } = usePanelSize();
   const announced = useRef<Set<string> | null>(null);
   const here = useRef({ caseId, open });
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -174,7 +196,37 @@ export function SteveWidget({
   const logRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
+  // Nothing from one case, or one person, is ever on screen with another: this
+  // runs before the new page is drawn, not after.
+  const [shownFor, setShownFor] = useState(place);
+  if (shownFor !== place) {
+    setShownFor(place);
+    setGuidance(null);
+    setNotices([]);
+    setAllTodos([]);
+    setLines([]);
+    setInput("");
+    setError(null);
+    setAnswering(false);
+    setLoadedFor(undefined);
+    setPromptId(undefined);
+    setSpeaking(false);
+    setUnheard(false);
+    setMissed(0);
+    setQueued(undefined);
+    setPicked(undefined);
+    setPutOff(undefined);
+    setCameNext(undefined);
+  }
+
   useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    if (visitor && visitor !== signIn) {
+      quieted.clear();
+      seen.clear();
+    }
+    visitor = signIn;
+  }, [signIn]);
   useEffect(() => {
     here.current = { caseId, open };
   }, [caseId, open]);
@@ -202,20 +254,7 @@ export function SteveWidget({
   }, [role, caseId]);
 
   useEffect(() => {
-    setGuidance(null);
-    setNotices([]);
-    setAllTodos([]);
-    setLines([]);
-    setError(null);
-    setAnswering(false);
-    setLoadedFor(undefined);
-    setPromptId(undefined);
     if (caseId) setOffer(turn++);
-    setSpeaking(false);
-    setUnheard(false);
-    setHeld(false);
-    setMissed(0);
-    setQueued(undefined);
     announced.current = null;
   }, [caseId]);
   // The case's own update time tells him when there may be something new.
@@ -246,7 +285,12 @@ export function SteveWidget({
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open) inputRef.current?.focus({ preventScroll: true });
-    else if (wasOpen.current) pillRef.current?.focus({ preventScroll: true });
+    else if (wasOpen.current) {
+      pillRef.current?.focus({ preventScroll: true });
+      setAnswering(false);
+      setCameNext(undefined);
+    }
+    talking.current = false;
     wasOpen.current = open;
   }, [open]);
   useEffect(() => {
@@ -262,28 +306,24 @@ export function SteveWidget({
   useEffect(() => {
     if (!request) return;
     show();
-    if (role === "client") setAnswering(true);
+    if (request.ask) {
+      setAnswering(false);
+      setQueued(request.ask);
+    } else if (role === "client") {
+      setAnswering(true);
+      setPicked(request.refId);
+      setPutOff(undefined);
+    }
     // Runs for each new request only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
 
-  useEffect(() => {
-    const log = logRef.current;
-    if (log && lines.length > 0) log.scrollTop = log.scrollHeight;
-  }, [lines, busy, open]);
-
-  useEffect(() => {
-    if (mood !== "happy") return;
-    const timer = setTimeout(() => setMood("idle"), 2600);
-    return () => clearTimeout(timer);
-  }, [mood]);
-
   async function ask(question: string) {
     const text = question.trim();
     if (!text || busy) return;
+    talking.current = true;
     setBusy(true);
     setError(null);
-    setMood("thinking");
     setInput("");
     const mine: Line = { id: `me-${Date.now()}`, from: "me", text };
     setLines((l) => [...l, mine]);
@@ -302,7 +342,6 @@ export function SteveWidget({
       if (here.current.caseId !== caseId) {
         // The answer is kept with the case it was asked on.
         setBusy(false);
-        setMood("idle");
         return;
       }
       if (!here.current.open) setMissed((n) => n + 1);
@@ -312,11 +351,9 @@ export function SteveWidget({
           ? toLine(data.assistantMessage)
           : { id: `st-${Date.now()}`, from: "steve", text: data.reply!.text, links: data.reply!.links },
       ]);
-      setMood("happy");
     } catch (err) {
       setLines((l) => l.filter((x) => x !== mine));
       setInput(text);
-      setMood("idle");
       setError((err instanceof Error && err.message && !/fetch/i.test(err.message) && err.message) || "I couldn't answer that. Please try again.");
     }
     setBusy(false);
@@ -361,11 +398,24 @@ export function SteveWidget({
   function hush() {
     setSpeaking(false);
     setUnheard(false);
-    setHeld(false);
+    if (!caseId) endGreeting(signIn);
   }
 
+  /** What is still worth a prompt. When he was asked to keep quiet, only a date is. */
+  const worthSaying = (n: SteveNotice) =>
+    !quieted.has(noticeId(n)) && (!reserved || (n.level !== "standard" && Boolean(n.dueDate)));
+
   function take(suggestion: SteveSuggestion) {
-    if (suggestion.ask) setQueued(suggestion.ask);
+    if (suggestion.opens) {
+      setOpen(false);
+      onOpenPart?.(
+        suggestion.opens === "details"
+          ? "details"
+          : suggestion.opens === "drafting"
+            ? { kind: "drafting" }
+            : { kind: "facts" }
+      );
+    } else if (suggestion.ask) setQueued(suggestion.ask);
     else {
       setOpen(false);
       onUpload?.();
@@ -375,10 +425,13 @@ export function SteveWidget({
   function follow(notice: SteveNotice) {
     hush();
     setPromptId(undefined);
-    acknowledge([notice]);
+    // Going to a question isn't answering it, so it comes back until they do.
+    if (!notice.unanswered) acknowledge([notice]);
     if (notice.matterId !== caseId) leadingTo = notice.matterId;
     if (notice.action.target === "question" && notice.matterId === caseId) {
       setAnswering(true);
+      setPicked(notice.action.refId);
+      setPutOff(undefined);
       show();
     } else {
       setOpen(false);
@@ -387,39 +440,49 @@ export function SteveWidget({
   }
 
   const writing = busy && Boolean(caseId) && asksForFile(lines.at(-1)?.text ?? "");
-  const waiting = notices.filter((n) => !quieted.has(noticeId(n)));
+  // Closing a question isn't answering it, so it stays on the list and the badge.
+  const waiting = notices.filter((n) => n.unanswered || !quieted.has(noticeId(n)));
+  const unanswered = waiting.filter((n) => n.unanswered);
   /** To-dos and urgent matters: all he counts on his badge. */
   const pressing = waiting.filter((n) => !n.optional);
   const urgent = pressing.filter((n) => n.level === "urgent");
-  const isUnread = (n: SteveNotice) => !n.read && !seen.has(noticeId(n));
+  const isUnread = (n: SteveNotice) => !n.read && !seen.has(noticeId(n)) && !quieted.has(noticeId(n));
   const todos = guidance?.todos ?? allTodos;
   const spoken = todos.find((n) => noticeId(n) === promptId);
-  const unread = pressing.filter((n) => isUnread(n) && noticeId(n) !== promptId);
-  if (spoken && (unheard || isUnread(spoken))) unread.push(spoken);
-  const count = unread.length + missed;
+  const unread = pressing.filter((n) => !n.unanswered && isUnread(n) && noticeId(n) !== promptId);
+  if (spoken && !spoken.unanswered && (unheard || isUnread(spoken))) unread.push(spoken);
+  const count = unanswered.length + unread.length + missed;
   const bubble = speaking && !quiet && urgent.length === 0 ? spoken : undefined;
-  const alarmed = unread.some((n) => n.level !== "standard");
-  const shownMood: SteveMood = busy
-    ? "thinking"
-    : error && open
-      ? "concerned"
-      : mood === "happy"
-        ? "happy"
-        : open && writingTo && input
-          ? "listening"
-          : reviewing
-            ? "reviewing"
-            : alarmed && !open
-              ? "alert"
-              : role && loadedFor === (caseId ?? "") && pressing.length === 0
-                ? "relaxed"
-                : "idle";
-  const question = guidance?.question ?? null;
+  const working = busy || reviewing;
+  const chosen = guidance?.questions.find((q) => q.key === picked) ?? guidance?.question ?? null;
+  const question = chosen && chosen.key === putOff ? null : chosen;
+  const asking =
+    role === "client" &&
+    Boolean(caseId) &&
+    guidance !== null &&
+    Boolean(question || guidance.paused || (answering && !chosen));
+
+  // An open question stays below the conversation and in view, one at a time.
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log || (lines.length === 0 && !cameNext)) return;
+    const target = !asking
+      ? undefined
+      : talking.current
+        ? [...log.querySelectorAll<HTMLElement>("article.me")].at(-1)
+        : log.querySelector<HTMLElement>(".st-question");
+    log.scrollTop = target
+      ? target.offsetTop - (target.offsetParent === log ? 0 : log.offsetTop) - 12
+      : log.scrollHeight;
+  }, [lines, busy, open, asking, question?.key, cameNext]);
+
   const listed = [
     ...(spoken ? [spoken] : []),
     ...waiting.filter((n) => noticeId(n) !== promptId),
   ]
-    .filter((n) => n.key !== "question")
+    // On a case, the card below already asks it, one question at a time.
+    .filter((n) => !(asking && n.key.startsWith("question:")))
+    .filter((n, i, all) => all.findIndex((o) => noticeId(o) === noticeId(n)) === i)
     .slice(0, 4);
   const suggestions = guidance?.suggestions ?? [];
   const suggestion =
@@ -428,13 +491,12 @@ export function SteveWidget({
       : undefined;
 
   const offering = !answering && (listed.length > 0 || Boolean(suggestion));
-  const asking =
-    role === "client" && Boolean(caseId) && guidance !== null && (answering || Boolean(question) || guidance.paused);
   /** He introduces himself only when his panel would otherwise be empty. */
   const greeting = historyReady && lines.length === 0 && !offering && !asking && !busy && !error;
 
-  // He starts with the most urgent to-do each time a case is opened, and once
-  // after signing in. After that he speaks up only when something new comes in.
+  // He starts with the most urgent to-do each time a case is opened, and after
+  // signing in. After that he speaks up only when something new comes in. What
+  // he says stays until it is dismissed or done, one thing at a time.
   const pressingIds = pressing.map(noticeId).join();
   useEffect(() => {
     if (!role || loadedFor !== (caseId ?? "")) return;
@@ -443,35 +505,47 @@ export function SteveWidget({
     const known = (announced.current ??= new Set());
     let arriving = false;
     if (entering) {
-      const signedIn = justSignedIn(signIn);
-      arriving = caseId ? leadingTo !== caseId : signedIn;
+      arriving = caseId ? leadingTo !== caseId : !greeted(signIn);
       leadingTo = undefined;
       if (!arriving) pressing.forEach((n) => known.add(noticeId(n)));
     }
-    const fresh = pressing.filter((n) => !known.has(noticeId(n)) && isUnread(n));
+    const fresh = pressing.filter(
+      (n) => !known.has(noticeId(n)) && isUnread(n) && todos.some((t) => noticeId(t) === noticeId(n))
+    );
     // The urgent window or his open panel already says it.
     if (open || urgent.length > 0) {
       if (open) pressing.forEach((n) => known.add(noticeId(n)));
       return;
     }
-    /** When he was asked to keep quiet, only a date is worth interrupting for. */
-    const worthSaying = (n: SteveNotice) => !reserved || (n.level !== "standard" && Boolean(n.dueDate));
+    // Something new waits its turn.
+    if (bubble) return;
     // Both lists start with the most urgent.
     const notice = (arriving ? todos : fresh).find(worthSaying);
     pressing.forEach((n) => known.add(noticeId(n)));
-    if (!notice) return;
+    if (!notice) {
+      if (!caseId) endGreeting(signIn);
+      return;
+    }
     setPromptId(noticeId(notice));
     setSpeaking(true);
     setUnheard(true);
     // The other values are read as they are when one of these changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [role, caseId, loadedFor, pressingIds, open, quiet]);
+  }, [role, caseId, loadedFor, pressingIds, open, quiet, Boolean(bubble)]);
 
+  // Closing his panel doesn't answer a question, so he goes on asking it.
+  const closing = useRef(false);
   useEffect(() => {
-    if (!speaking || held || !bubble) return;
-    const timer = setTimeout(() => setSpeaking(false), PROMPT_MS);
-    return () => clearTimeout(timer);
-  }, [speaking, held, bubble]);
+    if (open) closing.current = true;
+    if (open || !closing.current) return;
+    closing.current = false;
+    const still = todos.find((n) => n.unanswered && worthSaying(n));
+    if (!still) return;
+    setPromptId(noticeId(still));
+    setSpeaking(true);
+    // Only as it closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   // Opening his panel is reading what he had to say.
   useEffect(() => {
@@ -511,10 +585,6 @@ export function SteveWidget({
               role="status"
               data-testid="steve-prompt"
               className={`st-bubble ${bubble.level}`}
-              onMouseEnter={() => setHeld(true)}
-              onMouseLeave={() => setHeld(false)}
-              onFocus={() => setHeld(true)}
-              onBlur={() => setHeld(false)}
             >
               <Leaves like="corner" />
               <span className="st-bubble-icon" aria-hidden="true">
@@ -539,10 +609,12 @@ export function SteveWidget({
               <button
                 type="button"
                 onClick={() => follow(bubble)}
-                className="st-bubble-go"
+                className="st-bubble-open"
               >
-                {bubble.action.label}
-                <ArrowRight aria-hidden="true" />
+                <span className="st-bubble-go">
+                  {bubble.action.label}
+                  <ArrowRight aria-hidden="true" />
+                </span>
               </button>
             </div>
           )}
@@ -552,11 +624,11 @@ export function SteveWidget({
             onClick={show}
             data-testid="open-steve"
             className="st-pill"
-            aria-label={count ? `Ask Steve, ${count} unread` : "Ask Steve"}
+            aria-label={count ? `Ask Steve, ${count} waiting` : "Ask Steve"}
           >
             <SteveAvatar
               size={64}
-              mood={shownMood}
+              working={working}
               siren={unread.some((n) => n.level === "urgent")}
             />
             <span className="st-pill-text">Ask Steve</span>
@@ -572,10 +644,25 @@ export function SteveWidget({
           aria-labelledby={titleId}
           data-testid="steve-panel"
           className="st-panel"
+          style={size && ({ "--st-w": `${size.w}px`, "--st-h": `${size.h}px` } as React.CSSProperties)}
         >
+          <span className="st-size top" {...sizer("top")} />
+          <span className="st-size left" {...sizer("left")} />
+          <button
+            type="button"
+            className="st-size corner"
+            aria-label="Resize Steve. Use the arrow keys, or drag."
+            title="Drag to resize. Double-click for the usual size."
+            {...sizer("corner")}
+            onKeyDown={resizeByKey}
+          >
+            <svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+              <path d="M11 2 2 11M11 7l-4 4" />
+            </svg>
+          </button>
           <Leaves like="corner" />
           <header>
-            <SteveAvatar size={52} mood={shownMood} />
+            <SteveAvatar size={52} working={working} />
             <div>
               <h2 id={titleId}>Steve</h2>
               <p>AI Case Assistant</p>
@@ -627,27 +714,6 @@ export function SteveWidget({
               </ul>
             )}
 
-            {asking && caseId && guidance && (
-              <QuestionCard
-                key={question?.key ?? "none"}
-                matterId={caseId}
-                guidance={guidance}
-                question={question}
-                onSaved={(data) => {
-                  setGuidance(data.guidance);
-                  setNotices(data.guidance.notices);
-                  setMood("happy");
-                  if (data.workspace) onWorkspaceUpdated?.(data.workspace);
-                }}
-                onSkip={() => question && void patch({ skip: question.key })}
-                onPause={(paused) => void patch({ paused })}
-                onUpload={() => {
-                  setOpen(false);
-                  onUpload?.(question?.workItemId);
-                }}
-              />
-            )}
-
             {greeting && (
               <p data-testid="steve-greeting">
                 {!role
@@ -670,6 +736,27 @@ export function SteveWidget({
                     ))}
                   </ul>
                 )}
+                {caseId &&
+                  l.actions?.map((a) => (
+                    <ActionCard
+                      key={a.id}
+                      matterId={caseId}
+                      messageId={l.id}
+                      action={a}
+                      onUpload={() => {
+                        setOpen(false);
+                        onUpload?.();
+                      }}
+                      onSettled={(next, workspace) => {
+                        setLines((all) =>
+                          all.map((x) =>
+                            x.id === l.id ? { ...x, actions: x.actions?.map((o) => (o.id === next.id ? next : o)) } : x
+                          )
+                        );
+                        if (workspace) onWorkspaceUpdated?.(workspace);
+                      }}
+                    />
+                  ))}
                 {l.links && l.links.length > 0 && (
                   <ul>
                     {l.links.map((k) => (
@@ -719,6 +806,43 @@ export function SteveWidget({
                 {error}
               </p>
             )}
+
+            {asking && caseId && guidance && (
+              <QuestionCard
+                key={question?.key ?? "none"}
+                matterId={caseId}
+                guidance={guidance}
+                question={question}
+                afterSave={cameNext === (question?.key ?? "none")}
+                onSaved={(data) => {
+                  talking.current = false;
+                  setPicked(undefined);
+                  setGuidance(data.guidance);
+                  setNotices(data.guidance.notices);
+                  setCameNext(data.guidance.question?.key ?? "none");
+                  if (!data.guidance.question) setAnswering(true);
+                  if (data.workspace) onWorkspaceUpdated?.(data.workspace);
+                }}
+                onSkip={() => {
+                  if (!question) return;
+                  talking.current = false;
+                  setPicked(undefined);
+                  setAnswering(false);
+                  // With nothing else to ask, it is put away until they come back to it.
+                  if (!guidance.questions.some((q) => q.key !== question.key)) setPutOff(question.key);
+                  // Skipping is dismissing, so there is no prompt for it either.
+                  todos
+                    .filter((n) => n.action.refId === (question.workItemId ?? question.key))
+                    .forEach((n) => quieted.add(noticeId(n)));
+                  void patch({ skip: question.key });
+                }}
+                onPause={(paused) => void patch({ paused })}
+                onUpload={() => {
+                  setOpen(false);
+                  onUpload?.(question?.workItemId);
+                }}
+              />
+            )}
           </div>
 
           <form
@@ -732,8 +856,6 @@ export function SteveWidget({
               rows={1}
               value={input}
               maxLength={1500}
-              onFocus={() => setWritingTo(true)}
-              onBlur={() => setWritingTo(false)}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -772,6 +894,84 @@ export function SteveWidget({
   );
 }
 
+interface PanelSize {
+  w: number;
+  h: number;
+}
+
+/** Lets the reader drag his panel to the size they like. This browser remembers it. */
+function usePanelSize() {
+  const [size, setSize] = useState<PanelSize>();
+  const latest = useRef<PanelSize>(undefined);
+  useEffect(() => {
+    try {
+      const kept = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null") as PanelSize | null;
+      if (kept && Number.isFinite(kept.w) && Number.isFinite(kept.h)) setSize(kept);
+    } catch {
+      // The usual size will do.
+    }
+  }, []);
+
+  /** Kept within the window, so dragging back always has an effect at once. */
+  function change(w: number, h: number) {
+    const fit = (n: number, least: number, most: number) => Math.round(Math.max(least, Math.min(n, most)));
+    latest.current = {
+      w: fit(w, MIN_SIZE.w, window.innerWidth - 40),
+      h: fit(h, MIN_SIZE.h, window.innerHeight - 32),
+    };
+    setSize(latest.current);
+  }
+
+  function keep(next: PanelSize | undefined) {
+    try {
+      if (next) localStorage.setItem(SIZE_KEY, JSON.stringify(next));
+      else localStorage.removeItem(SIZE_KEY);
+    } catch {
+      // It stays this size until the page is left.
+    }
+  }
+
+  const panelOf = (el: Element) => el.closest<HTMLElement>(".st-panel")!;
+
+  const sizer = (side: "top" | "left" | "corner") => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0) return;
+      const grip = e.currentTarget;
+      const { offsetWidth, offsetHeight } = panelOf(grip);
+      const { clientX, clientY, pointerId } = e;
+      grip.setPointerCapture(pointerId);
+      latest.current = undefined;
+      const move = (m: PointerEvent) =>
+        change(
+          offsetWidth + (side === "top" ? 0 : clientX - m.clientX),
+          offsetHeight + (side === "left" ? 0 : clientY - m.clientY)
+        );
+      const stop = () => {
+        grip.removeEventListener("pointermove", move);
+        grip.removeEventListener("lostpointercapture", stop);
+        if (latest.current) keep(latest.current);
+      };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("lostpointercapture", stop);
+    },
+    onDoubleClick: () => {
+      setSize(undefined);
+      keep(undefined);
+    },
+  });
+
+  function resizeByKey(e: React.KeyboardEvent<HTMLElement>) {
+    const step = { ArrowLeft: [24, 0], ArrowRight: [-24, 0], ArrowUp: [0, 24], ArrowDown: [0, -24] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const { offsetWidth, offsetHeight } = panelOf(e.currentTarget);
+    change(offsetWidth + step[0], offsetHeight + step[1]);
+    keep(latest.current);
+  }
+
+  return { size, sizer, resizeByKey };
+}
+
 function toLine(m: MatterChatMessage): Line {
   return {
     id: m.id,
@@ -779,7 +979,131 @@ function toLine(m: MatterChatMessage): Line {
     text: m.content,
     citations: m.citations,
     attachments: m.attachments,
+    actions: m.actions,
   };
+}
+
+/** Where each thing he offers is done: the same addresses the page itself uses. */
+function requestFor(base: string, { kind, fields: f }: SteveAction): { url: string; method: string; body: object } | null {
+  const via = { viaSteve: true };
+  const event = { title: f.title, description: f.description, eventDate: f.eventDate };
+  switch (kind) {
+    case "timeline_add":
+      return { url: `${base}/timeline`, method: "POST", body: { ...event, ...via } };
+    case "fact_correction":
+      return { url: `${base}/timeline`, method: "POST", body: { ...event, targetFactId: f.factId, ...via } };
+    case "timeline_edit":
+      return { url: `${base}/timeline/${f.entryId}`, method: "PATCH", body: { ...event, version: Number(f.version), ...via } };
+    case "timeline_remove":
+      return { url: `${base}/timeline/${f.entryId}`, method: "DELETE", body: via };
+    case "describe_file":
+      return { url: `${base}/documents/${f.docId}`, method: "PATCH", body: { description: f.text, ...via } };
+    case "delete_file":
+      return { url: `${base}/documents/${f.docId}`, method: "DELETE", body: { confirm: true, ...via } };
+    case "email_team":
+    case "red_flag":
+    case "referral":
+      return { url: `${base}/team`, method: "POST", body: { kind, text: f.text, ...via } };
+    default:
+      return null;
+  }
+}
+
+const DONE: Partial<Record<SteveAction["kind"], string>> = {
+  timeline_add: "Added to the timeline.",
+  timeline_edit: "Changed on the timeline.",
+  timeline_remove: "Removed from the timeline.",
+  fact_correction: "Sent. It is waiting for the legal team to check.",
+  describe_file: "The description is saved.",
+  delete_file: "The file was deleted. Your legal team can bring it back.",
+};
+
+/** One thing he offered to do. Nothing happens until it is confirmed here. */
+function ActionCard({
+  matterId,
+  messageId,
+  action,
+  onUpload,
+  onSettled,
+}: {
+  matterId: string;
+  messageId: string;
+  action: SteveAction;
+  onUpload: () => void;
+  onSettled: (action: SteveAction, workspace?: MatterWorkspace) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const base = `/api/matters/${matterId}`;
+
+  async function settle(outcome: "done" | "dismissed", result?: string, workspace?: MatterWorkspace) {
+    await fetch(`${base}/chat`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messageId, actionId: action.id, outcome, result }),
+    }).catch(() => null);
+    onSettled({ ...action, outcome, result }, workspace);
+  }
+
+  async function confirm() {
+    const request = requestFor(base, action);
+    if (!request) return onUpload();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(request.url, {
+        method: request.method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request.body),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        message?: string;
+        workspace?: MatterWorkspace;
+      };
+      if (res.ok) {
+        await settle("done", data.message ?? DONE[action.kind], data.workspace);
+        return;
+      }
+      setError(data.error || "That didn't work. Nothing was changed.");
+    } catch {
+      setError("I couldn't reach the server. Nothing was confirmed. Check before you try again.");
+    }
+    setBusy(false);
+  }
+
+  if (action.outcome) {
+    return (
+      <p className="st-action settled" role="status">
+        {action.outcome === "done" ? action.result || "Done." : "Not done."}
+      </p>
+    );
+  }
+  return (
+    <div className="st-action" data-testid="steve-action">
+      <p>{action.summary}</p>
+      {error && (
+        <p role="alert" className="ad-inline-error">
+          {error}
+        </p>
+      )}
+      <div className="st-row">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void confirm()}
+          className={`lot-btn ${action.kind === "delete_file" || action.kind === "timeline_remove" ? "lot-btn-danger" : "lot-btn-primary"}`}
+        >
+          {busy ? "One moment…" : action.label}
+        </button>
+        {action.kind !== "upload" && (
+          <button type="button" disabled={busy} onClick={() => void settle("dismissed")} className="cp-link">
+            Cancel
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 const FORMAT_NAME = {
@@ -802,7 +1126,9 @@ function SentFile({
 }) {
   const href = file.documentId
     ? `/api/matters/${matterId}/documents/${file.documentId}`
-    : `/api/matters/${matterId}/chat/files/${file.id}`;
+    : file.summary
+      ? `/api/matters/${matterId}/summary`
+      : `/api/matters/${matterId}/chat/files/${file.id}`;
   const Icon = file.format === "csv" ? FileSpreadsheet : file.format === "ics" ? CalendarDays : FileText;
   const about = (
     <>
@@ -844,6 +1170,7 @@ function QuestionCard({
   matterId,
   guidance,
   question,
+  afterSave,
   onSaved,
   onSkip,
   onPause,
@@ -852,6 +1179,8 @@ function QuestionCard({
   matterId: string;
   guidance: SteveGuidance;
   question: SteveQuestion | null;
+  /** It came up because the one before it was just answered. */
+  afterSave: boolean;
   onSaved: (data: { guidance: SteveGuidance; workspace?: MatterWorkspace }) => void;
   onSkip: () => void;
   onPause: (paused: boolean) => void;
@@ -860,9 +1189,14 @@ function QuestionCard({
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** The saved answer, shown until the person chooses to go on. */
-  const [saved, setSaved] = useState<{ guidance: SteveGuidance; workspace?: MatterWorkspace } | null>(null);
   const startedAt = useRef(Date.now());
+  const answerRef = useRef<HTMLTextAreaElement>(null);
+  // The button they just used is gone, so they can go on writing.
+  useEffect(() => {
+    if (afterSave) answerRef.current?.focus({ preventScroll: true });
+    // Only as it comes up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function save(response: string) {
     setBusy(true);
@@ -882,7 +1216,7 @@ function QuestionCard({
         workspace?: MatterWorkspace;
         error?: string;
       };
-      if (res.ok && data.guidance) setSaved({ guidance: data.guidance, workspace: data.workspace });
+      if (res.ok && data.guidance) onSaved({ guidance: data.guidance, workspace: data.workspace });
       else setError(data.error || "Your answer wasn't saved. Please try again.");
     } catch {
       setError("Your answer wasn't saved. Check your connection and try again.");
@@ -904,19 +1238,15 @@ function QuestionCard({
       </div>
     );
   }
-  if (saved) {
-    const next = saved.guidance.question;
+  if (!question && guidance.remaining > 0) {
     return (
-      <div className="st-question" role="status">
-        <p className="st-saved">
-          <DrawnCheck />
-          <strong>Your answer has been saved.</strong>
-        </p>
+      <div className="st-question">
         <p>
-          Your legal team can read it. It is marked as what you told us until a document backs it up.
+          {guidance.remaining === 1 ? "1 question you skipped is" : `${guidance.remaining} questions you skipped are`}{" "}
+          still open.
         </p>
-        <button type="button" onClick={() => onSaved(saved)} className="lot-btn lot-btn-primary">
-          {next ? "Next question" : "Done"}
+        <button type="button" onClick={() => onPause(false)} className="lot-btn lot-btn-primary">
+          {guidance.remaining === 1 ? "Answer it now" : "Answer them now"}
         </button>
       </div>
     );
@@ -941,6 +1271,7 @@ function QuestionCard({
       }}
     >
       <p className="st-progress">
+        {afterSave && "Saved. "}
         {guidance.remaining === 1 ? "Last question" : `${guidance.remaining} questions left`}
       </p>
       <h3>{question.question}</h3>
@@ -962,6 +1293,7 @@ function QuestionCard({
         </div>
       )}
       <textarea
+        ref={answerRef}
         rows={3}
         value={answer}
         maxLength={8000}
@@ -970,7 +1302,6 @@ function QuestionCard({
         placeholder={question.kind === "upload" ? "Or tell me about it here" : "Your answer"}
         className="lot-input"
       />
-      <small>I save your words exactly as you write them, with the date. Only people on your case can read them.</small>
       {error && (
         <p role="alert" className="ad-inline-error">
           {error}
@@ -1023,7 +1354,7 @@ function UrgentDialog({
       <Leaves like="dialog" />
       <div className="ad-dialog-body">
         <div className="st-urgent-head">
-          <SteveAvatar size={84} mood="alert" siren />
+          <SteveAvatar size={84} siren />
           <h2 id="st-urgent-title">
             Before you continue, there are urgent items that need your attention.
           </h2>

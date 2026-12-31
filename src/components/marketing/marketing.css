@@ -1309,7 +1309,13 @@
   gap: 16px;
 }
 
-@media (min-width: 1000px) {
+@media (min-width: 640px) {
+  .ja-marketing .price-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1160px) {
   .ja-marketing .price-grid {
     grid-template-columns: repeat(4, 1fr);
   }
@@ -1318,10 +1324,14 @@
 .ja-marketing .price-card {
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 34px 28px;
+  padding: 28px 24px;
   background: var(--bg1);
-  display: flex;
-  flex-direction: column;
+  /* Level, name, price, note, list, button and small print line up across the row. */
+  display: grid;
+  grid-row: span 7;
+  grid-template-rows: subgrid;
+  align-content: start;
+  row-gap: 0;
   box-shadow: var(--ja-top-light);
   transition: border-color var(--mo-panel) ease, translate var(--mo-panel) var(--mo-out),
     box-shadow var(--mo-panel) ease;
@@ -1353,7 +1363,7 @@
 .ja-marketing .price-card h3 {
   font-family: var(--display);
   font-weight: 700;
-  font-size: 30px;
+  font-size: 27px;
   letter-spacing: 0.005em;
   margin-top: 10px;
 }
@@ -1381,11 +1391,14 @@
   color: var(--dim);
 }
 
+.ja-marketing .price-card p.desc:first-child {
+  margin-top: 0;
+}
+
 .ja-marketing .price-card p.desc {
-  margin-top: 16px;
-  font-size: 16px;
+  margin-top: 14px;
+  font-size: 15.5px;
   color: var(--muted);
-  flex: 1;
   line-height: 1.55;
 }
 
@@ -1565,7 +1578,7 @@
 }
 
 .ja-marketing .price-list {
-  margin: 4px 0 22px;
+  margin: 18px 0 0;
   padding-left: 20px;
   list-style: disc;
   color: var(--ink);
@@ -1577,9 +1590,6 @@
 }
 
 @media (min-width: 1000px) {
-  .ja-marketing .price-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
   .ja-marketing .foot-top {
     grid-template-columns: 2fr 1fr 1fr;
   }

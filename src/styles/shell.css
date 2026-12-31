@@ -81,6 +81,12 @@
   color: var(--ja-gold);
 }
 
+.sh-updated {
+  flex: none;
+  color: var(--ja-muted);
+  font-size: 15px;
+}
+
 .sh-back {
   display: inline-flex;
   flex: none;
@@ -170,7 +176,7 @@
   .sh-link {
     padding: 0 10px;
   }
-  .sh-context .sh-back {
+  .sh-updated {
     font-size: 14px;
   }
   .ad-tools-trigger > span {
@@ -451,22 +457,9 @@
   .cw-grid.cw-work {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   }
-  .cw-wide .cw-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cw-wide .cw-right {
-    order: -1;
-  }
-  .cw-wide .cp-viewer {
-    position: static;
-    height: min(1100px, calc(100vh - 100px));
-  }
   .cw-right {
     position: sticky;
     top: 80px;
-  }
-  .cw-wide .cw-right {
-    position: static;
   }
 }
 
@@ -485,6 +478,11 @@
 
 .cw-right > * {
   grid-area: 1 / 1;
+}
+
+/* An enlarged document goes over the header too, so its top and Close are in reach. */
+.cw-right:has(.cp-viewer.fullscreen) {
+  z-index: 90;
 }
 
 .cv-fold {
@@ -712,6 +710,11 @@
   color: var(--tone);
 }
 
+/* Empty, half and full. */
+:is(.cw-legend, .cw-parts) > .backed > svg {
+  fill: currentColor;
+}
+
 .cw-legend {
   display: grid;
   gap: 5px;
@@ -733,11 +736,6 @@
 
 .cw-strength-note {
   grid-column: 1 / -1;
-}
-
-.cw-strength-note > p:not(.cw-strength-change) {
-  color: var(--ja-muted);
-  font-size: 15px;
 }
 
 .cw-strength .cw-strength-change {
@@ -1021,6 +1019,24 @@
   text-wrap: balance;
 }
 
+/* A heading with a short note on the same line. */
+.cw-beside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 16px;
+  margin-bottom: 10px;
+}
+
+.cw-beside h2 {
+  margin-bottom: 0;
+}
+
+.cw-beside p {
+  color: var(--ja-muted);
+  font-size: 14.5px;
+}
+
 .cw-hint {
   padding: 12px 14px;
   border-radius: 8px;
@@ -1202,12 +1218,6 @@ body:has(.cw-menu [role="menu"]:not([data-leaving]), .cp-viewer.fullscreen) .st-
   text-align: center;
 }
 
-@media (max-width: 1023px) {
-  .cp-viewer-enlarge {
-    display: none;
-  }
-}
-
 @media (max-width: 639px) {
   .cp-viewer-tools {
     flex-wrap: wrap;
@@ -1344,6 +1354,19 @@ body:has(.cw-menu [role="menu"]:not([data-leaving]), .cp-viewer.fullscreen) .st-
   font-size: 13.5px;
   font-style: normal;
   font-weight: 500;
+}
+
+/* The task first, so every title starts in the same place. Its date, if it has one, is on the right. */
+.cw-todo button {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.cw-todo strong {
+  text-align: right;
+}
+
+.cw-todo em {
+  display: block;
 }
 
 /* Three rows of 46px at first, twelve when expanded. The rest scroll. */
@@ -2090,6 +2113,19 @@ body:has(.cw-menu [role="menu"]:not([data-leaving]), .cp-viewer.fullscreen) .st-
 }
 
 /* ---------- Hire an attorney ---------- */
+/* The buttons stay in view on a short window. */
+.lot-modal.ad-dialog:has(.hr-form) {
+  max-height: min(880px, calc(100dvh - 32px));
+}
+
+.hr-form .ad-dialog-actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 0 -12px;
+  padding: 12px 0;
+  background: var(--ja-bg1);
+}
+
 .hr-form {
   display: grid;
   gap: 20px;
@@ -2237,6 +2273,15 @@ body:has(.cw-menu [role="menu"]:not([data-leaving]), .cp-viewer.fullscreen) .st-
   height: 44px;
 }
 
+.ms-head .ms-back:has(.cp-unread) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 8px;
+}
+
 :is(.ms-state, .ms-none, .at-state, .cp-viewer-empty) strong {
   color: var(--ja-ink);
   font-size: 18px;
@@ -2258,17 +2303,24 @@ body:has(.cw-menu [role="menu"]:not([data-leaving]), .cp-viewer.fullscreen) .st-
   overflow-y: auto;
 }
 
-.ms-alerts h3 {
+.ms-alerts h3,
+.ms-inbox > .ms-threads-title {
   padding: 18px 20px 8px;
   color: var(--ja-muted);
   font-size: 14px;
   font-weight: 600;
 }
 
+.ms-inbox > .ms-alerts-note {
+  padding: 6px 20px 0;
+  color: var(--ja-muted);
+  font-size: 14px;
+}
+
 .ms-alerts li button {
   --ms-tone: var(--ja-cyan);
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
+  grid-template-columns: 22px minmax(0, 1fr) auto;
   gap: 14px;
   width: 100%;
   padding: 13px 20px;
@@ -2307,14 +2359,13 @@ body:has(.cw-menu [role="menu"]:not([data-leaving]), .cp-viewer.fullscreen) .st-
   font-weight: 700;
 }
 
-.ms-alerts li .unread strong::after {
+.ms-alerts li .cp-unread {
+  align-self: center;
+}
+
+.ms-panel h3 .cp-unread {
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-left: 8px;
-  border-radius: 50%;
-  background: var(--ms-tone);
-  content: "";
+  margin-left: 6px;
 }
 
 .ms-alerts li small {
@@ -2500,6 +2551,14 @@ body:has(.cw-menu [role="menu"]:not([data-leaving]), .cp-viewer.fullscreen) .st-
   color: var(--ja-muted);
 }
 
+.rt-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  color: var(--ja-muted);
+}
+
 .rt-meta {
   display: flex;
   flex-wrap: wrap;
@@ -2576,6 +2635,10 @@ body:has(.cw-menu [role="menu"]:not([data-leaving]), .cp-viewer.fullscreen) .st-
 
 .ev-list > li {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.ev-list > li > .cp-status {
+  justify-self: start;
 }
 
 .ev-actions {
@@ -3157,40 +3220,14 @@ th[aria-sort] .at-sort svg {
   overflow: visible;
 }
 
-/* He tilts to listen and nods when something is done. Nothing else moves but his eyes. */
-.st-avatar > * {
-  transition: rotate 0.35s var(--mo-out);
-}
-
-.st-avatar.listening > * {
-  rotate: -5deg;
-}
-
-.st-avatar.concerned > * {
-  rotate: 3deg;
-}
-
-.st-avatar.happy > * {
-  animation: st-nod 0.6s ease-in-out;
-}
-
 .st-eyes {
   animation: st-blink 7s infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.st-avatar.relaxed .st-eyes {
-  animation: none;
-  transform: scaleY(0.5);
-}
-
-.st-avatar.thinking .st-eyes {
+.st-avatar.working .st-eyes {
   animation: st-glow 1.8s ease-in-out infinite;
-}
-
-.st-avatar.reviewing .st-eyes {
-  animation: st-look 3.2s ease-in-out infinite;
 }
 
 .st-siren {
@@ -3208,15 +3245,6 @@ th[aria-sort] .at-sort svg {
   }
 }
 
-@keyframes st-nod {
-  35% {
-    translate: 0 5%;
-  }
-  70% {
-    translate: 0 -1%;
-  }
-}
-
 @keyframes st-glow {
   0%,
   100% {
@@ -3224,16 +3252,6 @@ th[aria-sort] .at-sort svg {
   }
   50% {
     opacity: 1;
-  }
-}
-
-@keyframes st-look {
-  0%,
-  100% {
-    transform: translateX(-18px) scaleY(0.8);
-  }
-  50% {
-    transform: translateX(18px) scaleY(0.8);
   }
 }
 
@@ -3363,11 +3381,35 @@ th[aria-sort] .at-sort svg {
   overflow-wrap: anywhere;
 }
 
+/* One button, reaching over the whole box. */
+.st-bubble-open {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.st-bubble-open::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  content: "";
+}
+
+.st-bubble-open:focus-visible {
+  outline: none;
+}
+
+.st-bubble-open:focus-visible::before {
+  outline: 2px solid var(--ja-cyan);
+  outline-offset: 2px;
+}
+
+.st-bubble:has(.st-bubble-open:hover) {
+  border-color: var(--tone);
+}
+
 .st-bubble-go {
   display: inline-flex;
   align-items: center;
-  grid-column: 2;
-  justify-self: start;
   gap: 7px;
   min-height: 36px;
   padding: 0 14px;
@@ -3379,11 +3421,11 @@ th[aria-sort] .at-sort svg {
   transition: scale var(--mo-press) ease-out, filter var(--mo-hover) ease;
 }
 
-.st-bubble-go:hover {
+.st-bubble-open:hover .st-bubble-go {
   filter: brightness(1.09);
 }
 
-.st-bubble-go:active {
+.st-bubble-open:active .st-bubble-go {
   scale: 0.975;
 }
 
@@ -3394,6 +3436,7 @@ th[aria-sort] .at-sort svg {
 
 .st-bubble-close {
   position: absolute;
+  z-index: 1;
   top: 6px;
   right: 6px;
   display: grid;
@@ -3417,14 +3460,56 @@ th[aria-sort] .at-sort svg {
   z-index: 60;
   display: flex;
   flex-direction: column;
-  width: min(430px, calc(100vw - 40px));
-  height: min(700px, calc(100dvh - 100px));
+  /* As the reader last sized it, but never larger than the window. */
+  width: min(var(--st-w, 430px), calc(100vw - 40px));
+  height: min(var(--st-h, min(700px, calc(100dvh - 100px))), calc(100dvh - 32px));
   border: 1px solid var(--ja-line-strong);
   border-radius: 20px;
   background: var(--ja-bg1);
   box-shadow: var(--ja-top-light), var(--ja-shadow-3);
   overflow: hidden;
   animation: st-pop 0.2s ease;
+}
+
+/* He sits in the bottom right corner, so he grows from the top, the left and between them. */
+.st-size {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  touch-action: none;
+}
+
+.st-size.top {
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.st-size.left {
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.st-size.corner {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 20px 0 10px;
+  color: var(--ja-muted);
+  cursor: nwse-resize;
+}
+
+.st-size.corner:is(:hover, :focus-visible) {
+  background: var(--ja-bg2);
+  color: var(--ja-cyan);
+}
+
+.st-size.corner svg {
+  width: 13px;
+  height: 13px;
 }
 
 .st-panel > header {
@@ -3525,6 +3610,26 @@ th[aria-sort] .at-sort svg {
   font-size: 14.5px;
   text-align: left;
   vertical-align: top;
+}
+
+/* Something he offers to do, waiting for a yes. */
+.st-action {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px solid var(--ja-line);
+  border-radius: 12px;
+  background: var(--ja-bg2);
+  overflow-wrap: anywhere;
+}
+
+.st-action.settled {
+  color: var(--ja-muted);
+}
+
+.rt-detail {
+  white-space: pre-line;
 }
 
 .st-file {
@@ -3869,6 +3974,10 @@ th[aria-sort] .at-sort svg {
     height: min(92dvh, 760px);
     border-radius: 20px 20px 0 0;
   }
+
+  .st-size {
+    display: none !important;
+  }
 }
 
 /* ---------- Less motion ---------- */
@@ -4011,16 +4120,20 @@ body:has(.lot-reduced-motion) :is(.st-root *, .ms-panel, .jr-node, .cw-strength 
   font-size: 15px;
 }
 
-.ad-users :is(th, td):first-child {
-  width: 26%;
-}
-
-.ad-users :is(th, td):nth-child(2) {
-  width: 28%;
+.ad-users :is(th, td):is(:first-child, :nth-child(2)) {
+  width: 20%;
 }
 
 .ad-users :is(th, td):nth-child(3) {
-  width: 30%;
+  width: 25%;
+}
+
+.ad-users :is(th, td):nth-child(4) {
+  width: 14%;
+}
+
+.ad-users :is(th, td):nth-child(5) {
+  width: 21%;
 }
 
 .cw-facts small.good {
@@ -4299,4 +4412,459 @@ body:has(.lot-reduced-motion) :is(.st-root *, .ms-panel, .jr-node, .cw-strength 
   .cp-page-box input {
     min-height: 44px;
   }
+}
+
+/* ---------- Likelihood and hints ---------- */
+.cw-hint,
+.cw-section > .cw-likelihood-note,
+.jr-source {
+  color: var(--ja-muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.jr > .cw-hint {
+  margin: 4px 0 12px;
+  max-width: 80ch;
+}
+
+.cw-likelihood-value {
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.cw-likelihood-value small {
+  margin-left: 10px;
+  color: var(--ja-muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.cw-section .cw-ask {
+  margin-top: 10px;
+}
+
+.cw-meter {
+  height: 14px;
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid var(--ja-line-strong);
+  border-radius: 999px;
+  background: var(--ja-bg2);
+}
+
+.cw-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--ja-blue);
+}
+
+/* Striped, so an empty meter can't be taken for zero. */
+.cw-meter.none {
+  background: repeating-linear-gradient(135deg, var(--ja-bg2) 0 7px, var(--ja-bg1) 7px 14px);
+}
+
+.cw-meter-scale {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 10px;
+  color: var(--ja-muted);
+  font-size: 13.5px;
+}
+
+.cw-likelihood-note {
+  margin-top: 6px;
+}
+
+.jr-list small.progress {
+  display: block;
+  color: var(--ja-muted);
+  font-size: 13.5px;
+}
+
+.ev-issue {
+  color: var(--ja-warn);
+}
+
+.fi-confirm {
+  margin-top: 10px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--ja-line);
+}
+
+.fi-confirm > div {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fi-removed {
+  margin-top: 18px;
+}
+
+.jr-latest {
+  padding-left: 14px;
+  border-left: 2px solid var(--ja-line-strong);
+}
+
+.jr-latest span,
+.jr-history small {
+  display: block;
+  color: var(--ja-muted);
+}
+
+.lk-factor {
+  display: grid;
+  gap: 12px;
+  padding: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--ja-line);
+}
+
+.lk-points {
+  display: grid;
+  gap: 10px;
+  margin: 6px 0 16px;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.lk-points small {
+  display: block;
+  color: var(--ja-muted);
+}
+
+.cq-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 6px;
+}
+
+.cn {
+  margin-bottom: 36px;
+  padding: 24px 28px 8px;
+}
+
+.cn h2 {
+  margin-bottom: 8px;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.cn li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--ja-line);
+}
+
+.cn strong {
+  font-weight: 600;
+}
+
+.cn li p {
+  color: var(--ja-muted);
+  font-size: 15px;
+}
+
+.cn .cp-status {
+  flex: none;
+}
+
+@media (max-width: 760px) {
+  .cn {
+    padding: 18px 16px 6px;
+  }
+}
+
+/* A person's cases, under who they are. */
+.at-profile ~ .cp-section-title {
+  margin: 32px 0 -6px;
+}
+
+.lot-view-head .cp-section-title {
+  margin-bottom: 6px;
+}
+
+.dk-parts {
+  margin: -16px 0 20px;
+}
+
+.cq-filters button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--ja-line-strong);
+  border-radius: 8px;
+  color: var(--ja-muted);
+  font-size: 14px;
+}
+
+.cq-filters button[aria-pressed="true"] {
+  border-color: var(--lot-accent);
+  color: var(--ja-ink);
+  font-weight: 600;
+}
+
+.cq-table :is(th, td):first-child {
+  width: 36%;
+  padding-left: 0;
+}
+
+.ct-table :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.ct-table :is(th, td):last-child {
+  width: 246px;
+}
+
+.cq-court {
+  display: block;
+}
+
+.at-profile.at-client {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fa-intro {
+  padding: 20px 28px 0;
+  color: var(--ja-muted);
+}
+
+.fa-remove {
+  color: var(--ja-warn);
+}
+
+.fa-table :is(th, td):last-child {
+  width: 226px;
+}
+
+.ad-saved {
+  color: var(--ja-good);
+}
+
+.ad-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+/* ---------- Review steps on a document ---------- */
+.dr {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.dr-steps {
+  display: grid;
+  /* Two and two, or four in a row. Never three and one. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+
+.dr-steps li {
+  display: flex;
+  gap: 10px;
+  color: var(--ja-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.dr-steps strong {
+  display: block;
+  color: var(--ja-ink);
+  font-size: 15px;
+}
+
+.dr-steps i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--ja-line-strong);
+  border-radius: 50%;
+}
+
+.dr-steps .done i {
+  border-color: var(--ja-good);
+  color: var(--ja-good);
+}
+
+.dr-steps i svg {
+  width: 13px;
+  height: 13px;
+}
+
+.dr-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.dr-form {
+  padding: 18px;
+  border-radius: 10px;
+  background: var(--ja-bg2);
+}
+
+.dr-form legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.dr-form .cp-check {
+  align-items: flex-start;
+  margin: 0;
+  padding: 8px 0;
+}
+
+.dr-form .cp-check input {
+  flex: none;
+  margin-top: 2px;
+}
+
+.dr-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 18px;
+}
+
+.dr-source em {
+  color: var(--ja-warn);
+  font-style: normal;
+}
+
+.dr-problems li {
+  padding: 4px 0;
+  color: var(--ja-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.dd-warn {
+  margin-bottom: 14px;
+  color: #5a6472;
+  font-family: var(--font-public-sans), sans-serif;
+  font-size: 14px;
+}
+
+.hr-level {
+  color: var(--ja-muted);
+  font-size: 14px;
+}
+
+@media (max-width: 760px) {
+  .fa-intro {
+    padding: 16px 16px 0;
+  }
+}
+
+/* The last column here is a date, not a button. */
+.ad-purchases :is(th, td):last-child {
+  width: 20%;
+}
+
+.ad-purchases .at-date {
+  white-space: normal;
+}
+
+/* A role or level in the user list, and the menu that changes it. */
+.ad-pick {
+  position: relative;
+  width: fit-content;
+}
+
+.ad-pick .cp-menu {
+  left: -10px;
+  min-width: 210px;
+}
+
+.ad-pick .cp-menu.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.ad-pick .cp-menu-item {
+  justify-content: space-between;
+  min-height: 40px;
+}
+
+.ad-pick-note {
+  max-width: 230px;
+  padding: 6px 12px 8px;
+  color: var(--ja-muted);
+  font-size: 13.5px;
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  .ad-pick.end .cp-menu {
+    right: 0;
+    left: auto;
+  }
+  .ad-users :is(th, td):first-child {
+    width: 17%;
+  }
+  .ad-users :is(th, td):nth-child(2) {
+    width: 21%;
+  }
+  .ad-users :is(th, td):nth-child(5) {
+    width: 24%;
+  }
+}
+
+.ad-role-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-left: -10px;
+  padding: 0 10px;
+  border: 1px solid var(--ja-line-strong);
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+/* Level names are longer, and may take two lines on a tablet. */
+.ad-users td:nth-child(5) .ad-role-btn {
+  padding-block: 5px;
+  overflow-wrap: normal;
+  text-align: left;
+  white-space: normal;
+}
+
+.ad-role-btn:hover {
+  background: var(--ja-bg2);
+}
+
+.ad-role-btn svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ja-muted);
+}
+
+.cp-case-client {
+  margin-top: 6px;
+  color: var(--ja-muted);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .ad-role-btn {
+    margin: 6px 0 0;
+  }
+}
+
+/* The search on the case dashboard, between the heading and the folders. */
+.cp-dashboard .at-search {
+  margin-bottom: 24px;
 }

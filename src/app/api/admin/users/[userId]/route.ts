@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiUser, requireRole } from "@/lib/auth/api-guard";
+import { mayManageFirmAccounts } from "@/lib/auth/super-admin";
 import { getAdminUserProfile } from "@/lib/domain/admin-users";
 
 /** One account's details, for administrators. */
@@ -17,5 +18,5 @@ export async function GET(
   if (!user) {
     return NextResponse.json({ error: "User not found." }, { status: 404 });
   }
-  return NextResponse.json({ user });
+  return NextResponse.json({ user: { ...user, managedByViewer: await mayManageFirmAccounts(auth.user) } });
 }

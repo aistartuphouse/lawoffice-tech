@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { buildGuidance, listQuestions } from "@/lib/assistant/guidance";
 import { requireMatterAccess } from "@/lib/auth/api-guard";
 import {
@@ -18,8 +18,13 @@ import {
   getMatterWorkspaceForUser,
   updateFactVerification,
 } from "@/lib/domain/db";
+import { resolveEffectiveProvider } from "@/lib/domain/runtime-config";
 import type { UserAccount } from "@/lib/domain/types";
 import { publicErrorMessage } from "@/lib/errors";
+import { suggestAfterAnswer } from "@/lib/pipeline/suggestions";
+
+/** Long enough for the suggestions to be refreshed after the reply is sent. */
+export const maxDuration = 300;
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -154,8 +159,9 @@ export async function POST(req: Request, context: Context) {
       "CLARIFICATION_SUBMITTED",
       `Answered "${question.question}": "${response}"`
     );
-    const after = await guidanceFor(id, guard.user);
-    return NextResponse.json({ workspace: after?.workspace, guidance: after?.guidance });
+    if (resolveEffectiveProvider() !== "deterministic") after(() => suggestAfterAnswer(id));
+    const now = await guidanceFor(id, guard.user);
+    return NextResponse.json({ workspace: now?.workspace, guidance: now?.guidance });
   } catch (err) {
     return NextResponse.json(
       {

@@ -113,53 +113,40 @@ describe("POST /api/matters explicit client details", () => {
     expect(ws?.auditEvents.some((e) => e.actor === "attorney" && e.action === "TRIAGE_SUBMITTED")).toBe(true);
   });
 
-  it("allows a client account holder to create a case for their own client without leaking account details", async () => {
+  it("lets a client open a case only for themself, whatever the request says", async () => {
     mockCurrentUser = await createUserAccount({
-      email: "advisor@service.example",
-      fullName: "Jordan Advisor",
-      organization: "Advisor Consulting",
+      email: "dana@service.example",
+      fullName: "Dana Client",
+      organization: "Dana Consulting",
       password: "Password123!",
       role: "client",
     });
-
-    const missingRes = await createMatterPost(
-      new Request("https://app.example.com/api/matters", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          intakeFor: "client",
-          opposingParty: "Vendor Corp",
-        }),
-      })
-    );
-    expect(missingRes.status).toBe(400);
-
-    const okRes = await createMatterPost(
-      new Request("https://app.example.com/api/matters", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          intakeFor: "client",
-          clientName: "Harbor Bakery LLC",
-          clientEmail: "owner@harborbakery.example",
-          opposingParty: "Vendor Corp",
-          engagementAcknowledged: true,
-        }),
-      })
-    );
-    expect(okRes.status).toBe(201);
-    const data = (await okRes.json()) as {
-      matter: {
-        title: string;
-        clientName: string;
-        clientEmail: string;
-        ownerUserId?: string;
-      };
-    };
-    expect(data.matter.clientName).toBe("Harbor Bakery LLC");
-    expect(data.matter.clientEmail).toBe("owner@harborbakery.example");
-    expect(data.matter.title).toBe("Harbor Bakery LLC v. Vendor Corp");
-    expect(data.matter.ownerUserId).toBe(mockCurrentUser.id);
+    const post = (body: object) =>
+      createMatterPost(
+        new Request("https://app.example.com/api/matters", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ opposingParty: "Vendor Corp", engagementAcknowledged: true, ...body }),
+        })
+      );
+    for (const forged of [
+      { intakeFor: "client", clientName: "Harbor Bakery LLC", clientEmail: "owner@harborbakery.example" },
+      { clientName: "Harbor Bakery LLC" },
+      { clientEmail: "owner@harborbakery.example" },
+      { ownerUserId: "someone-else" },
+      { clientUserId: "someone-else" },
+      { participants: [{ userId: "someone-else", access: "viewer" }] },
+    ]) {
+      expect((await post(forged)).status).toBe(403);
+    }
+    const ok = await post({});
+    expect(ok.status).toBe(201);
+    const { matter } = (await ok.json()) as { matter: { clientName: string; clientEmail: string; ownerUserId: string } };
+    expect(matter).toMatchObject({
+      clientName: "Dana Consulting",
+      clientEmail: "dana@service.example",
+      ownerUserId: mockCurrentUser.id,
+    });
   });
 
   it("defaults to account holder details when intakeFor is self", async () => {

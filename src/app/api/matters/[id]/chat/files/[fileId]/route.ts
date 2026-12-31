@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CHAT_FILE_TYPES, renderChatFile } from "@/lib/assistant/chat-files";
+import { CHAT_FILE_TYPES, isLegalPaper, renderChatFile } from "@/lib/assistant/chat-files";
 import { logAdminCrossAccess, requireMatterAccess } from "@/lib/auth/api-guard";
 import { listChatMessages } from "@/lib/domain/db";
 import { publicErrorMessage } from "@/lib/errors";
@@ -21,6 +21,13 @@ export async function GET(
     .find((a) => a.id === fileId);
   if (!file?.format || !file.content) {
     return NextResponse.json({ error: "File not found." }, { status: 404 });
+  }
+  // Papers for a court or the other side come from counsel, also ones made before that rule.
+  if (guard.user.role === "client" && (file.draft || isLegalPaper(file.name, file.content))) {
+    return NextResponse.json(
+      { error: "Your legal team prepares this document. Steve can ask them for it." },
+      { status: 403 }
+    );
   }
   try {
     const bytes = await renderChatFile(file);

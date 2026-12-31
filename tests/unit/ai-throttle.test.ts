@@ -148,8 +148,8 @@ describe("runAiRequest", () => {
   it("caps parallel batches at AI_MAX_CONCURRENT_REQUESTS and lets healthy tasks run while one retries", async () => {
     process.env.AI_MAX_CONCURRENT_REQUESTS = "3";
     process.env.AI_MIN_REQUEST_INTERVAL_MS = "0";
-    process.env.AI_RETRY_BASE_DELAY_MS = "60";
-    process.env.AI_RETRY_MAX_DELAY_MS = "60";
+    process.env.AI_RETRY_BASE_DELAY_MS = "400";
+    process.env.AI_RETRY_MAX_DELAY_MS = "400";
     process.env.AI_MAX_RETRIES = "1";
 
     let inFlight = 0;

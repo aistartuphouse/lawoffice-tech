@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ArrowLeft, Mail, Pencil, Plus } from "lucide-react";
+import { Mail, Pencil, Plus } from "lucide-react";
 import { PortalLink } from "@/components/dashboard/RouteLink";
 import { AccountMenu } from "@/components/ui/AccountMenu";
 import { BrandLockup } from "@/components/ui/PortalPrimitives";
@@ -18,7 +18,7 @@ interface PortalHeaderProps {
   dashboardName: string;
   home: HeaderLink;
   /** Set inside a case, where its name replaces the dashboard's. */
-  openCase?: { title: string; back: HeaderLink & { label: string }; onRename?: () => void };
+  openCase?: { title: string; updated?: string; onRename?: () => void };
   unread: number;
   onOpenMessages: () => void;
   newCase?: HeaderLink;
@@ -62,14 +62,6 @@ export function PortalHeader({
         <div className="sh-context">
           {openCase ? (
             <>
-              <PortalLink
-                href={openCase.back.href}
-                onFollow={openCase.back.go}
-                className="sh-back"
-              >
-                <ArrowLeft aria-hidden="true" />
-                {openCase.back.label}
-              </PortalLink>
               <h1 title={openCase.title}>{openCase.title}</h1>
               {openCase.onRename && (
                 <button
@@ -82,6 +74,7 @@ export function PortalHeader({
                   <Pencil className="h-4 w-4" aria-hidden="true" />
                 </button>
               )}
+              {openCase.updated && <span className="sh-updated">{openCase.updated}</span>}
             </>
           ) : (
             <p>{dashboardName}</p>

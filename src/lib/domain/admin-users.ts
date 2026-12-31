@@ -12,8 +12,10 @@ import {
   type UserCasePage,
   type UserPage,
 } from "@/lib/admin/directory";
+import { LEGACY_PLANS, PLANS, accountLevel, asLevel } from "@/lib/billing/plans";
 import { getDb } from "./db";
-import type { MatterStage, SecurityAuditLog, UserRole } from "./types";
+import { isDeskStaff } from "@/lib/auth/duties";
+import type { MatterStage, SecurityAuditLog, StaffDuty, UserRole } from "./types";
 
 /*
  * Queries behind the administrator's User Directory. Callers must have checked
@@ -55,14 +57,32 @@ function mapDirectoryUser(r: Record<string, unknown>): DirectoryUser {
     role: String(r.role) as UserRole,
     isActive: Number(r.is_active) === 1,
     organization: r.organization ? String(r.organization) : undefined,
+    staffDuty: r.role === "staff" && r.staff_duty ? (String(r.staff_duty) as StaffDuty) : undefined,
+    // Only the directory asks for it.
+    level:
+      r.role === "client" && "given_level" in r
+        ? accountLevel(
+            r.plan_status ? { planId: String(r.plan_id), status: String(r.plan_status) } : null,
+            asLevel(Number(r.given_level))
+          )
+        : undefined,
   };
 }
+
+/** Accounts an owner removed keep their name on past work and nothing else. */
+const NOT_REMOVED = "email NOT LIKE '%@removed.invalid'";
 
 const USER_SORT_SQL: Record<UserSort, string> = {
   name: "LOWER(full_name)",
   company: "LOWER(organization)",
   email: "LOWER(email)",
   role: "role",
+  level: `COALESCE(given_level, CASE WHEN s.status IN ('active', 'trialing', 'past_due') THEN CASE s.plan_id ${[
+    ...PLANS,
+    ...LEGACY_PLANS,
+  ]
+    .map((p) => `WHEN '${p.id}' THEN ${p.level}`)
+    .join(" ")} END END, 1)`,
 };
 
 export async function listDirectoryUsers(options: {
@@ -80,6 +100,7 @@ export async function listDirectoryUsers(options: {
     "email",
     "COALESCE(organization, '')",
   ]);
+  where.push(NOT_REMOVED);
   const values: Array<string | number> = [...params];
   if (options.role) {
     where.push("role = ?");
@@ -89,7 +110,7 @@ export async function listDirectoryUsers(options: {
     where.push("is_active = ?");
     values.push(options.status === "active" ? 1 : 0);
   }
-  const from = `FROM users${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
+  const from = `FROM users LEFT JOIN subscriptions s ON s.user_id = users.id${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
   const count = await db.get(`SELECT COUNT(*) AS n ${from}`, ...values);
   const total = Number(count?.n ?? 0);
   const { page, pageCount, size, offset } = pageWindow(
@@ -98,12 +119,16 @@ export async function listDirectoryUsers(options: {
     options.pageSize
   );
   const rows = await db.all(
-    `SELECT id, full_name, email, role, is_active, organization ${from}
+    `SELECT id, full_name, email, role, is_active, organization, staff_duty, given_level,
+            s.plan_id, s.status AS plan_status ${from}
      ORDER BY ${
        // People without a company go last whichever way it is sorted.
        options.sort === "company"
          ? "CASE WHEN COALESCE(organization, '') = '' THEN 1 ELSE 0 END, "
-         : ""
+         : // So do people who aren't on a level.
+           options.sort === "level"
+           ? "CASE WHEN role = 'client' THEN 0 ELSE 1 END, "
+           : ""
      }${USER_SORT_SQL[options.sort ?? "name"]} ${options.direction === "desc" ? "DESC" : "ASC"},
        LOWER(full_name) ASC, email ASC, id ASC
      LIMIT ? OFFSET ?`,
@@ -122,7 +147,7 @@ export async function getAdminUserProfile(
   // are checked too. They are never deleted: no login anywhere means never.
   const row = await db.get(
     `SELECT u.id, u.full_name, u.email, u.role, u.is_active, u.organization,
-            u.is_super_admin, u.avatar_data_url, u.created_at, u.last_login_at,
+            u.is_super_admin, u.staff_duty, u.avatar_data_url, u.created_at, u.last_login_at,
             (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id)
               AS last_session_at,
             (SELECT COUNT(*) FROM sessions s
@@ -145,6 +170,54 @@ export async function getAdminUserProfile(
     lastLoginAt: logins.at(-1),
     activeSessions: Number(row.active_sessions ?? 0),
   };
+}
+
+export interface FirmAccount extends DirectoryUser {
+  isSuperAdmin: boolean;
+  /** Cases that would be left without an owner. */
+  ownedCases: number;
+}
+
+/** Everyone who works here, for the owner. */
+export async function listFirmAccounts(): Promise<FirmAccount[]> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT u.id, u.full_name, u.email, u.role, u.is_active, u.organization, u.staff_duty, u.is_super_admin,
+            (SELECT COUNT(*) FROM matters m WHERE m.owner_user_id = u.id) AS owned
+     FROM users u WHERE u.role <> 'client' AND ${NOT_REMOVED} ORDER BY u.role, LOWER(u.full_name)`
+  );
+  return rows.map((r) => ({
+    ...mapDirectoryUser(r),
+    isSuperAdmin: String(r.role) === "admin" && Boolean(Number(r.is_super_admin)),
+    ownedCases: Number(r.owned ?? 0),
+  }));
+}
+
+/**
+ * Removes a firm account for good. Their name stays on what they did, so the
+ * record of a case never loses who approved or changed something.
+ */
+export async function removeFirmAccount(userId: string): Promise<void> {
+  const db = await getDb();
+  await db.batch([
+    { sql: "DELETE FROM sessions WHERE user_id = ?", args: [userId] },
+    { sql: "DELETE FROM oauth_accounts WHERE user_id = ?", args: [userId] },
+    { sql: "DELETE FROM password_resets WHERE user_id = ?", args: [userId] },
+    { sql: "DELETE FROM matter_access WHERE user_id = ?", args: [userId] },
+    { sql: "UPDATE matters SET support_user_id = NULL WHERE support_user_id = ?", args: [userId] },
+    {
+      sql: `UPDATE users SET is_active = 0, is_super_admin = 0, role = 'staff', staff_duty = NULL, password_hash = '',
+              password_algo = 'removed', email = ?, phone = NULL, address = NULL, avatar_data_url = NULL, preferences_json = NULL
+            WHERE id = ?`,
+      args: [`${userId}@removed.invalid`, userId],
+    },
+  ]);
+}
+
+/** Takes someone off every case, when their new duty doesn't include cases. */
+export async function clearCaseAccess(userId: string): Promise<number> {
+  const db = await getDb();
+  return (await db.run("DELETE FROM matter_access WHERE user_id = ?", userId)).changes;
 }
 
 /** What this account did, newest first. */
@@ -306,7 +379,7 @@ export async function resolveCaseParticipants(
     if (userId && userId === adminId) continue;
     const row = userId
       ? await db.get(
-          "SELECT id, full_name, email, role, is_active FROM users WHERE id = ? LIMIT 1",
+          "SELECT id, full_name, email, role, is_active, staff_duty FROM users WHERE id = ? LIMIT 1",
           userId
         )
       : null;
@@ -315,6 +388,7 @@ export async function resolveCaseParticipants(
     if (!user.isActive) {
       return { error: `${user.fullName}'s account is deactivated. Remove them or reactivate it first.` };
     }
+    if (isDeskStaff(user)) return { error: `${user.fullName} works at the help or billing desk, so they can't be added to a case.` };
     const accessRole = ASSIGNABLE_ACCESS[user.role].find(
       (access) => access === entry?.accessRole
     );

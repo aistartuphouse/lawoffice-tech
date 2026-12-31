@@ -1,3 +1,4 @@
+import { isDeskStaff } from "@/lib/auth/duties";
 import { NextResponse } from "next/server";
 import { requireMatterAccess, requireRole } from "@/lib/auth/api-guard";
 import { getUserByEmail, getUserById } from "@/lib/auth/auth";
@@ -62,6 +63,9 @@ export async function POST(
     );
   }
 
+  if (isDeskStaff(targetUser)) {
+    return NextResponse.json({ error: `${targetUser.fullName} works at the help or billing desk, so they can't be added to a case.` }, { status: 409 });
+  }
   const rawRole =
     typeof body.accessRole === "string" ? body.accessRole.trim() : "viewer";
   const accessRole = SHARE_ROLES.has(rawRole as "viewer" | "attorney" | "staff")

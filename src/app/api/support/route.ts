@@ -1,11 +1,22 @@
 import { NextResponse } from "next/server";
 import { consumeAuthRateLimit, getCurrentUser } from "@/lib/auth/auth";
-import { insertSupportRequest } from "@/lib/domain/account-services";
+import { getSiteContact } from "@/lib/config/site";
+import { insertSupportRequest, setSupportDelivery } from "@/lib/domain/account-services";
 import { publicErrorMessage } from "@/lib/errors";
+import { sendMail } from "@/lib/notify/mail";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** The Contact form. Requests wait in the admin Support page. */
+/** What the Contact form fills in for someone signed in. Never cached or shared. */
+export async function GET() {
+  const user = await getCurrentUser();
+  return NextResponse.json(
+    { person: user && { name: user.fullName, email: user.email } },
+    { headers: { "Cache-Control": "no-store" } }
+  );
+}
+
+/** The Contact form. Saved for the Support page first, then emailed. */
 export async function POST(req: Request) {
   const rate = await consumeAuthRateLimit(req, "support", 6, 15 * 60 * 1000);
   if (!rate.allowed) {
@@ -28,14 +39,32 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    await insertSupportRequest({
+    const topic = read("topic", 80) || "General question";
+    const id = await insertSupportRequest({
       userId: user?.id,
       name,
       email,
-      topic: read("topic", 80) || "General question",
+      topic,
       message,
     });
-    return NextResponse.json({ ok: true }, { status: 201 });
+    const delivery = await sendMail({
+      purpose: "support",
+      to: getSiteContact().email,
+      replyTo: email,
+      subject: `LawOffice.tech contact: ${topic}`,
+      text: [
+        `Name: ${name}`,
+        `Email: ${email}`,
+        user ? `Account: signed in as ${user.role}` : "Account: guest, so the name and email are as typed",
+        `Topic: ${topic}`,
+        "",
+        message,
+      ].join("\n"),
+      userId: user?.id,
+      key: `support-${id}`,
+    });
+    await setSupportDelivery(id, delivery.status, delivery.status === "failed" ? delivery.error : undefined);
+    return NextResponse.json({ ok: true, delivery: delivery.status }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
       { error: publicErrorMessage(err, "Your message wasn't sent. Please try again.", "support") },

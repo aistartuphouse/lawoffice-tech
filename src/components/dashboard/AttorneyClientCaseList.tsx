@@ -20,7 +20,7 @@ import {
   pageOf,
   type AttorneyRoute,
 } from "@/lib/attorney/practice";
-import { caseReference, knownValue } from "@/lib/client/case-overview";
+import { knownValue } from "@/lib/client/case-overview";
 import type { MatterQueueItem, UserAccount } from "@/lib/domain/types";
 import { AttorneyBreadcrumbs } from "./AttorneyBreadcrumbs";
 import { AttorneyClientProfile, useClientProfile } from "./AttorneyClientProfile";
@@ -146,7 +146,6 @@ export function AttorneyClientCaseList({
                     <th role="columnheader" scope="col">
                       Case <span className="at-count">({cases.length})</span>
                     </th>
-                    <th role="columnheader" scope="col">Case ID</th>
                     <th role="columnheader" scope="col">Court Docket No.</th>
                     <th role="columnheader" scope="col">Court</th>
                     <th role="columnheader" scope="col">Type</th>
@@ -227,9 +226,6 @@ function CaseRow({
           {flags.length > 0 && <em> · {flags.join(" · ")}</em>}
         </span>
       </td>
-      <td role="cell" data-label="Case ID" className="at-date">
-        {caseReference(matter)}
-      </td>
       <td role="cell" data-label="Court Docket No.">
         {matter.docketNumber || <span className="at-none">Not filed yet</span>}
       </td>
@@ -294,7 +290,7 @@ function CaseRow({
   );
 }
 
-function CaseMenu({
+export function CaseMenu({
   title,
   onShare,
   onDelete,

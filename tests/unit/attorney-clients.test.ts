@@ -129,10 +129,9 @@ describe("attorney client list permissions", () => {
       id: maya.id,
       fullName: "Maya Reed",
       email: "maya@example.com",
-      isActive: true,
     });
     expect(Object.keys(client).sort()).toEqual(
-      expect.not.arrayContaining(["phone", "address", "preferences", "hasPassword"])
+      expect.not.arrayContaining(["phone", "address", "preferences", "hasPassword", "createdAt", "lastLoginAt", "isActive"])
     );
   });
 
@@ -179,14 +178,14 @@ describe("attorney client list permissions", () => {
   });
 
   it("refuses to open a case for a client outside the attorney's list", async () => {
-    for (const user of [attorney, maya]) {
+    for (const [user, status] of [[attorney, 400], [maya, 403]] as const) {
       mockCurrentUser = user;
       const res = await postMatter({
         intakeFor: "client",
         clientUserId: leo.id,
         clientName: "Leo Tran",
       });
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(status);
     }
     expect(await listMatterQueue(leo)).toHaveLength(1);
   });

@@ -63,7 +63,7 @@ const pages: Record<string, DocumentPage[]> = {
   ],
 };
 
-const ENV = ["AI_PROVIDER", "GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"];
+const ENV = ["AI_PROVIDER", "ANTHROPIC_API_KEY"];
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
   callAiForJson.mockReset();
@@ -130,13 +130,13 @@ describe("AI response handling", () => {
       { role: "plaintiff", confidence: "high", rationale: "x", evidence: [{ documentId: "d1", verbatimQuote: "made up" }] },
       docs,
       pages,
-      "openai"
+      "anthropic"
     );
     expect(r.confidence).toBe("medium");
   });
 
   it("treats an unknown role as undetermined", () => {
-    const r = parseClientRoleResponse({ role: "both", confidence: "high" }, docs, pages, "gemini");
+    const r = parseClientRoleResponse({ role: "both", confidence: "high" }, docs, pages, "anthropic");
     expect(r.role).toBe("undetermined");
     expect(r.confidence).toBe("low");
   });
@@ -176,7 +176,7 @@ describe("detectClientRole", () => {
   });
 
   it("falls back to the rules if the AI call fails", async () => {
-    process.env.OPENAI_API_KEY = "test-key";
+    process.env.ANTHROPIC_API_KEY = "test-key";
     callAiForJson.mockRejectedValue(new Error("network down"));
     const r = await detectClientRole(matter("We were sued by them."), docs, pages);
     expect(r.source).toBe("rules");

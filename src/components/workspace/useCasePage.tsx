@@ -11,7 +11,7 @@ import { fromFileList } from "@/lib/client/dropped-files";
 import { uploadMatterFiles, type ClientUploadItem } from "@/lib/client/upload-files";
 import { finishBatch, startBatch, type UploadBatch } from "@/lib/client/upload-results";
 import { useFileDrop } from "@/lib/client/use-file-drop";
-import { sendCaseChange, useAnalysisSync } from "@/lib/client/use-analysis-sync";
+import { useAnalysisSync } from "@/lib/client/use-analysis-sync";
 import type { MatterWorkspace, SourceQuoteAnchor, UploadedDocument } from "@/lib/domain/types";
 
 export const SUMMARY_ID = "case-summary";
@@ -35,6 +35,13 @@ function madeDocument(matterId: string, id: string, filename: string): UploadedD
     storagePath: "",
     uploadedAt: "",
   };
+}
+
+interface UploadTarget {
+  /** The file this is a newer version of. */
+  replaces?: string;
+  /** The request it answers. The server settles the request from the file itself. */
+  requestKey?: string;
 }
 
 interface CasePageInput {
@@ -61,6 +68,9 @@ export function useCasePage({
   caseName,
 }: CasePageInput) {
   const { matter, documents, pagesByDocument } = workspace;
+  /** The request a file is for, from the id a notice or the timeline carries. */
+  const requestKeyOf = (refId?: string) =>
+    refId && `${workspace.workItems?.some((w) => w.id === refId) ? "work" : "step"}-${refId}`;
   const { running, apply } = useAnalysisSync(workspace, onWorkspaceUpdated);
   const files = useMemo(() => currentDocuments(workspace), [workspace]);
   const [docId, setDocId] = useState<string | null>(null);
@@ -80,7 +90,7 @@ export function useCasePage({
     null
   );
   const uploadRef = useRef<HTMLInputElement>(null);
-  const uploadFor = useRef<{ replaces?: string; workItemId?: string }>({});
+  const uploadFor = useRef<UploadTarget>({});
 
   const viewerDocs = useMemo(() => {
     // An older version opened from a citation stays readable, but isn't listed.
@@ -142,7 +152,7 @@ export function useCasePage({
     [openDocument]
   );
 
-  function chooseFiles(forWhat: { replaces?: string; workItemId?: string } = {}) {
+  function chooseFiles(forWhat: UploadTarget = {}) {
     uploadFor.current = forWhat;
     uploadRef.current?.click();
   }
@@ -152,12 +162,12 @@ export function useCasePage({
     if (command.kind === "evidence") inspect(command.anchor);
     else if (command.kind === "document") openDocument(command.docId);
     else if (command.kind === "timeline") setTimelineFocus({ refId: command.refId });
-    else if (command.kind === "upload" && !readOnly) chooseFiles({ workItemId: command.refId });
+    else if (command.kind === "upload" && !readOnly) chooseFiles({ requestKey: requestKeyOf(command.refId) });
     // Runs once for each request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [command?.id]);
 
-  async function upload(chosen: ClientUploadItem[], target: { replaces?: string; workItemId?: string }) {
+  async function upload(chosen: ClientUploadItem[], target: UploadTarget) {
     if (chosen.length === 0) return;
     const names = chosen.map((c) => ({ name: c.file.name, relativePath: c.relativePath }));
     setBatch(startBatch(names.map((n) => n.name)));
@@ -188,7 +198,8 @@ export function useCasePage({
                       : "waiting",
               })),
             }
-          )
+          ),
+        target.requestKey
       );
       const data = (await res.json().catch(() => ({}))) as {
         workspace?: MatterWorkspace;
@@ -199,15 +210,6 @@ export function useCasePage({
         setBatch(null);
       } else {
         if (data.workspace) apply(data.workspace);
-        if (target.workItemId) {
-          const done = await sendCaseChange(
-            `/api/matters/${matter.id}/work-items/${target.workItemId}`,
-            "PATCH",
-            { status: "awaiting_attorney" },
-            ""
-          );
-          if (done.workspace) apply(done.workspace);
-        }
         setBatch(
           data.workspace ? finishBatch(names, documents, data.workspace.documents) : null
         );
@@ -318,7 +320,7 @@ export function useCasePage({
     unread,
     anchor,
     /** Added to the page's class, to give the viewer more room or none. */
-    layout: enlarged ? " cw-wide" : collapsed ? " cw-closed" : "",
+    layout: collapsed ? " cw-closed" : "",
     filesOpen,
     setFilesOpen,
     uploading,

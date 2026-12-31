@@ -20,8 +20,10 @@ import {
   ROLE_LABEL,
   USER_ROLES,
   type AdminUserProfile,
+  type DirectoryUser,
 } from "@/lib/admin/directory";
-import type { SecurityAuditLog, UserAccount, UserRole } from "@/lib/domain/types";
+import { STAFF_DUTIES, isDeskStaff } from "@/lib/auth/duties";
+import type { SecurityAuditLog, StaffDuty, UserAccount, UserRole } from "@/lib/domain/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { EditDetailsDialog, SuperAccessDialog } from "./SuperAdminDialogs";
 import { sendAdminChange, useAdminFetch } from "./useAdminFetch";
@@ -43,6 +45,8 @@ export function AdminUserActions({
   onChanged,
 }: AdminUserActionsProps) {
   const isSelf = profile.id === currentUser.id;
+  // Accounts of people who work here are the owner's to change; the server checks again.
+  const mayManage = !isSelf && (profile.role === "client" || Boolean(profile.managedByViewer));
   const { open, setOpen, rootRef, triggerRef, onMenuKeyDown } =
     useDismissableMenu();
   const [action, setAction] = useState<Action | null>(null);
@@ -92,8 +96,8 @@ export function AdminUserActions({
         >
           <Leaves like="menu" />
           {/* Your own role, status and sessions can't be changed from here. */}
-          {!isSelf && item("Change role", UserCog, () => setAction("role"))}
-          {!isSelf &&
+          {!isSelf && profile.managedByViewer && item("Change role", UserCog, () => setAction("role"))}
+          {mayManage &&
             item(
               profile.isActive ? "Deactivate account" : "Activate account",
               profile.isActive ? UserX : UserCheck,
@@ -184,7 +188,7 @@ export function AdminUserActions({
   );
 }
 
-function ConfirmDialog({
+export function ConfirmDialog({
   title,
   confirmLabel,
   danger = false,
@@ -245,37 +249,47 @@ function ConfirmDialog({
 const ROLE_EFFECT: Record<UserRole, string> = {
   client: "Sees the client portal and only the cases shared with them.",
   attorney: "Works on the cases they own or were given access to, including private strategy.",
-  staff: "Works on the cases they own or were given access to, including private strategy.",
-  admin: "Can open every case and manage every account.",
+  staff: "Does the work chosen below.",
+  admin: "Can open every case, manage client accounts and assign people to cases.",
 };
 
-function RoleDialog({
+export const nowRole = (name: string, role: UserRole) =>
+  `${name} is now ${role === "client" || role === "staff" ? "a" : "an"} ${ROLE_LABEL[role].toLowerCase()}${
+    role === "staff" ? " member" : ""
+  }.`;
+
+export function RoleDialog({
   profile,
   onClose,
   onDone,
 }: {
-  profile: AdminUserProfile;
+  profile: DirectoryUser;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
   const [role, setRole] = useState(profile.role);
+  const oldDuty = profile.staffDuty ?? "paralegal";
+  const [duty, setDuty] = useState<StaffDuty>(oldDuty);
+  const desk = role === "staff" && isDeskStaff({ role, staffDuty: duty });
   return (
     <ConfirmDialog
       title="Change role"
       confirmLabel="Change role"
-      disabled={role === profile.role}
+      disabled={role === profile.role && (role !== "staff" || duty === oldDuty)}
       change={() =>
-        sendAdminChange("/api/admin/users", "PATCH", { userId: profile.id, role })
+        sendAdminChange("/api/admin/users", "PATCH", {
+          userId: profile.id,
+          role,
+          ...(role === "staff" && { staffDuty: duty }),
+        })
       }
       onClose={onClose}
-      onDone={() => onDone(`${profile.fullName} is now ${
-        role === "client" || role === "staff" ? "a" : "an"
-      } ${ROLE_LABEL[role].toLowerCase()}${role === "staff" ? " member" : ""}.`)}
+      onDone={() => onDone(nowRole(profile.fullName, role))}
     >
       <fieldset className="ad-roles">
         <legend>
-          {profile.fullName} will be signed out and must sign in again. Their case
-          access stays the same.
+          {profile.fullName} will be signed out and must sign in again.{" "}
+          {desk ? "They will lose access to every case they were added to." : "Their case access stays the same."}
         </legend>
         {USER_ROLES.map((option) => (
           <label key={option}>
@@ -295,6 +309,20 @@ function RoleDialog({
           </label>
         ))}
       </fieldset>
+      {role === "staff" && (
+        <fieldset className="ad-roles">
+          <legend>What they are here to do</legend>
+          {STAFF_DUTIES.map((d) => (
+            <label key={d.id}>
+              <input type="radio" name="admin-user-duty" checked={duty === d.id} onChange={() => setDuty(d.id)} />
+              <span>
+                <strong>{d.label}</strong>
+                {d.can}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
     </ConfirmDialog>
   );
 }

@@ -3,31 +3,14 @@ import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Markdown } from "@/components/ui/Markdown";
 import type { MatterWorkspace, UserRole } from "@/lib/domain/types";
-import { resolveEffectiveProvider } from "@/lib/domain/runtime-config";
+import { getAiConfig, resolveEffectiveProvider } from "@/lib/domain/runtime-config";
 import { asksForCaseLaw, withoutCaseDetails } from "@/lib/legal/courtlistener";
 import { generateMatterChatReply } from "@/lib/pipeline/chat-bot";
 import { callAiForJson } from "@/lib/pipeline/extractor";
+import { claudeEvents } from "../helpers/claude-mock";
 
-/** What Claude streams back for one answer. */
-function claudeStream(text: string, stopReason = "end_turn"): Response {
-  const events: Array<Record<string, unknown>> = [
-    {
-      type: "message_start",
-      message: {
-        id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5-6", content: [],
-        stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 },
-      },
-    },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 9 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), {
-    headers: { "content-type": "text/event-stream" },
-  });
-}
+const claudeStream = (text: string, stopReason?: string) =>
+  new Response(claudeEvents(text, stopReason), { headers: { "content-type": "text/event-stream" } });
 
 const opinion = {
   caseName: "Foo v. Bar &amp; Co.",
@@ -80,11 +63,42 @@ const ask = (userMessage: string, userRole: UserRole = "attorney") =>
   generateMatterChatReply({ workspace, history: [], userMessage, userRole, userId: "u1" });
 
 describe("Claude", () => {
-  it("is used first whenever it has a key", () => {
-    vi.stubEnv("GEMINI_API_KEY", "other");
+  it("is the default: another key or an unknown setting never sends a case elsewhere", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(resolveEffectiveProvider()).toBe("anthropic");
+    vi.stubEnv("GEMINI_API_KEY", "other");
+    vi.stubEnv("OPENAI_API_KEY", "other");
     vi.stubEnv("ANTHROPIC_API_KEY", "");
-    expect(resolveEffectiveProvider()).toBe("gemini");
+    expect(resolveEffectiveProvider()).toBe("deterministic");
+    expect(getAiConfig()).toMatchObject({ ready: false, problem: "missing_key" });
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    vi.stubEnv("AI_PROVIDER", "openai");
+    expect(getAiConfig()).toMatchObject({ ready: false, problem: "unsupported_provider" });
+    vi.stubEnv("AI_PROVIDER", "anthropic");
+    vi.stubEnv("ANTHROPIC_MODEL", "gemini-3");
+    expect(getAiConfig()).toMatchObject({ ready: false, problem: "invalid_model" });
+  });
+
+  it("names a configuration fault without retrying, and keeps case text out of the log", async () => {
+    vi.stubEnv("AI_MAX_RETRIES", "3");
+    vi.stubEnv("AI_RETRY_BASE_DELAY_MS", "1");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const refuse = (status: number, message: string) =>
+      Response.json({ type: "error", error: { type: "x", message } }, { status });
+    for (const [status, message, kind] of [
+      [401, "invalid x-api-key", "config"],
+      [404, "model not found", "config"],
+      [400, "Your credit balance is too low", "credit"],
+      [400, "prompt SECRET-CASE-TEXT is too long", "rejected"],
+    ] as const) {
+      claude.length = 0;
+      answers = [refuse(status, message)];
+      await expect(callAiForJson("anthropic", "SECRET-CASE-TEXT")).rejects.toMatchObject({ kind });
+      expect(claude).toHaveLength(1);
+    }
+    answers = [claudeStream("SECRET-CASE-TEXT is not JSON")];
+    await expect(callAiForJson("anthropic", "Question")).rejects.toMatchObject({ kind: "bad_output" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("SECRET-CASE-TEXT");
   });
 
   it("streams an answer from the current model with the chosen effort", async () => {

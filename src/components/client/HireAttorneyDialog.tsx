@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Check, CheckCircle2, Lock } from "lucide-react";
 import { Dialog } from "@/components/ui/Dialog";
 import {
+  ENGAGEMENT_NOTE,
   PLANS,
   PRICING_NOTE,
   RECURRING_TERMS,
@@ -14,7 +15,7 @@ import {
 /** Choose a service, read what it costs and includes, then confirm. */
 export function HireAttorneyDialog({
   matterId,
-  initialPlan = "assistance",
+  initialPlan = "guided",
   onClose,
 }: {
   matterId?: string;
@@ -75,7 +76,7 @@ export function HireAttorneyDialog({
   return (
     <Dialog
       title="Hire an Attorney"
-      subtitle="Nothing is charged, and no attorney is contacted, until you confirm."
+      subtitle="Your account already includes Level 1. Nothing is charged, and nobody is contacted, until you confirm."
       wide
       busy={busy}
       onClose={onClose}
@@ -94,6 +95,7 @@ export function HireAttorneyDialog({
                   setAgreed(false);
                 }}
               />
+              <span className="hr-level">Level {p.level}</span>
               <span className="hr-name">{p.name}</span>
               <span className="hr-price">
                 <strong>{formatPlanPrice(p)}</strong> per month
@@ -114,9 +116,11 @@ export function HireAttorneyDialog({
           </ul>
           {plan.notIncluded && <p>{plan.notIncluded}</p>}
         </div>
+        <p className="cp-notice warn">
+          <span>{ENGAGEMENT_NOTE}</span>
+        </p>
         <p className="cp-quiet">
-          {PRICING_NOTE} {RECURRING_TERMS} An attorney has to check for conflicts of interest and
-          accept the case before representing you. <a href="/legal#engagement">Engagement terms</a>
+          {PRICING_NOTE} {RECURRING_TERMS} <a href="/legal#engagement">Engagement terms</a>
         </p>
         <label className="cp-check">
           <input

@@ -10,6 +10,8 @@
  *  - Non-retryable errors fail fast without wasting retry attempts.
  */
 
+import { AiError } from "@/lib/ai/errors";
+
 export interface AiRequestSettings {
   maxConcurrent: number;
   minIntervalMs: number;
@@ -119,6 +121,7 @@ export function getRetryAfterMs(err: unknown): number | undefined {
 const RETRYABLE_STATUSES = new Set([408, 429]);
 
 export function isRetryableAiError(err: unknown): boolean {
+  if (err instanceof AiError) return err.retryable;
   const status = getStatus(err);
   if (status !== undefined) {
     return RETRYABLE_STATUSES.has(status) || (status >= 500 && status <= 599);
@@ -130,6 +133,12 @@ export function isRetryableAiError(err: unknown): boolean {
   return /\b(408|429|500|502|503|504|529)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|deadline exceeded|high demand|overloaded|rate.?limit|server error|internal error|timeout|timed out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|fetch failed|socket hang up/i.test(
     msg
   );
+}
+
+/** Only our own wording is logged. A provider's error text can echo case material. */
+function logText(err: unknown): string {
+  if (err instanceof AiError) return `${err.kind}: ${err.message}`;
+  return err instanceof Error ? err.name : "unknown error";
 }
 
 /** Exponential backoff with jitter, never shorter than the server's retry-after. */
@@ -168,7 +177,7 @@ export async function runAiRequest<T>(
       if (attempt >= settings.maxRetries || !isRetryableAiError(err)) {
         console.error(
           `[ai-throttle] ${label} failed after ${attempt} retry attempt(s):`,
-          err
+          logText(err)
         );
         throw err;
       }
@@ -177,7 +186,7 @@ export async function runAiRequest<T>(
         `[ai-throttle] ${label} failed (${getStatus(err) ?? "server/network"}); retry ${
           attempt + 1
         }/${settings.maxRetries} in ${delay}ms`,
-        err instanceof Error ? err.message : err
+        logText(err)
       );
     } finally {
       // Release the concurrency slot before sleeping so other healthy tasks

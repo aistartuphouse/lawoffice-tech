@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  ClipboardCheck,
   FileText,
   Loader2,
   Paperclip,
@@ -13,7 +14,8 @@ import {
 } from "lucide-react";
 import { EmptyArt } from "@/components/ui/Brand";
 import { Leaves } from "@/components/ui/Leaves";
-import type { CaseAlert } from "@/lib/attorney/alerts";
+import type { SteveNotice } from "@/lib/assistant/guidance";
+import { isNewAlert, type CaseAlert } from "@/lib/attorney/alerts";
 import type { InboxThread } from "@/lib/domain/case-activity";
 import type { CaseMessage, ShareRequest, UserAccount } from "@/lib/domain/types";
 import { ROLE_LABEL } from "@/lib/admin/directory";
@@ -49,6 +51,30 @@ export function useInbox() {
   return { inbox, failed, reload };
 }
 
+/** Reviews, red flags and requests waiting across counsel's cases. */
+export function useCaseNotices(active: boolean) {
+  const [state, setState] = useState<{ notices: SteveNotice[]; notChecked: number; failed: boolean }>({
+    notices: [],
+    notChecked: 0,
+    failed: false,
+  });
+  useEffect(() => {
+    if (!active) return;
+    const stop = new AbortController();
+    fetch("/api/assistant", { cache: "no-store", signal: stop.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        const data = (await res.json()) as { notices?: SteveNotice[]; notChecked?: number };
+        setState({ notices: data.notices ?? [], notChecked: data.notChecked ?? 0, failed: false });
+      })
+      .catch(() => {
+        if (!stop.signal.aborted) setState((s) => ({ ...s, failed: true }));
+      });
+    return () => stop.abort();
+  }, [active]);
+  return state;
+}
+
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-US", {
     month: "short",
@@ -68,6 +94,8 @@ interface MessagesPanelProps {
   /** What needs attention across the reader's cases. */
   alerts?: CaseAlert[];
   seenAlerts?: string[];
+  /** What the list of alerts leaves out, if anything. */
+  alertsNote?: string;
   onAlertsSeen?: () => void;
   onOpenCase: (matterId: string) => void;
   onOpenAlert: (alert: CaseAlert) => void;
@@ -84,12 +112,16 @@ export function MessagesPanel({
   onOpenFile,
   alerts = [],
   seenAlerts,
+  alertsNote,
   onAlertsSeen,
   onOpenCase,
   onOpenAlert,
   onClose,
 }: MessagesPanelProps) {
   const [thread, setThread] = useState<{ id: string; title: string } | undefined>(openCase);
+  const threadsUnread = (inbox?.threads ?? []).reduce((n, t) => n + (t.matterId === thread?.id ? 0 : t.unread), 0);
+  /** Alerts and other cases' messages are behind the back arrow, so it says how many are new there. */
+  const behind = threadsUnread + alerts.filter((a) => isNewAlert(a, seenAlerts)).length;
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -120,10 +152,12 @@ export function MessagesPanel({
                 setThread(undefined);
                 void onInboxChanged();
               }}
-              className="cp-icon-btn"
-              aria-label="All messages"
+              className="cp-icon-btn ms-back"
+              aria-label={behind ? `All messages, ${behind} new` : "All messages"}
+              title={behind ? `${behind} new in your alerts and other cases` : "All messages"}
             >
               <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              <Count n={behind} />
             </button>
           )}
           <h2 id="ms-title">{thread ? thread.title : "Messages"}</h2>
@@ -154,6 +188,12 @@ export function MessagesPanel({
                 onSeen={onAlertsSeen}
                 onOpen={onOpenAlert}
               />
+            )}
+            {alertsNote && <p className="ms-alerts-note">{alertsNote}</p>}
+            {alerts.length > 0 && (
+              <h3 className="ms-threads-title">
+                Conversations <Count n={threadsUnread} />
+              </h3>
             )}
             {!inbox ? (
               <div className="ms-state">
@@ -215,6 +255,13 @@ export function MessagesPanel({
   );
 }
 
+const Count = ({ n }: { n: number }) =>
+  n > 0 && (
+    <span className="cp-unread" aria-hidden="true">
+      {n}
+    </span>
+  );
+
 const ALERTS_SHOWN = 5;
 
 function AlertList({
@@ -229,19 +276,25 @@ function AlertList({
   onOpen: (alert: CaseAlert) => void;
 }) {
   // What was new when the panel opened stays marked while it is being read.
-  const [seenBefore] = useState(() => new Set(seen));
+  const [seenBefore] = useState(seen);
   const [all, setAll] = useState(false);
+  const shown = all ? alerts : alerts.slice(0, ALERTS_SHOWN);
+  const countNew = (list: CaseAlert[]) => list.filter((a) => isNewAlert(a, seenBefore)).length;
   const onSeenRef = useRef(onSeen);
   onSeenRef.current = onSeen;
-  useEffect(() => onSeenRef.current?.(), []);
+  // Again when more arrive while the panel is open.
+  const ids = alerts.map((a) => a.id).join();
+  useEffect(() => onSeenRef.current?.(), [ids]);
 
   return (
     <section aria-labelledby="ms-alerts-title" className="ms-alerts">
-      <h3 id="ms-alerts-title">Alerts</h3>
+      <h3 id="ms-alerts-title">
+        Alerts <Count n={countNew(alerts)} />
+      </h3>
       <ul>
-        {(all ? alerts : alerts.slice(0, ALERTS_SHOWN)).map((a) => {
-          const Icon = a.level === "standard" ? UserRound : AlertTriangle;
-          const isNew = !seenBefore.has(a.id);
+        {shown.map((a) => {
+          const Icon = a.level !== "standard" ? AlertTriangle : a.notice ? ClipboardCheck : UserRound;
+          const isNew = isNewAlert(a, seenBefore);
           return (
             <li key={a.id}>
               <button type="button" onClick={() => onOpen(a)} className={`${a.level}${isNew ? " unread" : ""}`}>
@@ -254,6 +307,7 @@ function AlertList({
                   <span>{a.caseTitle}</span>
                   <small>{a.detail}</small>
                 </span>
+                <Count n={isNew ? 1 : 0} />
               </button>
             </li>
           );
@@ -262,9 +316,9 @@ function AlertList({
       {alerts.length > ALERTS_SHOWN && (
         <button type="button" onClick={() => setAll((v) => !v)} className="cp-link">
           {all ? "Show fewer" : `Show all ${alerts.length} alerts`}
+          <Count n={countNew(alerts) - countNew(shown)} />
         </button>
       )}
-      <h3>Conversations</h3>
     </section>
   );
 }

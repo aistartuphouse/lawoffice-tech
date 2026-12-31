@@ -24,6 +24,4 @@ export function requestedFormat(message: string): ChatFileFormat {
   return "pdf";
 }
 
-/** Papers for a court or for the other side. An attorney signs off on these. */
-export const LEGAL_PAPER =
-  /\b(?:complaint|petition|motion|pleading|answer to|counterclaim|subpoena|summons|affidavit|declaration of|proposed order|brief in|memorandum of law|demand letter|cease and desist|notice of (?:breach|default|termination|claim|deposition)|settlement agreement|interrogator(?:y|ies)|requests? for (?:production|admission)s?|retainer|last will)\b/i;
+export { LEGAL_PAPER } from "@/lib/domain/responsibilities";

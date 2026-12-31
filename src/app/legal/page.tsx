@@ -5,7 +5,7 @@ import { PrivacyText } from "@/components/legal/PrivacyText";
 import { TermsText } from "@/components/legal/TermsText";
 import { GoldRule } from "@/components/ui/Brand";
 import { BrandLockup } from "@/components/ui/PortalPrimitives";
-import { PLANS, PRICING_NOTE, RECURRING_TERMS, formatPlanPrice } from "@/lib/billing/plans";
+import { ENGAGEMENT_NOTE, PLANS, PRICING_NOTE, SELF_HELP, RECURRING_TERMS, formatPlanPrice } from "@/lib/billing/plans";
 import { getSiteContact } from "@/lib/config/site";
 
 export const metadata: Metadata = {
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     "Terms and conditions, privacy, cookies, AI use, service limits and engagement terms for lawoffice.tech.",
 };
 
-const LAST_UPDATED = "December 28, 2026";
+const LAST_UPDATED = "December 30, 2026";
 
 const PARTS = [
   { id: "terms", title: "Terms and Conditions" },
@@ -119,7 +119,12 @@ export default function LegalPage() {
             </table>
           </div>
           <p>
-            If you accept optional cookies, your browser also stores your calendar display choices on
+            Your browser also keeps two small notes on your own device: the size you gave Steve&apos;s
+            window (steve-size), if you change it, and whether he has already greeted you
+            (steve-sign-in), until you close the tab.
+          </p>
+          <p>
+            If you accept optional cookies, your browser stores your calendar display choices on
             your own device, under the name ja_calendar_prefs_v1, until you decline or clear them. You
             can delete cookies and stored choices in your browser settings.
             Deleting them signs you out.
@@ -154,8 +159,8 @@ export default function LegalPage() {
           <h2>AI Disclosures</h2>
           <p>
             Steve is an AI case assistant. Steve is not a lawyer or a person. Case summaries, key
-            facts, case strength, timelines and draft documents are prepared with AI from the files
-            and answers you provide.
+            facts, case strength, the likelihood estimate, timelines and draft documents are prepared
+            with AI from what you provide.
           </p>
           <ul>
             <li>AI can misread a document, leave something out or get a date wrong.</li>
@@ -163,7 +168,15 @@ export default function LegalPage() {
               Case strength describes how well your own evidence supports your case so far. It does
               not predict whether you will win.
             </li>
-            <li>What you tell Steve stays marked as your statement until a document or attorney confirms it.</li>
+            <li>
+              Likelihood of Success is Steve&apos;s estimate from the files so far, unless it names the
+              attorney who reviewed it. His estimate has not been tested against real results, can be wrong, and is
+              not legal advice or a promise.
+            </li>
+            <li>
+              What you tell Steve is treated as your statement, not as proof. He uses it in chat and to
+              suggest records that would help. It does not count toward the likelihood estimate.
+            </li>
             <li>Check facts, deadlines and legal citations before you rely on them or file anything.</li>
             <li>Messages from your attorney or legal team always come from a person, under Messages.</li>
           </ul>
@@ -190,15 +203,22 @@ export default function LegalPage() {
 
         <article id="engagement">
           <h2>Engagement Terms</h2>
-          <p>
-            Hiring an attorney needs your explicit confirmation. An attorney-client relationship
-            starts only when an attorney accepts your case under a separate written engagement
-            agreement.
-          </p>
+          <p>Hiring an attorney needs your explicit confirmation. {ENGAGEMENT_NOTE}</p>
+          <section>
+            <h3>
+              Level {SELF_HELP.level}: {SELF_HELP.name}, {SELF_HELP.price.toLowerCase()}
+            </h3>
+            <ul>
+              {SELF_HELP.included.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+            <p>{SELF_HELP.note}</p>
+          </section>
           {PLANS.map((plan) => (
             <section key={plan.id}>
               <h3>
-                {plan.name}, {formatPlanPrice(plan)} per month
+                Level {plan.level}: {plan.name}, {formatPlanPrice(plan)} per month
               </h3>
               <p>{plan.summary}</p>
               <ul>

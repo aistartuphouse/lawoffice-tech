@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Download, Pencil, RefreshCw, Trash2 } from "lucide-react";
-import { formatTimestampDay } from "@/lib/attorney/practice";
+import { Download, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import type {
   LegalDraft,
@@ -11,6 +10,8 @@ import type {
   SourceQuoteAnchor,
   UserRole,
 } from "@/lib/domain/types";
+import { draftStanding } from "@/lib/drafting/review-steps";
+import { DraftReviewPanel } from "./DraftReviewPanel";
 
 const HEADER_FIELDS: Array<[keyof LegalDraftMetadata, string]> = [
   ["courtName", "Court"],
@@ -33,17 +34,19 @@ const SHOWN: Record<LegalDraft["formatStyle"], Array<keyof LegalDraftMetadata>> 
   instrument: ["authorName", "firmOrOrg", "documentDate"],
 };
 
-/** A prepared document: read it, check its sources, correct it, approve it, export it. */
+/** A prepared document: read it, check its sources, correct it, take it through review, export it. */
 export function DraftDocument({
   draft,
-  matterId,
+  workspace,
   userRole,
+  currentUserId,
   onInspectAnchor,
   onWorkspaceUpdated,
 }: {
   draft: LegalDraft;
-  matterId: string;
+  workspace: MatterWorkspace;
   userRole: UserRole;
+  currentUserId: string;
   onInspectAnchor: (anchor: SourceQuoteAnchor) => void;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
 }) {
@@ -55,20 +58,22 @@ export function DraftDocument({
   const [meta, setMeta] = useState<LegalDraftMetadata>(draft.metadata);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<"delete" | "approve" | null>(null);
-  const url = `/api/matters/${matterId}/drafts/${draft.id}`;
+  const [confirming, setConfirming] = useState(false);
+  const url = `/api/matters/${workspace.matter.id}/drafts/${draft.id}`;
   const approved = draft.status === "ready_for_submission";
+  const filed = Boolean(draft.review?.filed);
+  const standing = draftStanding(draft);
   const isMemo = draft.taskType === "attorney_case_memo";
 
   async function change(body: Record<string, unknown>, key: string, failure: string) {
     setBusy(key);
     setError(null);
-    const result = await sendCaseChange(url, "PATCH", body, failure);
+    const result = await sendCaseChange(url, "PATCH", { version: draft.version ?? 1, ...body }, failure);
     setBusy(null);
     if (result.workspace) {
       onWorkspaceUpdated(result.workspace);
       setEditing(null);
-      setConfirming(null);
+      setConfirming(false);
     } else setError(result.error ?? failure);
   }
 
@@ -103,11 +108,9 @@ export function DraftDocument({
   return (
     <article className="dd" aria-label={draft.title}>
       <div className="dd-bar">
-        <span className={`cp-status ${approved ? "ok" : "warn"}`}>
+        <span className={`cp-status ${standing.tone}`}>
           <i aria-hidden="true" />
-          {approved
-            ? `Approved ${draft.approvedAt ? formatTimestampDay(draft.approvedAt) : ""}`
-            : "Draft, not approved"}
+          {standing.label}
         </span>
         {!isMemo && (
           <label className="cp-check">
@@ -133,52 +136,32 @@ export function DraftDocument({
               {{ pdf: "PDF", docx: "Word", txt: "Text" }[format]}
             </a>
           ))}
-          <button type="button" onClick={() => setConfirming("delete")} className="cp-link">
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            Delete
-          </button>
-          {!approved &&
-            (userRole === "attorney" ? (
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => setConfirming("approve")}
-                className="lot-btn lot-btn-primary at-btn"
-              >
-                <Check className="h-4 w-4" aria-hidden="true" />
-                Approve
-              </button>
-            ) : (
-              <span className="cp-quiet">An attorney has to approve this.</span>
-            ))}
+          {!filed && (
+            <button type="button" onClick={() => setConfirming(true)} className="cp-link">
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Delete
+            </button>
+          )}
         </div>
       </div>
 
+      <DraftReviewPanel
+        key={draft.version}
+        draft={draft}
+        workspace={workspace}
+        userRole={userRole}
+        currentUserId={currentUserId}
+        onInspectAnchor={onInspectAnchor}
+        onWorkspaceUpdated={onWorkspaceUpdated}
+      />
+
       {confirming && (
         <div role="alertdialog" aria-label="Please confirm" className="cp-notice warn">
-          <span>
-            {confirming === "delete"
-              ? "Delete this document? This can't be undone."
-              : `Approving confirms you have checked the facts, sources and wording.${
-                  draft.visibility === "shared" ? " The client will be able to read it." : ""
-                }`}
-          </span>
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() =>
-              confirming === "delete"
-                ? void remove()
-                : void change(
-                    { status: "ready_for_submission" },
-                    "approve",
-                    "It wasn't approved. Please try again."
-                  )
-            }
-          >
-            {confirming === "delete" ? "Delete" : "Approve"}
+          <span>Delete this document? This can&apos;t be undone.</span>
+          <button type="button" disabled={busy !== null} onClick={() => void remove()}>
+            Delete
           </button>
-          <button type="button" disabled={busy !== null} onClick={() => setConfirming(null)}>
+          <button type="button" disabled={busy !== null} onClick={() => setConfirming(false)}>
             Cancel
           </button>
         </div>
@@ -191,6 +174,14 @@ export function DraftDocument({
 
       <div className="dd-paper">
         {!approved && <p className="dd-mark">Draft for attorney review</p>}
+        {draft.providerUsed === "deterministic" && !filed && (
+          <p className="cp-quiet dd-warn">
+            AI wasn&apos;t available when this was written, so it follows a standard template. Check every section closely.
+          </p>
+        )}
+        {(approved || draft.review?.verified) && !filed && (
+          <p className="cp-quiet dd-warn">Any change makes a new version that has to be verified and approved again.</p>
+        )}
         {editing === "header" ? (
           <form
             className="sh-form"
@@ -236,18 +227,20 @@ export function DraftDocument({
               </p>
             )}
             <h2>{draft.title}</h2>
-            <button
-              type="button"
-              onClick={() => {
-                setTitle(draft.title);
-                setMeta(draft.metadata);
-                setEditing("header");
-              }}
-              className="cp-link"
-            >
-              <Pencil className="h-4 w-4" aria-hidden="true" />
-              Edit heading
-            </button>
+            {!filed && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTitle(draft.title);
+                  setMeta(draft.metadata);
+                  setEditing("header");
+                }}
+                className="cp-link"
+              >
+                <Pencil className="h-4 w-4" aria-hidden="true" />
+                Edit heading
+              </button>
+            )}
           </header>
         )}
 
@@ -291,7 +284,7 @@ export function DraftDocument({
                 {s.body.split(/\n+/).map((p, i) => (
                   <p key={i}>{withFootnotes(p)}</p>
                 ))}
-                <div className="dd-section-tools">
+                {!filed && <div className="dd-section-tools">
                   <button
                     type="button"
                     disabled={busy !== null}
@@ -323,7 +316,7 @@ export function DraftDocument({
                     />
                     {busy === `again-${s.id}` ? "Rewriting…" : "Rewrite from the record"}
                   </button>
-                </div>
+                </div>}
               </>
             )}
           </section>

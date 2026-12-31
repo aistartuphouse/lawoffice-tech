@@ -77,6 +77,21 @@ export async function requireRole(
   return null;
 }
 
+/** For work that belongs to one desk, such as support or billing. */
+export async function requireDuty(
+  user: UserAccount,
+  allowed: (user: UserAccount) => boolean,
+  what: string
+): Promise<NextResponse | null> {
+  if (allowed(user)) return null;
+  await logSecurityEvent({
+    userId: user.id,
+    eventType: "ROLE_PERMISSION_DENIED",
+    detail: `User ${user.email} (${user.role}) tried to open ${what}.`,
+  });
+  return NextResponse.json({ error: "Your account can't open this." }, { status: 403 });
+}
+
 /**
  * Records an audit log entry whenever an admin views or modifies a matter they
  * do not own. Optionally deduplicates within `dedupeWindowMs` for polling routes.

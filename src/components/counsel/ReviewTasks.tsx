@@ -9,6 +9,7 @@ import { formatDay } from "@/lib/client/case-overview";
 import { workStatusLabel } from "@/lib/client/case-story";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import type { MatterWorkspace, WorkItem, WorkItemKind } from "@/lib/domain/types";
+import { ClientAnswers } from "./ClientAnswers";
 
 const CLIENT_REQUESTS: Array<[WorkItemKind, string]> = [
   ["missing_documents", "Missing documents"],
@@ -25,6 +26,14 @@ const REVIEWS: Array<[WorkItemKind, string]> = [
   ["approve_delivery", "Approve a document for the client"],
 ];
 
+/** Closing one of these is a decision, so the button says which. */
+const CLOSE_WORDS: Partial<Record<WorkItemKind, string>> = {
+  missing_documents: "Accept and close",
+  signature: "Accept and close",
+  document_request: "Close request",
+  red_flag: "Resolve",
+};
+
 const STATUS_TONE: Record<string, string> = {
   Completed: "ok",
   Overdue: "bad",
@@ -37,16 +46,20 @@ export function ReviewTasks({
   workspace,
   onOpenDraft,
   onOpenEvidence,
+  onOpenDate,
   onWorkspaceUpdated,
 }: {
   workspace: MatterWorkspace;
   onOpenDraft: (draftId: string) => void;
-  onOpenEvidence: (section: "facts" | "answers") => void;
+  onOpenEvidence: (section: "facts") => void;
+  onOpenDate: (deadlineId?: string) => void;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
 }) {
   const [adding, setAdding] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [venueFor, setVenueFor] = useState<WorkItem | null>(null);
+  /** The review whose answers are open. */
+  const [reading, setReading] = useState<WorkItem | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const items = workspace.workItems ?? [];
@@ -61,6 +74,7 @@ export function ReviewTasks({
     setBusy(null);
     if (result.workspace) onWorkspaceUpdated(result.workspace);
     else setError(result.error!);
+    return Boolean(result.workspace);
   }
 
   function openAction(w: WorkItem) {
@@ -69,7 +83,11 @@ export function ReviewTasks({
       return { label: "Open document", go: () => onOpenDraft(id) };
     }
     if (w.kind === "confirm_venue") return { label: "Set court", go: () => setVenueFor(w) };
-    if (w.kind === "review_client_responses") return { label: "Read answers", go: () => onOpenEvidence("answers") };
+    if (w.kind === "review_client_responses") return { label: "Read answers", go: () => setReading(w) };
+    if (w.kind === "confirm_deadlines") {
+      const first = workspace.deadlines?.find((d) => !d.completed && d.basis && !d.basis.confirmed);
+      return { label: "Check the dates", go: () => onOpenDate(first?.id) };
+    }
     if (w.kind === "verify_evidence") return { label: "Review evidence", go: () => onOpenEvidence("facts") };
     return null;
   }
@@ -83,7 +101,7 @@ export function ReviewTasks({
           Request or review
         </button>
       </header>
-      {error && (
+      {error && !reading && (
         <p role="alert" className="ad-inline-error">
           {error}
         </p>
@@ -102,7 +120,8 @@ export function ReviewTasks({
             <li key={w.id} id={`work-${w.id}`}>
               <div>
                 <strong>{w.title}</strong>
-                {w.detail && <p>{w.detail}</p>}
+                {w.detail && <p className="rt-detail">{w.detail}</p>}
+                {w.uploads?.message && <p>{w.uploads.message}</p>}
                 <p className="rt-meta">
                   <span className={`cp-status ${STATUS_TONE[label] ?? ""}`}>
                     <i aria-hidden="true" />
@@ -131,7 +150,7 @@ export function ReviewTasks({
                       className="cp-link"
                     >
                       <Check className="h-4 w-4" aria-hidden="true" />
-                      Mark complete
+                      {CLOSE_WORDS[w.kind] ?? "Mark complete"}
                     </button>
                   )
                 )}
@@ -155,6 +174,25 @@ export function ReviewTasks({
           }}
         />
       )}
+      {reading && (
+        <AnswersDialog
+          workspace={workspace}
+          busy={busy !== null}
+          error={error}
+          onClose={() => {
+            setError(null);
+            setReading(null);
+          }}
+          onComplete={async () => {
+            if (await setStatus(reading, "completed")) setReading(null);
+          }}
+          onOpenDate={(entryId) => {
+            setReading(null);
+            onOpenDate(entryId);
+          }}
+          onWorkspaceUpdated={onWorkspaceUpdated}
+        />
+      )}
       {venueFor && (
         <CaseDetailsDialog
           matter={workspace.matter}
@@ -168,6 +206,55 @@ export function ReviewTasks({
         />
       )}
     </section>
+  );
+}
+
+/** What the client added, read and settled without leaving the case. */
+function AnswersDialog({
+  workspace,
+  busy,
+  error,
+  onClose,
+  onComplete,
+  onOpenDate,
+  onWorkspaceUpdated,
+}: {
+  workspace: MatterWorkspace;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onComplete: () => Promise<void>;
+  onOpenDate: (entryId: string) => void;
+  onWorkspaceUpdated: (ws: MatterWorkspace) => void;
+}) {
+  const dates = (workspace.timelineEntries ?? []).filter((e) => e.status === "pending_review");
+  return (
+    <Dialog title="Client answers" subtitle={workspace.matter.title} wide busy={busy} onClose={onClose}>
+      {dates.length > 0 && (
+        <p className="rt-dates">
+          <span>
+            {dates.length === 1 ? "1 change" : `${dates.length} changes`} to the timeline also {dates.length === 1 ? "needs" : "need"} checking.
+          </span>
+          <button type="button" onClick={() => onOpenDate(dates[0].id)} className="cp-link">
+            Go to the timeline
+          </button>
+        </p>
+      )}
+      <ClientAnswers workspace={workspace} onWorkspaceUpdated={onWorkspaceUpdated} />
+      {error && (
+        <p role="alert" className="ad-inline-error">
+          {error}
+        </p>
+      )}
+      <div className="ad-dialog-actions">
+        <button type="button" disabled={busy} onClick={onClose} className="lot-btn lot-btn-ghost at-btn">
+          Close
+        </button>
+        <button type="button" disabled={busy} onClick={() => void onComplete()} className="lot-btn lot-btn-primary at-btn">
+          {busy ? "Saving…" : "Mark complete"}
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

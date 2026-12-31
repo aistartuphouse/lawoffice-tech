@@ -14,6 +14,7 @@ import {
   createMatter,
   listMatterQueue,
   listSecurityLogs,
+  logSecurityEvent,
   resetDbConnectionForTests,
 } from "@/lib/domain/db";
 import type { Matter, UserAccount } from "@/lib/domain/types";
@@ -32,6 +33,8 @@ vi.mock("@/lib/auth/auth", async () => {
 
 import { POST as registerPost } from "@/app/api/auth/register/route";
 import { GET as securityGet } from "@/app/api/security/route";
+import { GET as securityExport } from "@/app/api/security/export/route";
+import { toCsv } from "@/lib/text/csv";
 import { GET as matterGet, DELETE as matterDelete } from "@/app/api/matters/[id]/route";
 import { GET as adminUsersGet, PATCH as adminUsersPatch } from "@/app/api/admin/users/route";
 import { POST as adminAccessPost, DELETE as adminAccessDelete } from "@/app/api/admin/access/route";
@@ -182,6 +185,7 @@ describe("Admin Bootstrap, Oversight View & Strict User Scoping", () => {
     // Security logs & admin endpoints deny non-admins
     mockCurrentUser = attorney1;
     expect((await securityGet()).status).toBe(403);
+    expect((await securityExport()).status).toBe(403);
     expect(
       (await adminUsersGet(new Request("https://app.example.com/api/admin/users"))).status
     ).toBe(403);
@@ -239,6 +243,35 @@ describe("Admin Bootstrap, Oversight View & Strict User Scoping", () => {
         (l) => l.eventType === "ADMIN_MATTER_DELETED" && l.targetMatterId === "m-1"
       )
     ).toBe(true);
+  });
+
+  it("exports every security log entry as a file and records that it did", async () => {
+    const admin = await createUserAccount({
+      email: "admin@example.com",
+      fullName: "Admin User",
+      password: "AdminPassword123!",
+      role: "admin",
+    });
+    // More than the 100 the screen shows, and one a spreadsheet would run.
+    for (let i = 0; i < 105; i++) {
+      await logSecurityEvent({ userId: admin.id, eventType: "TEST_EVENT", detail: `Entry ${i}, "quoted"` });
+    }
+    await logSecurityEvent({ userId: admin.id, eventType: "TEST_EVENT", detail: "=HYPERLINK(1)" });
+
+    mockCurrentUser = admin;
+    const res = await securityExport();
+    expect(res.headers.get("Content-Disposition")).toMatch(/^attachment; filename="security-log-.*\.csv"$/);
+    const text = await res.text();
+    expect(text.match(/Test event/g)).toHaveLength(106);
+    expect(text).toContain('"Entry 0, ""quoted""",admin@example.com');
+    expect(text).toContain("'=HYPERLINK(1)");
+    expect((await listSecurityLogs(null)).filter((l) => l.eventType === "SECURITY_LOG_EXPORTED")).toHaveLength(1);
+  });
+
+  it("keeps commas, line breaks and formulas in one CSV cell", () => {
+    expect(toCsv([["a,b", "two\nlines", " +1", undefined, "plain"]])).toBe(
+      "\uFEFF\"a,b\",\"two\nlines\",' +1,,plain\r\n"
+    );
   });
 
   it("prevents admin self-demotion/deactivation and revokes user sessions on role change or deactivation", async () => {

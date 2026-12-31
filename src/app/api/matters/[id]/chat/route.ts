@@ -7,6 +7,7 @@ import {
   getMatterWorkspaceForUser,
   insertChatMessage,
   listChatMessages,
+  settleChatAction,
 } from "@/lib/domain/db";
 import type { MatterChatMessage } from "@/lib/domain/types";
 import { publicErrorMessage } from "@/lib/errors";
@@ -67,6 +68,7 @@ export async function POST(
       userMessage: text,
       userRole: guard.user.role,
       userId: guard.user.id,
+      userName: guard.user.fullName,
     });
 
     const assistantMessage: MatterChatMessage = {
@@ -77,6 +79,7 @@ export async function POST(
       content: reply.content,
       citations: reply.citations.length > 0 ? reply.citations : undefined,
       attachments: reply.attachments?.length ? reply.attachments : undefined,
+      actions: reply.actions?.length ? reply.actions : undefined,
       createdAt: new Date().toISOString(),
     };
     await insertChatMessage(assistantMessage);
@@ -94,6 +97,26 @@ export async function POST(
       { status: 500 }
     );
   }
+}
+
+/** Notes what came of something Steve offered. The change itself was made elsewhere. */
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const guard = await requireMatterAccess(id);
+  if (guard.error) return guard.error;
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const outcome = body.outcome === "done" || body.outcome === "dismissed" ? body.outcome : null;
+  if (typeof body.messageId !== "string" || typeof body.actionId !== "string" || !outcome) {
+    return NextResponse.json({ error: "Say which offer this is about." }, { status: 400 });
+  }
+  const result = typeof body.result === "string" ? body.result.slice(0, 600) : undefined;
+  const saved = await settleChatAction(id, guard.user.id, body.messageId, body.actionId, outcome, result);
+  return saved
+    ? NextResponse.json({ ok: true })
+    : NextResponse.json({ error: "That was already settled." }, { status: 409 });
 }
 
 export async function DELETE(

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireApiUser } from "@/lib/auth/api-guard";
+import { isDeskStaff } from "@/lib/auth/duties";
 import { resolveCaseParticipants } from "@/lib/domain/admin-users";
 import {
   addAuditEvent,
@@ -33,8 +34,39 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
+    if (isDeskStaff(auth.user)) {
+      return NextResponse.json({ error: "Your account can't open cases." }, { status: 403 });
+    }
+    const isClient = auth.user.role === "client";
+    if (isClient) {
+      // A client opens cases for themself. Who that is comes from the session.
+      const same = (value: unknown, ...own: Array<string | undefined>) => {
+        const given = typeof value === "string" ? value.trim().toLowerCase() : "";
+        return !given || own.some((o) => o?.trim().toLowerCase() === given);
+      };
+      if (
+        body.intakeFor === "client" ||
+        body.clientUserId ||
+        body.participants ||
+        (body.ownerUserId !== undefined && body.ownerUserId !== auth.user.id) ||
+        !same(body.clientEmail, auth.user.email) ||
+        !same(body.clientName, auth.user.fullName, auth.user.organization)
+      ) {
+        await logSecurityEvent({
+          userId: auth.user.id,
+          eventType: "CASE_FOR_OTHER_PERSON_DENIED",
+          detail: `User ${auth.user.email} (client) tried to open a case for someone else.`,
+        });
+        return NextResponse.json(
+          { error: "You can open a case only for yourself. To change the name on it, update your name or company in Account Settings." },
+          { status: 403 }
+        );
+      }
+      body.clientName = undefined;
+      body.clientEmail = undefined;
+    }
     const intakeFor: "self" | "client" =
-      body.intakeFor === "self"
+      isClient || body.intakeFor === "self"
         ? "self"
         : body.intakeFor === "client"
         ? "client"

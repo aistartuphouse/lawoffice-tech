@@ -4,11 +4,13 @@
  */
 import {
   currentDocuments,
+  firmDates,
   openTasks,
   requestAction,
   workStatusLabel,
 } from "@/lib/client/case-story";
 import { daysUntil, formatDay } from "@/lib/client/case-overview";
+import { deadlineStanding } from "@/lib/domain/urgency";
 import type { AssistantState } from "@/lib/domain/account-services";
 import type { MatterWorkspace, UserRole } from "@/lib/domain/types";
 
@@ -23,8 +25,15 @@ export interface SteveNotice {
   dueDate?: string;
   caseTitle: string;
   matterId: string;
+  /** For counsel, what kind of thing it is. */
+  tag?: "Red flag" | "Client request";
   /** The reader has seen it, though it may still need doing. */
   read?: boolean;
+  /**
+   * Waiting for this person's answer or file. Seeing it or closing it doesn't
+   * answer it, so it counts until they do.
+   */
+  unanswered?: boolean;
   /** Useful, but nobody is waiting for it, so it comes last and is never counted. */
   optional?: boolean;
   action: {
@@ -64,6 +73,8 @@ export interface SteveSuggestion {
   label: string;
   /** Asked in the reader's name. Without it, the button adds a file. */
   ask?: string;
+  /** Opens this part of the case instead. */
+  opens?: "drafting" | "details" | "evidence";
 }
 
 export interface SteveGuidance {
@@ -76,6 +87,8 @@ export interface SteveGuidance {
   /** Never empty, so his panel always has a place to start. */
   suggestions: SteveSuggestion[];
   question: SteveQuestion | null;
+  /** Everything still open, so one that was asked for can be shown first. */
+  questions: SteveQuestion[];
   answered: number;
   remaining: number;
   paused: boolean;
@@ -166,6 +179,31 @@ export function listQuestions(ws: MatterWorkspace): SteveQuestion[] {
   ];
 }
 
+/** What the record is ready for, or still lacks, before counsel can go on. */
+function counselSteps(ws: MatterWorkspace): SteveSuggestion[] {
+  const steps: SteveSuggestion[] = [];
+  const { matter } = ws;
+  const settled = matter.stage === "accepted" || matter.stage === "declined";
+  if (settled) return steps;
+  if (!matter.jurisdiction || /^(?:to be determined|not specified|unknown)$/i.test(matter.jurisdiction.trim())) {
+    steps.push({ text: "No jurisdiction is set on this case. Review where it can be brought before drafting.", label: "Set it", opens: "details" });
+  }
+  const open = ws.contradictions.filter((c) => !c.resolved && c.severity !== "info").length;
+  if (open > 0) {
+    steps.push({
+      text: `${open === 1 ? "1 conflict in the evidence is" : `${open} conflicts in the evidence are`} open. Settle ${open === 1 ? "it" : "them"} before a draft relies on ${open === 1 ? "it" : "them"}.`,
+      label: "Review evidence",
+      opens: "evidence",
+    });
+  }
+  const backed = ws.elements.length > 0 && ws.elements.every((e) => e.status === "supported");
+  const drafted = (ws.drafts ?? []).some((d) => /complaint|petition/i.test(d.title));
+  if (backed && open === 0 && !drafted && steps.length === 0) {
+    steps.push({ text: "Every part of the claim is backed by a document and nothing is in conflict. A complaint can be prepared.", label: "Start a draft", opens: "drafting" });
+  }
+  return steps;
+}
+
 export function buildGuidance(
   ws: MatterWorkspace,
   options: {
@@ -193,21 +231,33 @@ export function buildGuidance(
     title: d.title,
     date: d.dueDate,
     official: d.entryType !== "client_personal",
+    standing: deadlineStanding(d, now),
+    confirmed: Boolean(d.basis?.confirmed),
+    source: d.basis?.source ?? "",
   }));
-  const { hardDeadlineDate, hardDeadlineReason } = ws.matter;
-  if (hardDeadlineDate && !seen.some((d) => d.date === hardDeadlineDate)) {
-    seen.push({
-      id: "hard-deadline",
-      title: hardDeadlineReason || "Deadline reported at intake",
-      date: hardDeadlineDate,
-      official: true,
-    });
-  }
   for (const d of seen) {
     const days = daysUntil(d.date, now);
-    // Something months overdue is history, not news.
+    // Something a month past is history, not news.
     if (days === null || days > 14 || days < -30) continue;
-    const stage = days < 0 ? "overdue" : days <= 3 ? "imminent" : "near";
+    // Nobody is told they are late for a date no one has confirmed.
+    if (d.official && !d.confirmed) {
+      if (days < 0) continue;
+      notices.push({
+        key: `deadline:${d.id}`,
+        signature: `${d.date}|unconfirmed`,
+        level: isClient ? "standard" : "important",
+        text: isClient
+          ? `${d.title}: ${formatDay(d.date, { now })}. Your legal team hasn't confirmed this date yet.`
+          : `Confirm the date for "${d.title}": ${formatDay(d.date, { now })}. ${d.source}`,
+        dueDate: d.date,
+        caseTitle,
+        matterId,
+        optional: isClient || undefined,
+        action: { label: isClient ? "See the date" : "Check the date", target: "timeline", refId: d.id },
+      });
+      continue;
+    }
+    if (d.official && days < 0 && !d.standing) continue;
     const when =
       days < 0
         ? `was due ${formatDay(d.date, { now })}`
@@ -218,9 +268,9 @@ export function buildGuidance(
             : `is due ${formatDay(d.date, { now })}`;
     notices.push({
       key: `deadline:${d.id}`,
-      signature: `${d.date}|${stage}`,
-      level: d.official ? (stage === "near" ? "important" : "urgent") : "standard",
-      text: `${d.title} ${when}.`,
+      signature: `${d.date}|${d.standing ?? "near"}`,
+      level: d.standing ? "urgent" : d.official ? "important" : "standard",
+      text: `${d.title} ${when}.${d.official ? ` ${d.source}.` : ""}`,
       dueDate: d.date,
       caseTitle,
       matterId,
@@ -236,7 +286,10 @@ export function buildGuidance(
     notices.push({
       key: `work:${w.id}`,
       signature: `${w.status}|${w.dueDate ?? ""}|${label}`,
-      level: label === "Overdue" ? "urgent" : isClient ? "important" : "standard",
+      unanswered: isClient || undefined,
+      ...(!isClient && w.kind === "red_flag" && { tag: "Red flag" as const }),
+      ...(!isClient && w.kind === "document_request" && { tag: "Client request" as const }),
+      level: isClient || label === "Overdue" ? "important" : "standard",
       text: `${w.title}${/[.?!]$/.test(w.title) ? "" : "."}${w.dueDate ? ` Due ${formatDay(w.dueDate, { now })}.` : ""}`,
       dueDate: w.dueDate,
       caseTitle,
@@ -266,22 +319,30 @@ export function buildGuidance(
 
   const skipped = new Set(state.skipped ?? []);
   const questions = isClient ? listQuestions(ws) : [];
+  // A skipped question about this case comes back after the others. One of his
+  // own that was skipped is left alone until the reader wants questions again.
+  const asked = questions.filter((q) => q.clarificationId || q.workItemId);
   const question = state.paused
     ? null
-    : questions.find((q) => !skipped.has(q.key)) ?? null;
-  if (question) {
+    : (questions.find((q) => !skipped.has(q.key)) ?? asked[0] ?? null);
+  for (const q of questions) {
+    // What the legal team requested already has a notice of its own.
+    if (q.workItemId || (!q.clarificationId && q !== question)) continue;
     notices.push({
-      key: "question",
-      signature: question.key,
+      key: `question:${q.key}`,
+      signature: q.key,
       level: "standard",
-      text: `I have a question: ${question.question}`,
+      text: `I have a question: ${q.question}`,
       caseTitle,
       matterId,
-      // Only a question someone asked about this case is a to-do. What the legal
-      // team requested already has a notice of its own.
-      optional: !question.clarificationId,
-      action: { label: "Answer", target: "question", refId: question.key },
+      unanswered: true,
+      // Only a question someone asked about this case is worth interrupting for.
+      optional: !q.clarificationId,
+      action: { label: "Answer", target: "question", refId: q.key },
     });
+  }
+  if (question) {
+    // Asked above.
   } else if (isClient && !state.paused && currentDocuments(ws).length === 0) {
     notices.push({
       key: "first-upload",
@@ -318,6 +379,7 @@ export function buildGuidance(
                 },
               ]
             : []),
+          ...(isClient ? [] : counselSteps(ws)),
           isClient
             ? {
                 text: "Do you want to know what could make your case stronger?",
@@ -336,7 +398,10 @@ export function buildGuidance(
   const suggested = new Set(
     (ws.deadlines ?? []).filter((d) => d.suggestionStatus === "pending_review").map((d) => d.id)
   );
-  const later = openTasks(ws, { audience: isClient ? "client" : "counsel", userId: "", now })
+  const later = [
+    ...openTasks(ws, { audience: isClient ? "client" : "counsel", userId: "", now }),
+    ...(isClient ? firmDates(ws, { userId: "", now }) : []),
+  ]
     .filter(
       (t) =>
         // Every request that is this reader's to do already has a notice.
@@ -360,16 +425,21 @@ export function buildGuidance(
           : { label: "Show me", target: "timeline", refId: t.sourceId },
     }));
 
+  /** Skipping or pausing is putting a question off, so he doesn't prompt for it. It still counts. */
+  const putOff = (n: SteveNotice) =>
+    n.action.target === "question" &&
+    Boolean(state.paused || skipped.has(n.key.replace(/^question:/, "")));
   const acknowledged = state.acknowledged ?? {};
-  const marked = (n: SteveNotice) => ({ ...n, read: state.read?.[n.key] === n.signature });
+  const marked = (n: SteveNotice) => ({ ...n, read: !n.unanswered && state.read?.[n.key] === n.signature });
   return {
     notices: notices
-      .filter((n) => acknowledged[n.key] !== n.signature)
+      .filter((n) => n.unanswered || acknowledged[n.key] !== n.signature)
       .map(marked)
       .sort(byUrgency),
-    todos: [...notices.filter((n) => !n.optional), ...later].map(marked).sort(byTodo),
+    todos: [...notices.filter((n) => !n.optional && !putOff(n)), ...later].map(marked).sort(byTodo),
     suggestions,
     question,
+    questions,
     answered:
       (ws.clientStatements ?? []).length +
       ws.questions.filter((q) => q.status === "answered").length,

@@ -68,8 +68,8 @@ export function evaluateTriage(
         urgency = "critical_deadline";
         urgencyReasons.push(
           daysUntilDeadline < 0
-            ? `Reported deadline (${input.hardDeadlineDate}) has already passed or is overdue`
-            : `Reported deadline (${input.hardDeadlineDate}) is in ${daysUntilDeadline} day(s)`
+            ? `Reported date (${input.hardDeadlineDate}) has passed. Not confirmed.`
+            : `Reported date (${input.hardDeadlineDate}) is in ${daysUntilDeadline} day(s). Not confirmed.`
         );
       } else if (daysUntilDeadline <= 30) {
         urgency = "high";
@@ -91,7 +91,7 @@ export function evaluateTriage(
       ) {
         urgency = "critical_deadline";
       }
-      urgencyReasons.push(`Urgent procedural trigger detected: "${kw}"`);
+      urgencyReasons.push(`Mentions "${kw}", so check for a deadline`);
       break;
     }
   }

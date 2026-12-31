@@ -14,14 +14,15 @@ export function AttorneyBreadcrumbs({
   current,
   onNavigate,
 }: AttorneyBreadcrumbsProps) {
+  const cases: AttorneyRoute = { view: "cases" };
   const clients: AttorneyRoute = { view: "clients" };
   return (
     <div className="at-crumbs">
       <nav aria-label="Breadcrumb">
         <ol>
           <li className="at-crumb-root">
-            <RouteLink route={clients} onNavigate={onNavigate}>
-              Attorney Dashboard
+            <RouteLink route={cases} onNavigate={onNavigate}>
+              My Cases
             </RouteLink>
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </li>

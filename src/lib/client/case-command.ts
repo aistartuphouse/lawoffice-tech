@@ -8,6 +8,8 @@ export type CaseCommand = { id: number } & (
   | { kind: "upload"; refId?: string }
   | { kind: "review"; refId?: string }
   | { kind: "sharing" }
+  | { kind: "drafting" }
+  | { kind: "facts" }
 );
 
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;

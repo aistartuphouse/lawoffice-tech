@@ -1,3 +1,6 @@
+import { isDeskStaff } from "@/lib/auth/duties";
+import { withSourceCheck } from "@/lib/drafting/review";
+import { draftForClient } from "@/lib/drafting/review-steps";
 import path from "node:path";
 import crypto from "node:crypto";
 import {
@@ -22,7 +25,9 @@ import {
 } from "./storage";
 import { scrubAuditEvent, scrubDocument, scrubRiskFlag } from "./legacy-text";
 import type {
-  ActiveProviderId,
+  StaffDuty,
+  DraftReview,
+  RecordedProviderId,
   AuditEvent,
   ClarificationQuestion,
   ClientNextStep,
@@ -39,6 +44,7 @@ import type {
   LegalDraft,
   LegalDraftFormatStyle,
   LegalDraftTaskType,
+  LikelihoodAssessment,
   LinkedClient,
   Matter,
   MatterChatMessage,
@@ -48,6 +54,7 @@ import type {
   MatterWorkspace,
   OpposingPartyAssessment,
   PilotStageTiming,
+  RemovedFile,
   SecurityAuditLog,
   SourceQuoteAnchor,
   TrustMetrics,
@@ -60,9 +67,18 @@ import type {
 import {
   CLIENT_WORK_KINDS,
   listClientStatements,
+  listRequestUploads,
   listTimelineEntries,
   listWorkItems,
+  openWorkItem,
+  setWorkItemStatus,
 } from "./case-activity";
+import { listFirmItems, withUploads } from "@/lib/client/firm-items";
+import { isFullDate } from "@/lib/evidence/dates";
+import { likelihoodForClient, likelihoodView } from "@/lib/domain/likelihood";
+import { deadlineStanding } from "@/lib/domain/urgency";
+import { deadlineBasis, laterRecordOf, setsDeadline } from "@/lib/evidence/deadlines";
+import { groundFact, groundWorkspace, recordContext } from "@/lib/evidence/record";
 import { caseTitle, isPlaceholderTitle } from "./case-title";
 
 export { getDataDir, getOriginalsDir, getUploadsDir, getWorkingDir };
@@ -79,7 +95,7 @@ const globalForDb = globalThis as unknown as {
  * on globalThis and survives dev hot reloads, so without this a running server
  * would keep using the old schema until restarted.
  */
-const SCHEMA_VERSION = 15;
+const SCHEMA_VERSION = 18;
 
 async function ensureColumns(
   db: DbClient,
@@ -339,6 +355,15 @@ async function initSchema(db: DbClient) {
       user_agent TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS password_resets (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS matter_access (
       matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -388,6 +413,7 @@ async function initSchema(db: DbClient) {
       content TEXT NOT NULL,
       citations_json TEXT,
       attachments_json TEXT,
+      actions_json TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -579,12 +605,74 @@ async function initSchema(db: DbClient) {
       decided_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS request_uploads (
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      request_key TEXT NOT NULL,
+      document_id TEXT NOT NULL,
+      created_by_user_id TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (matter_id, request_key, document_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS case_artifacts (
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      audience TEXT NOT NULL,
+      source_version TEXT NOT NULL,
+      status TEXT NOT NULL,
+      job_id TEXT,
+      content_type TEXT,
+      content_base64 TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (matter_id, kind, audience)
+    );
+
+    CREATE TABLE IF NOT EXISTS draft_versions (
+      draft_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      sections_json TEXT NOT NULL,
+      citations_json TEXT NOT NULL,
+      saved_by_user_id TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (draft_id, version)
+    );
+
+    CREATE TABLE IF NOT EXISTS outbound_mail (
+      id TEXT PRIMARY KEY,
+      purpose TEXT NOT NULL,
+      matter_id TEXT,
+      user_id TEXT,
+      recipient TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      status TEXT NOT NULL,
+      error TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_outbound_mail_matter ON outbound_mail(matter_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_documents_matter ON documents(matter_id);
+    CREATE INDEX IF NOT EXISTS idx_document_pages_document ON document_pages(document_id, page_number);
+    CREATE INDEX IF NOT EXISTS idx_facts_matter ON facts(matter_id);
+    CREATE INDEX IF NOT EXISTS idx_dispute_elements_matter ON dispute_elements(matter_id);
+    CREATE INDEX IF NOT EXISTS idx_contradictions_matter ON contradictions(matter_id);
+    CREATE INDEX IF NOT EXISTS idx_questions_matter ON clarification_questions(matter_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_events_matter ON audit_events(matter_id);
+    CREATE INDEX IF NOT EXISTS idx_stage_timings_matter ON pilot_stage_timings(matter_id);
+    CREATE INDEX IF NOT EXISTS idx_service_requests_matter ON service_requests(matter_id);
+    CREATE INDEX IF NOT EXISTS idx_draft_versions_matter ON draft_versions(matter_id);
+    CREATE INDEX IF NOT EXISTS idx_request_uploads_document ON request_uploads(document_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_work_items_open_document_request
+      ON work_items(matter_id, ref_id) WHERE kind = 'document_request' AND status <> 'completed';
     CREATE INDEX IF NOT EXISTS idx_share_requests_matter ON share_requests(matter_id, status);
     CREATE INDEX IF NOT EXISTS idx_timeline_entries_matter ON timeline_entries(matter_id, event_date);
     CREATE INDEX IF NOT EXISTS idx_client_statements_matter ON client_statements(matter_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_work_items_matter ON work_items(matter_id, status);
     CREATE INDEX IF NOT EXISTS idx_case_messages_matter ON case_messages(matter_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_support_requests_status ON support_requests(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash);
     CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user_id ON oauth_accounts(user_id);
     CREATE INDEX IF NOT EXISTS idx_deadlines_matter_date ON matter_deadlines(matter_id, due_date);
@@ -617,6 +705,8 @@ async function initSchema(db: DbClient) {
     { column: "docket_number", definition: "TEXT" },
     { column: "court_name", definition: "TEXT" },
     { column: "title_source", definition: "TEXT NOT NULL DEFAULT 'auto'" },
+    { column: "likelihood_json", definition: "TEXT" },
+    { column: "support_user_id", definition: "TEXT" },
   ]);
   await assignMissingCaseNumbers(db);
   await db.exec(
@@ -635,6 +725,9 @@ async function initSchema(db: DbClient) {
     { column: "original_path", definition: "TEXT" },
     { column: "description", definition: "TEXT" },
     { column: "replaces_document_id", definition: "TEXT" },
+    { column: "uploaded_by_user_id", definition: "TEXT" },
+    { column: "removed_at", definition: "TEXT" },
+    { column: "removed_by_user_id", definition: "TEXT" },
   ]);
 
   await ensureColumns(db, "document_pages", [
@@ -648,15 +741,38 @@ async function initSchema(db: DbClient) {
     { column: "avatar_data_url", definition: "TEXT" },
     { column: "preferences_json", definition: "TEXT" },
     { column: "is_super_admin", definition: "INTEGER NOT NULL DEFAULT 0" },
+    { column: "staff_duty", definition: "TEXT" },
+    { column: "given_level", definition: "INTEGER" },
   ]);
 
   await ensureColumns(db, "matter_drafts", [
     { column: "approved_by_user_id", definition: "TEXT" },
     { column: "approved_at", definition: "TEXT" },
+    { column: "version", definition: "INTEGER NOT NULL DEFAULT 1" },
+    { column: "last_edited_by_user_id", definition: "TEXT" },
+    { column: "review_json", definition: "TEXT" },
+  ]);
+
+  await ensureColumns(db, "work_items", [{ column: "evidence_json", definition: "TEXT" }]);
+  await ensureColumns(db, "timeline_entries", [
+    { column: "date_text", definition: "TEXT" },
+    { column: "version", definition: "INTEGER NOT NULL DEFAULT 1" },
+    { column: "updated_by_user_id", definition: "TEXT" },
+  ]);
+  await ensureColumns(db, "subscriptions", [
+    { column: "payment_status", definition: "TEXT" },
+    { column: "payment_event_at", definition: "BIGINT NOT NULL DEFAULT 0" },
+    { column: "terms_json", definition: "TEXT" },
+  ]);
+  await ensureColumns(db, "service_requests", [{ column: "terms_json", definition: "TEXT" }]);
+  await ensureColumns(db, "support_requests", [
+    { column: "delivery_status", definition: "TEXT NOT NULL DEFAULT 'not_sent'" },
+    { column: "delivery_error", definition: "TEXT" },
   ]);
 
   await ensureColumns(db, "matter_chat_messages", [
     { column: "attachments_json", definition: "TEXT" },
+    { column: "actions_json", definition: "TEXT" },
   ]);
 
   await ensureColumns(db, "security_audit_logs", [
@@ -679,6 +795,9 @@ async function initSchema(db: DbClient) {
     { column: "suggestion_status", definition: "TEXT" },
     { column: "created_by_user_id", definition: "TEXT" },
     { column: "attorney_response_note", definition: "TEXT" },
+    { column: "confirmed_at", definition: "TEXT" },
+    { column: "confirmed_by_user_id", definition: "TEXT" },
+    { column: "confirmed_by_name", definition: "TEXT" },
   ]);
 }
 
@@ -962,6 +1081,7 @@ function mapDocumentRow(r: Record<string, unknown>): UploadedDocument {
     replacesDocumentId: r.replaces_document_id
       ? String(r.replaces_document_id)
       : undefined,
+    uploadedByUserId: r.uploaded_by_user_id ? String(r.uploaded_by_user_id) : undefined,
   };
 }
 
@@ -1221,6 +1341,25 @@ export async function updateMatterFields(
   return next;
 }
 
+/** Saves an assessment unless someone replaced the one it was based on. */
+export async function saveLikelihood(
+  matterId: string,
+  next: LikelihoodAssessment,
+  basedOn: string | undefined
+): Promise<boolean> {
+  const db = await getDb();
+  const row = await db.get("SELECT likelihood_json FROM matters WHERE id = ?", matterId);
+  const raw = row?.likelihood_json ? String(row.likelihood_json) : null;
+  if ((raw ? (JSON.parse(raw) as LikelihoodAssessment).id : undefined) !== basedOn) return false;
+  const res = await db.run(
+    `UPDATE matters SET likelihood_json = ? WHERE id = ? AND ${raw === null ? "likelihood_json IS NULL" : "likelihood_json = ?"}`,
+    JSON.stringify(next),
+    matterId,
+    ...(raw === null ? [] : [raw])
+  );
+  return Number(res.changes) > 0;
+}
+
 export async function deleteMatter(id: string): Promise<void> {
   const db = await getDb();
   await db.run("DELETE FROM matters WHERE id = ?", id);
@@ -1233,7 +1372,7 @@ export async function findDocumentBySha(
 ): Promise<UploadedDocument | null> {
   const db = await getDb();
   const row = await db.get(
-    "SELECT * FROM documents WHERE matter_id = ? AND sha256 = ? AND ingestion_status != 'duplicate' LIMIT 1",
+    "SELECT * FROM documents WHERE matter_id = ? AND sha256 = ? AND ingestion_status != 'duplicate' AND removed_at IS NULL LIMIT 1",
     matterId,
     sha256
   );
@@ -1250,8 +1389,9 @@ export async function insertDocumentWithPages(
       sql: `INSERT INTO documents (
         id, matter_id, filename, relative_path, mime_type, size_bytes, sha256,
         doc_kind, ingestion_status, status_note, duplicate_of_doc_id,
-        page_count, unreadable_pages_json, ocr_pages_json, original_path, storage_path, uploaded_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        page_count, unreadable_pages_json, ocr_pages_json, original_path, storage_path, uploaded_at,
+        uploaded_by_user_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         doc.id,
         doc.matterId,
@@ -1272,6 +1412,7 @@ export async function insertDocumentWithPages(
         doc.originalPath ?? null,
         doc.storagePath,
         doc.uploadedAt,
+        doc.uploadedByUserId ?? null,
       ],
     },
   ];
@@ -1497,11 +1638,48 @@ export async function getDocument(
 ): Promise<UploadedDocument | null> {
   const db = await getDb();
   const row = await db.get(
-    "SELECT * FROM documents WHERE id = ? AND matter_id = ?",
+    "SELECT * FROM documents WHERE id = ? AND matter_id = ? AND removed_at IS NULL",
     docId,
     matterId
   );
   return row ? mapDocumentRow(row) : null;
+}
+
+/**
+ * Takes a file off the case. The stored original and its text stay, so counsel
+ * can put it back: a file on a legal matter is never destroyed from the app.
+ */
+export async function setDocumentRemoved(
+  matterId: string,
+  docId: string,
+  removedByUserId: string | null
+): Promise<boolean> {
+  const db = await getDb();
+  const res = await db.run(
+    `UPDATE documents SET removed_at = ?, removed_by_user_id = ?
+     WHERE id = ? AND matter_id = ? AND ${removedByUserId ? "removed_at IS NULL" : "removed_at IS NOT NULL"}`,
+    removedByUserId ? new Date().toISOString() : null,
+    removedByUserId,
+    docId,
+    matterId
+  );
+  return Number(res.changes) > 0;
+}
+
+/** Files taken off the case, newest first. */
+export async function listRemovedDocuments(matterId: string): Promise<RemovedFile[]> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT id, filename, removed_at, removed_by_user_id FROM documents
+     WHERE matter_id = ? AND removed_at IS NOT NULL ORDER BY removed_at DESC`,
+    matterId
+  );
+  return rows.map((r) => ({
+    id: String(r.id),
+    filename: String(r.filename),
+    removedAt: String(r.removed_at),
+    removedByUserId: r.removed_by_user_id ? String(r.removed_by_user_id) : undefined,
+  }));
 }
 
 export async function listDocumentsByMatter(
@@ -1509,7 +1687,7 @@ export async function listDocumentsByMatter(
 ): Promise<UploadedDocument[]> {
   const db = await getDb();
   const rows = await db.all(
-    "SELECT * FROM documents WHERE matter_id = ? ORDER BY uploaded_at ASC",
+    "SELECT * FROM documents WHERE matter_id = ? AND removed_at IS NULL ORDER BY uploaded_at ASC",
     matterId
   );
   return rows.map(mapDocumentRow);
@@ -1522,7 +1700,7 @@ export async function listPagesByMatter(
   const rows = await db.all(
     `SELECT dp.* FROM document_pages dp
      JOIN documents d ON d.id = dp.document_id
-     WHERE d.matter_id = ?
+     WHERE d.matter_id = ? AND d.removed_at IS NULL
      ORDER BY dp.document_id ASC, dp.page_number ASC`,
     matterId
   );
@@ -1637,6 +1815,8 @@ export async function updateFactVerification(
     verificationStatus: VerificationStatus;
     summary?: string;
     attorneyNote?: string;
+    /** YYYY, YYYY-MM or YYYY-MM-DD; null says no date is known. */
+    eventDate?: string | null;
   }
 ): Promise<ExtractedFact | null> {
   const db = await getDb();
@@ -1651,10 +1831,11 @@ export async function updateFactVerification(
   const nextNote = patch.attorneyNote !== undefined ? patch.attorneyNote : current.attorneyNote;
 
   await db.run(
-    `UPDATE facts SET verification_status = ?, summary = ?, attorney_note = ? WHERE id = ? AND matter_id = ?`,
+    `UPDATE facts SET verification_status = ?, summary = ?, attorney_note = ?, event_date = ? WHERE id = ? AND matter_id = ?`,
     patch.verificationStatus,
     nextSummary,
     nextNote ?? null,
+    patch.eventDate === undefined ? current.eventDate ?? null : patch.eventDate,
     factId,
     matterId
   );
@@ -1664,7 +1845,47 @@ export async function updateFactVerification(
     verificationStatus: patch.verificationStatus,
     summary: nextSummary,
     attorneyNote: nextNote,
+    eventDate: patch.eventDate === undefined ? current.eventDate : patch.eventDate ?? undefined,
   };
+}
+
+/**
+ * Saves the checked wording of something Steve wrote in place of the original,
+ * so the unsupported part is gone for good. Returns the words that were replaced.
+ */
+export async function settleClaim(
+  matterId: string,
+  where: "element" | "flag" | "question" | "plan" | "step",
+  refId: string
+): Promise<string | null> {
+  const ws = await getMatterWorkspace(matterId);
+  const saved = (ws?.claimReview ?? []).filter((c) => c.where === where && c.refId === refId);
+  if (!ws || saved.length === 0) return null;
+  const db = await getDb();
+  if (where === "element") {
+    const e = ws.elements.find((x) => x.id === refId)!;
+    await db.run(
+      "UPDATE dispute_elements SET summary = ?, missing_details_json = ? WHERE id = ? AND matter_id = ?",
+      e.summary, JSON.stringify(e.missingDetails), refId, matterId
+    );
+  } else if (where === "flag") {
+    const c = ws.contradictions.find((x) => x.id === refId)!;
+    await db.run(
+      "UPDATE contradictions SET title = ?, description = ? WHERE id = ? AND matter_id = ?",
+      c.title, c.description, refId, matterId
+    );
+  } else if (where === "question") {
+    const q = ws.questions.find((x) => x.id === refId)!;
+    await db.run(
+      "UPDATE clarification_questions SET question = ?, reason = ? WHERE id = ? AND matter_id = ?",
+      q.question, q.reason, refId, matterId
+    );
+  } else if (where === "plan") {
+    await updateMatterFields(matterId, { legalPlan: ws.matter.legalPlan });
+  } else {
+    await updateMatterFields(matterId, { clientNextSteps: ws.matter.clientNextSteps });
+  }
+  return saved.map((c) => c.text).join(" / ");
 }
 
 export async function insertClarificationQuestion(
@@ -1892,6 +2113,7 @@ const CLIENT_HIDDEN_AUDIT_ACTIONS = new Set([
   "FACT_ATTORNEY_APPROVED",
   "FACT_NEEDS_CLIENT_CLARIFICATION",
   "CONFLICT_CLEARED_BY_ATTORNEY",
+  "UNSUPPORTED_CLAIM_REMOVED",
 ]);
 
 /**
@@ -1910,6 +2132,8 @@ export async function getMatterWorkspaceForUser(
   matterId: string,
   user: UserAccount
 ): Promise<MatterWorkspace | null> {
+  // The routes check this too. Checked again here so no caller can forget it.
+  if (!(await canUserAccessMatter(user, matterId))) return null;
   const ws = await getMatterWorkspace(matterId);
   if (!ws) return null;
   const isStaff =
@@ -1920,10 +2144,14 @@ export async function getMatterWorkspaceForUser(
 
   return {
     ...ws,
+    claimReview: undefined,
+    removedFiles: undefined,
+    likelihood: likelihoodForClient(ws.likelihood),
     matter: redactMatterForUser(ws.matter, user),
     facts: ws.facts
       .filter((f) => f.verificationStatus !== "attorney_rejected")
-      .map((f) => {
+      .map(({ issues: _issues, ...f }) => {
+        void _issues;
         if (!f.attorneyNote) return f;
         if (f.attorneyNote.startsWith("Client clarification added:")) return f;
         const { attorneyNote: _omitNote, ...rest } = f;
@@ -1933,7 +2161,7 @@ export async function getMatterWorkspaceForUser(
     auditEvents: ws.auditEvents.filter(
       (ev) => !CLIENT_HIDDEN_AUDIT_ACTIONS.has(ev.action)
     ),
-    drafts: (ws.drafts || []).filter((d) => isDeliveredToClient(d, user.id)),
+    drafts: (ws.drafts || []).filter((d) => isDeliveredToClient(d, user.id)).map(draftForClient),
     workItems: (ws.workItems || []).filter((w) => CLIENT_WORK_KINDS.includes(w.kind)),
   };
 }
@@ -2056,7 +2284,7 @@ export async function claimStallRecovery(matterId: string): Promise<
 
   const [countRow, pageCountRow] = await Promise.all([
     db.get<{ cnt: number }>(
-      "SELECT COUNT(*) AS cnt FROM documents WHERE matter_id = ? AND ingestion_status = 'pending_ai_scan'",
+      "SELECT COUNT(*) AS cnt FROM documents WHERE matter_id = ? AND ingestion_status = 'pending_ai_scan' AND removed_at IS NULL",
       matterId
     ),
     db.get<{ cnt: number }>(
@@ -2185,6 +2413,8 @@ export async function getMatterWorkspace(
     timelineEntries,
     clientStatements,
     workItems,
+    requestUploads,
+    removedFiles,
   ] = await Promise.all([
     listDocumentsByMatter(matterId),
     listPagesByMatter(matterId),
@@ -2203,6 +2433,8 @@ export async function getMatterWorkspace(
     listTimelineEntries(matterId),
     listClientStatements(matterId),
     listWorkItems(matterId),
+    listRequestUploads(matterId),
+    listRemovedDocuments(matterId),
   ]);
 
   const elements: DisputeElementAssessment[] = elementRows.map((r) => ({
@@ -2225,9 +2457,7 @@ export async function getMatterWorkspace(
     createdAt: String(r.created_at),
   }));
 
-  const metrics = computeTrustMetrics(documents, facts, contradictions, questions);
-
-  return {
+  const checked = groundWorkspace({
     matter,
     documents: documents.map(scrubDocument),
     pagesByDocument,
@@ -2241,9 +2471,23 @@ export async function getMatterWorkspace(
     drafts,
     timelineEntries,
     clientStatements,
-    workItems,
-    metrics,
+    workItems: workItems.map((w) => withUploads(w, requestUploads, { documents, pagesByDocument })),
+    requestUploads,
+    removedFiles,
+    metrics: computeTrustMetrics(documents, facts, contradictions, questions),
     analysisJob,
+  });
+  const saved = await db.get("SELECT likelihood_json FROM matters WHERE id = ?", matterId);
+  const assessment = saved?.likelihood_json
+    ? (JSON.parse(String(saved.likelihood_json)) as LikelihoodAssessment)
+    : undefined;
+  // Counted again from what holds up.
+  return {
+    ...checked,
+    drafts: drafts.map((d) => withSourceCheck(d, checked)),
+    firmItems: listFirmItems(checked),
+    likelihood: likelihoodView(checked, assessment),
+    metrics: computeTrustMetrics(documents, checked.facts, contradictions, questions),
   };
 }
 
@@ -2269,6 +2513,9 @@ function mapDeadlineRow(r: Record<string, unknown>): MatterDeadline {
       ? String(r.attorney_response_note)
       : undefined,
     relatedFactId: r.related_fact_id ? String(r.related_fact_id) : undefined,
+    confirmedAt: r.confirmed_at ? String(r.confirmed_at) : undefined,
+    confirmedByUserId: r.confirmed_by_user_id ? String(r.confirmed_by_user_id) : undefined,
+    confirmedByName: r.confirmed_by_name ? String(r.confirmed_by_name) : undefined,
     createdAt: String(r.created_at),
   };
 }
@@ -2304,8 +2551,8 @@ export async function insertDeadline(d: MatterDeadline): Promise<MatterDeadline>
     `INSERT INTO matter_deadlines (
       id, matter_id, title, due_date, kind, priority, description, completed, source,
       entry_type, suggestion_status, created_by_user_id, attorney_response_note,
-      related_fact_id, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      related_fact_id, created_at, confirmed_at, confirmed_by_user_id, confirmed_by_name
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     d.id,
     d.matterId,
     d.title,
@@ -2320,7 +2567,10 @@ export async function insertDeadline(d: MatterDeadline): Promise<MatterDeadline>
     d.createdByUserId ?? null,
     d.attorneyResponseNote ?? null,
     d.relatedFactId ?? null,
-    d.createdAt
+    d.createdAt,
+    d.confirmedAt ?? null,
+    d.confirmedByUserId ?? null,
+    d.confirmedByName ?? null
   );
   return { ...d, entryType };
 }
@@ -2340,6 +2590,9 @@ export async function updateDeadline(
       | "entryType"
       | "suggestionStatus"
       | "attorneyResponseNote"
+      | "confirmedAt"
+      | "confirmedByUserId"
+      | "confirmedByName"
     >
   >
 ): Promise<MatterDeadline | null> {
@@ -2358,7 +2611,8 @@ export async function updateDeadline(
   await db.run(
     `UPDATE matter_deadlines SET
       title = ?, due_date = ?, kind = ?, priority = ?, description = ?, completed = ?,
-      entry_type = ?, suggestion_status = ?, attorney_response_note = ?
+      entry_type = ?, suggestion_status = ?, attorney_response_note = ?,
+      confirmed_at = ?, confirmed_by_user_id = ?, confirmed_by_name = ?
      WHERE id = ? AND matter_id = ?`,
     next.title,
     next.dueDate,
@@ -2369,6 +2623,9 @@ export async function updateDeadline(
     next.entryType ?? "official",
     next.suggestionStatus ?? null,
     next.attorneyResponseNote ?? null,
+    next.confirmedAt ?? null,
+    next.confirmedByUserId ?? null,
+    next.confirmedByName ?? null,
     deadlineId,
     matterId
   );
@@ -2388,102 +2645,80 @@ export async function deleteDeadline(
   return Number(res.changes) > 0;
 }
 
+/** The one open item asking counsel to confirm the dates the system found. */
+const DEADLINE_REVIEW_REF = "derived-deadlines";
+
 /**
- * Syncs system-derived deadlines (intake hard deadline & AI-extracted deadline
- * facts) without wiping user-created deadlines or losing completion checkmarks.
+ * Brings the dates the system found (the one reported at intake, and those a
+ * passage in a file sets) up to date. Dates people added and dates counsel
+ * confirmed are never touched. A date is only a lead until counsel confirms it.
  */
 export async function syncDerivedDeadlines(
   matter: Matter,
-  facts: ExtractedFact[]
+  savedFacts: ExtractedFact[]
 ): Promise<MatterDeadline[]> {
   const db = await getDb();
-  const existing = await listDeadlinesByMatter(matter.id);
-  const existingUser = existing.filter((d) => d.source === "user");
-  const prevByKey = new Map<string, MatterDeadline>();
-  for (const d of existing.filter((x) => x.source !== "user")) {
-    prevByKey.set(`${d.source}|${d.dueDate}|${d.title.toLowerCase()}`, d);
-  }
-
-  const nextDerived: MatterDeadline[] = [];
+  const [existing, documents, pages] = await Promise.all([
+    listDeadlinesByMatter(matter.id),
+    listDocumentsByMatter(matter.id),
+    listPagesByMatter(matter.id),
+  ]);
+  const ctx = recordContext(documents, pages);
+  const facts = savedFacts.map((f) => groundFact(f, ctx));
+  // Counsel's decision about a date stands, whichever way it went.
+  const kept = existing.filter((d) => d.source === "user" || d.confirmedAt || d.suggestionStatus === "declined");
+  const previous = new Map(
+    existing
+      .filter((d) => !kept.includes(d))
+      .map((d) => [`${d.source}|${d.dueDate}|${d.title.toLowerCase()}`, d])
+  );
   const now = new Date().toISOString();
+  const derived: MatterDeadline[] = [];
+  const add = (d: Pick<MatterDeadline, "title" | "dueDate" | "kind" | "priority" | "description" | "source" | "relatedFactId">) => {
+    const same = (x: MatterDeadline) => x.dueDate === d.dueDate && x.title.toLowerCase() === d.title.toLowerCase();
+    if (kept.some((x) => x.source === d.source && same(x)) || derived.some(same)) return;
+    const prev = previous.get(`${d.source}|${d.dueDate}|${d.title.toLowerCase()}`);
+    derived.push({
+      ...d,
+      id: prev?.id ?? crypto.randomUUID(),
+      matterId: matter.id,
+      completed: prev?.completed ?? false,
+      createdAt: prev?.createdAt ?? now,
+    });
+  };
 
   if (matter.hardDeadlineDate && /^\d{4}-\d{2}-\d{2}/.test(matter.hardDeadlineDate)) {
-    const dueDate = matter.hardDeadlineDate.slice(0, 10);
-    const title = matter.hardDeadlineReason?.trim() || "Reported Hard Legal Deadline";
-    const prev = prevByKey.get(`intake|${dueDate}|${title.toLowerCase()}`);
-    nextDerived.push({
-      id: prev?.id ?? crypto.randomUUID(),
-      matterId: matter.id,
-      title,
-      dueDate,
+    add({
+      title: matter.hardDeadlineReason?.trim() || "Deadline reported at intake",
+      dueDate: matter.hardDeadlineDate.slice(0, 10),
       kind: "hard_deadline",
-      priority: matter.urgency === "critical_deadline" ? "critical" : "high",
-      description: "Reported during case intake.",
-      completed: prev?.completed ?? false,
+      priority: "high",
+      description: "Reported when the case was opened.",
       source: "intake",
-      createdAt: prev?.createdAt ?? now,
     });
   }
-
   for (const f of facts) {
-    if (f.verificationStatus === "attorney_rejected") continue;
-    if (!f.eventDate || !/^\d{4}-\d{2}-\d{2}/.test(f.eventDate)) continue;
-    if (f.category !== "deadline" && f.category !== "notice") continue;
-
-    const dueDate = f.eventDate.slice(0, 10);
-    const kind: DeadlineKind =
-      f.category === "deadline" ? "response_due" : "cure_window";
-    const prev = prevByKey.get(`ai|${dueDate}|${f.title.toLowerCase()}`);
-    nextDerived.push({
-      id: prev?.id ?? crypto.randomUUID(),
-      matterId: matter.id,
+    if (!setsDeadline(f)) continue;
+    add({
       title: f.title,
-      dueDate,
-      kind,
-      priority: f.category === "deadline" ? "high" : "normal",
+      dueDate: f.eventDate!.slice(0, 10),
+      kind: "response_due",
+      priority: "high",
       description: f.summary,
-      completed: prev?.completed ?? false,
       source: "ai",
       relatedFactId: f.id,
-      createdAt: prev?.createdAt ?? now,
     });
-
-    // If a notice date exists and a cure period is known, compute the cure window expiration date.
-    if (f.category === "notice" && matter.curePeriodDays && matter.curePeriodDays > 0) {
-      const base = new Date(`${dueDate}T00:00:00Z`);
-      if (!Number.isNaN(base.getTime())) {
-        base.setUTCDate(base.getUTCDate() + matter.curePeriodDays);
-        const cureEnd = base.toISOString().slice(0, 10);
-        const cureTitle = `${matter.curePeriodDays}-Day Cure Period Ends (${f.title})`;
-        const prevCure = prevByKey.get(`ai|${cureEnd}|${cureTitle.toLowerCase()}`);
-        nextDerived.push({
-          id: prevCure?.id ?? crypto.randomUUID(),
-          matterId: matter.id,
-          title: cureTitle,
-          dueDate: cureEnd,
-          kind: "cure_window",
-          priority: "critical",
-          description: `Calculated ${matter.curePeriodDays} calendar days from ${dueDate}.`,
-          completed: prevCure?.completed ?? false,
-          source: "ai",
-          relatedFactId: f.id,
-          createdAt: prevCure?.createdAt ?? now,
-        });
-      }
-    }
   }
 
-  const statements: Array<{ sql: string; args?: SqlValue[] }> = [
+  await db.batch([
     {
-      sql: "DELETE FROM matter_deadlines WHERE matter_id = ? AND source != 'user'",
+      sql: "DELETE FROM matter_deadlines WHERE matter_id = ? AND source != 'user' AND confirmed_at IS NULL AND COALESCE(suggestion_status, '') <> 'declined'",
       args: [matter.id],
     },
-  ];
-  for (const d of nextDerived) {
-    statements.push({
+    ...derived.map((d) => ({
       sql: `INSERT INTO matter_deadlines (
         id, matter_id, title, due_date, kind, priority, description, completed, source, entry_type, related_fact_id, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'official', ?, ?)`,
       args: [
         d.id,
         d.matterId,
@@ -2494,17 +2729,53 @@ export async function syncDerivedDeadlines(
         d.description ?? null,
         d.completed ? 1 : 0,
         d.source,
-        "official",
         d.relatedFactId ?? null,
         d.createdAt,
       ],
-    });
-  }
-  await db.batch(statements);
+    })),
+  ]);
+  await syncDeadlineReview(matter, derived, facts);
 
-  return [...existingUser, ...nextDerived].sort((a, b) =>
-    a.dueDate.localeCompare(b.dueDate)
+  return [...kept, ...derived].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+}
+
+/** Keeps one request for counsel open while any found date is unconfirmed. */
+async function syncDeadlineReview(matter: Matter, derived: MatterDeadline[], facts: ExtractedFact[]) {
+  const lines = derived
+    .filter((d) => !d.completed)
+    .map((d) => {
+      const fact = facts.find((f) => f.id === d.relatedFactId);
+      const met = fact && laterRecordOf(fact, facts);
+      const where = fact?.anchor ? `${fact.anchor.documentName}, page ${fact.anchor.pageNumber}` : "reported at intake";
+      return `${d.dueDate}: ${d.title} (${where}).${met ? ` "${met.title}" may show this was already done.` : ""}`;
+    });
+  // A cure period is arithmetic on a notice, so it is only pointed out here.
+  if (matter.curePeriodDays) {
+    for (const f of facts) {
+      if (f.category !== "notice" || !f.anchor || !isFullDate(f.eventDate) || f.verificationStatus === "attorney_rejected") continue;
+      lines.push(
+        `Check whether the ${matter.curePeriodDays}-day cure period applies to "${f.title}" dated ${f.eventDate}, and from which day it runs.`
+      );
+    }
+  }
+  const open = (await listWorkItems(matter.id)).find(
+    (w) => w.refId === DEADLINE_REVIEW_REF && w.status !== "completed"
   );
+  const detail = lines.join("\n");
+  if (lines.length === 0) {
+    if (open) await setWorkItemStatus(matter.id, open.id, "completed", "system");
+  } else if (!open) {
+    await openWorkItem({
+      matterId: matter.id,
+      kind: "confirm_deadlines",
+      title: "Confirm the dates found for this case",
+      detail,
+      refType: "deadline",
+      refId: DEADLINE_REVIEW_REF,
+    });
+  } else if (open.detail !== detail) {
+    await setWorkItemStatus(matter.id, open.id, open.status, "system", detail);
+  }
 }
 
 export async function listChatMessages(
@@ -2529,6 +2800,9 @@ export async function listChatMessages(
     attachments: r.attachments_json
       ? (JSON.parse(String(r.attachments_json)) as MatterChatMessage["attachments"])
       : undefined,
+    actions: r.actions_json
+      ? (JSON.parse(String(r.actions_json)) as MatterChatMessage["actions"])
+      : undefined,
     createdAt: String(r.created_at),
   }));
 }
@@ -2539,8 +2813,8 @@ export async function insertChatMessage(
   const db = await getDb();
   await db.run(
     `INSERT INTO matter_chat_messages (
-       id, matter_id, user_id, role, content, citations_json, attachments_json, created_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       id, matter_id, user_id, role, content, citations_json, attachments_json, actions_json, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     msg.id,
     msg.matterId,
     msg.userId,
@@ -2548,9 +2822,33 @@ export async function insertChatMessage(
     msg.content,
     msg.citations && msg.citations.length > 0 ? JSON.stringify(msg.citations) : null,
     msg.attachments?.length ? JSON.stringify(msg.attachments) : null,
+    msg.actions?.length ? JSON.stringify(msg.actions) : null,
     msg.createdAt
   );
   return msg;
+}
+
+/** Remembers what came of something Steve offered, so it isn't offered again. */
+export async function settleChatAction(
+  matterId: string,
+  userId: string,
+  messageId: string,
+  actionId: string,
+  outcome: "done" | "dismissed",
+  result?: string
+): Promise<boolean> {
+  const message = (await listChatMessages(matterId, userId)).find((m) => m.id === messageId);
+  if (!message?.actions?.some((a) => a.id === actionId && !a.outcome)) return false;
+  const actions = message.actions.map((a) => (a.id === actionId ? { ...a, outcome, result } : a));
+  const db = await getDb();
+  await db.run(
+    "UPDATE matter_chat_messages SET actions_json = ? WHERE id = ? AND matter_id = ? AND user_id = ?",
+    JSON.stringify(actions),
+    messageId,
+    matterId,
+    userId
+  );
+  return true;
 }
 
 export async function clearChatMessages(
@@ -2610,7 +2908,7 @@ export async function getClientProfileForUser(
   const db = await getDb();
   const row = await db.get(
     `SELECT u.id, u.full_name, u.email, u.avatar_data_url, u.is_active,
-            u.created_at, u.last_login_at
+            u.role
      FROM users u
      WHERE u.id = ? AND u.role = 'client' AND EXISTS (
        SELECT 1 FROM matters m
@@ -2633,9 +2931,6 @@ export async function getClientProfileForUser(
     fullName: String(row.full_name),
     email: String(row.email),
     avatarDataUrl: row.avatar_data_url ? String(row.avatar_data_url) : undefined,
-    isActive: Number(row.is_active) === 1,
-    createdAt: String(row.created_at),
-    lastLoginAt: row.last_login_at ? String(row.last_login_at) : undefined,
   };
 }
 
@@ -2666,6 +2961,16 @@ export async function listMatterQueue(
     }
   }
 
+  const openTasks = new Map<string, { total: number; redFlags: number }>();
+  if (user && user.role !== "client") {
+    const db = await getDb();
+    const rows = await db.all(
+      `SELECT matter_id, COUNT(*) AS n, SUM(CASE WHEN kind = 'red_flag' THEN 1 ELSE 0 END) AS flags
+       FROM work_items WHERE status NOT IN ('completed', 'awaiting_client') GROUP BY matter_id`
+    );
+    for (const r of rows) openTasks.set(String(r.matter_id), { total: Number(r.n), redFlags: Number(r.flags ?? 0) });
+  }
+
   const items: MatterQueueItem[] = [];
   for (const m of matters) {
     if (user && !(await canUserAccessMatter(user, m))) continue;
@@ -2691,9 +2996,14 @@ export async function listMatterQueue(
     const activeDeadlines = deadlines.filter(
       (d) =>
         !d.completed &&
-        !(d.entryType === "client_suggestion" && d.suggestionStatus === "declined")
+        d.entryType !== "client_personal" &&
+        d.suggestionStatus !== "declined" &&
+        deadlineBasis(d, facts).confirmed
     );
     const nextDeadlineDate = activeDeadlines[0]?.dueDate;
+    const pressing = activeDeadlines
+      .map((d) => ({ ...d, basis: deadlineBasis(d, facts) }))
+      .find((d) => deadlineStanding(d));
     items.push({
       matter: user ? redactMatterForUser(m, user) : m,
       metrics,
@@ -2701,7 +3011,16 @@ export async function listMatterQueue(
       totalPipelineMs,
       pendingDeadlineSuggestions,
       upcomingDeadlines: activeDeadlines.length,
+      ...(user && user.role !== "client" && { openTasks: openTasks.get(m.id) ?? { total: 0, redFlags: 0 } }),
       nextDeadlineDate,
+      ...(pressing && {
+        urgent: {
+          date: pressing.dueDate,
+          title: pressing.title,
+          source: pressing.basis.source,
+          late: deadlineStanding(pressing) === "late",
+        },
+      }),
       analysisJob: getMatterAnalysisStatus(m.id) ?? activeJobs.get(m.id),
       ...(isAdmin && m.ownerUserId ? { owner: ownerMap.get(m.ownerUserId) } : {}),
       ...(linkedClients ? { clients: linkedClients.get(m.id) ?? [] } : {}),
@@ -2771,6 +3090,28 @@ export async function listMatterAccessUsers(matterId: string): Promise<
   }));
 }
 
+/** Active firm accounts on a case. Administrators count only when added to it. */
+export async function listCaseTeam(
+  matterId: string
+): Promise<Array<{ id: string; email: string; fullName: string; role: UserRole }>> {
+  const db = await getDb();
+  const rows = await db.all(
+    `SELECT u.id, u.email, u.full_name, u.role FROM users u
+     WHERE u.is_active = 1 AND u.role <> 'client' AND (
+       u.id = (SELECT owner_user_id FROM matters WHERE id = ?)
+       OR EXISTS (SELECT 1 FROM matter_access a WHERE a.matter_id = ? AND a.user_id = u.id)
+     ) ORDER BY u.full_name`,
+    matterId,
+    matterId
+  );
+  return rows.map((r) => ({
+    id: String(r.id),
+    email: String(r.email),
+    fullName: String(r.full_name),
+    role: String(r.role) as UserRole,
+  }));
+}
+
 export async function canUserAccessMatter(
   user: UserAccount,
   matterOrId: Matter | string
@@ -2778,6 +3119,7 @@ export async function canUserAccessMatter(
   const matter =
     typeof matterOrId === "string" ? await getMatter(matterOrId) : matterOrId;
   if (!matter) return false;
+  if (isDeskStaff(user)) return false;
 
   // Platform admins have full cross-case oversight access (audited at API boundaries).
   if (user.role === "admin") {
@@ -2794,6 +3136,20 @@ export async function canUserAccessMatter(
     "SELECT 1 FROM matter_access WHERE matter_id = ? AND user_id = ? LIMIT 1",
     matter.id,
     user.id
+  );
+  return Boolean(row);
+}
+
+/** Whether an attorney can open this case now. */
+export async function hasAttorneyOnCase(matterId: string): Promise<boolean> {
+  const db = await getDb();
+  const row = await db.get(
+    `SELECT 1 FROM users u WHERE u.role = 'attorney' AND u.is_active = 1 AND (
+       u.id = (SELECT owner_user_id FROM matters WHERE id = ?)
+       OR EXISTS (SELECT 1 FROM matter_access a WHERE a.matter_id = ? AND a.user_id = u.id)
+     ) LIMIT 1`,
+    matterId,
+    matterId
   );
   return Boolean(row);
 }
@@ -2820,7 +3176,7 @@ export async function hasRecentSecurityEvent(params: {
 
 export async function updateUserAdminFields(
   userId: string,
-  patch: { role?: UserRole; isActive?: boolean }
+  patch: { role?: UserRole; isActive?: boolean; staffDuty?: StaffDuty | null }
 ): Promise<UserAccount | null> {
   const db = await getDb();
   const row = await db.get("SELECT * FROM users WHERE id = ? LIMIT 1", userId);
@@ -2831,9 +3187,10 @@ export async function updateUserAdminFields(
     patch.isActive !== undefined ? (patch.isActive ? 1 : 0) : Number(row.is_active);
 
   await db.run(
-    "UPDATE users SET role = ?, is_active = ? WHERE id = ?",
+    "UPDATE users SET role = ?, is_active = ?, staff_duty = ? WHERE id = ?",
     nextRole,
     nextActive,
+    nextRole === "staff" ? (patch.staffDuty !== undefined ? patch.staffDuty : ((row.staff_duty as string | null) ?? null)) : null,
     userId
   );
 
@@ -2886,7 +3243,8 @@ export async function logSecurityEvent(params: {
   return entry;
 }
 
-export async function listSecurityLogs(limit = 50): Promise<SecurityAuditLog[]> {
+/** The latest entries, or every one when the limit is null. */
+export async function listSecurityLogs(limit: number | null = 50): Promise<SecurityAuditLog[]> {
   const db = await getDb();
   const rows = await db.all(
     `SELECT l.*, a.email AS actor_email, t.email AS target_email, m.title AS matter_title
@@ -2894,8 +3252,8 @@ export async function listSecurityLogs(limit = 50): Promise<SecurityAuditLog[]> 
      LEFT JOIN users a ON a.id = l.user_id
      LEFT JOIN users t ON t.id = l.target_user_id
      LEFT JOIN matters m ON m.id = l.target_matter_id
-     ORDER BY l.created_at DESC LIMIT ?`,
-    limit
+     ORDER BY l.created_at DESC${limit === null ? "" : " LIMIT ?"}`,
+    ...(limit === null ? [] : [limit])
   );
   return rows.map((r) => ({
     id: String(r.id),
@@ -2931,6 +3289,7 @@ export function mapUserRow(r: Record<string, unknown>): UserAccount {
       Boolean(r.password_hash) && String(r.password_algo || "") !== "oauth-only",
     isActive: Boolean(r.is_active),
     isSuperAdmin: String(r.role) === "admin" && Boolean(r.is_super_admin),
+    staffDuty: r.role === "staff" && r.staff_duty ? (String(r.staff_duty) as StaffDuty) : undefined,
     createdAt: String(r.created_at),
     lastLoginAt: r.last_login_at ? String(r.last_login_at) : undefined,
   };
@@ -2946,7 +3305,7 @@ function mapDraftRow(r: Record<string, unknown>): LegalDraft {
     metadata: JSON.parse(String(r.metadata_json || "{}")),
     sections: JSON.parse(String(r.sections_json || "[]")),
     citations: JSON.parse(String(r.citations_json || "[]")),
-    providerUsed: String(r.provider_used || "deterministic") as ActiveProviderId,
+    providerUsed: String(r.provider_used || "deterministic") as RecordedProviderId,
     status: String(r.status || "draft") as LegalDraft["status"],
     createdByUserId: r.created_by_user_id ? String(r.created_by_user_id) : undefined,
     visibility: String(r.visibility || "shared") as LegalDraft["visibility"],
@@ -2954,6 +3313,9 @@ function mapDraftRow(r: Record<string, unknown>): LegalDraft {
     updatedAt: String(r.updated_at),
     approvedByUserId: r.approved_by_user_id ? String(r.approved_by_user_id) : undefined,
     approvedAt: r.approved_at ? String(r.approved_at) : undefined,
+    version: Number(r.version ?? 1),
+    lastEditedByUserId: r.last_edited_by_user_id ? String(r.last_edited_by_user_id) : undefined,
+    review: r.review_json ? (JSON.parse(String(r.review_json)) as DraftReview) : undefined,
   };
 }
 
@@ -2988,8 +3350,8 @@ export async function upsertDraft(draft: LegalDraft): Promise<LegalDraft> {
       id, matter_id, task_type, title, format_style, metadata_json,
       sections_json, citations_json, provider_used, status,
       created_by_user_id, visibility, created_at, updated_at,
-      approved_by_user_id, approved_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      approved_by_user_id, approved_at, version, last_edited_by_user_id, review_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       title = excluded.title,
       format_style = excluded.format_style,
@@ -3000,6 +3362,9 @@ export async function upsertDraft(draft: LegalDraft): Promise<LegalDraft> {
       visibility = excluded.visibility,
       approved_by_user_id = excluded.approved_by_user_id,
       approved_at = excluded.approved_at,
+      version = excluded.version,
+      last_edited_by_user_id = excluded.last_edited_by_user_id,
+      review_json = excluded.review_json,
       updated_at = excluded.updated_at`,
     draft.id,
     draft.matterId,
@@ -3016,9 +3381,67 @@ export async function upsertDraft(draft: LegalDraft): Promise<LegalDraft> {
     draft.createdAt,
     draft.updatedAt,
     draft.approvedByUserId ?? null,
-    draft.approvedAt ?? null
+    draft.approvedAt ?? null,
+    draft.version ?? 1,
+    draft.lastEditedByUserId ?? null,
+    draft.review ? JSON.stringify(draft.review) : null
   );
+  await keepDraftVersion(draft);
   return draft;
+}
+
+/** Each version stays readable after the next one replaces it. */
+async function keepDraftVersion(draft: LegalDraft): Promise<void> {
+  const db = await getDb();
+  await db.run(
+    `INSERT INTO draft_versions (draft_id, version, matter_id, title, sections_json, citations_json, saved_by_user_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (draft_id, version) DO NOTHING`,
+    draft.id,
+    draft.version ?? 1,
+    draft.matterId,
+    draft.title,
+    JSON.stringify(draft.sections),
+    JSON.stringify(draft.citations),
+    draft.lastEditedByUserId ?? draft.createdByUserId ?? null,
+    draft.updatedAt
+  );
+}
+
+/** Saves a change only if nobody else saved one first. */
+export async function saveDraftChange(
+  draft: LegalDraft,
+  basedOn: { version: number; updatedAt: string }
+): Promise<boolean> {
+  const db = await getDb();
+  // Two saves in the same millisecond still get different times.
+  const updatedAt =
+    draft.updatedAt > basedOn.updatedAt ? draft.updatedAt : new Date(Date.parse(basedOn.updatedAt) + 1).toISOString();
+  const res = await db.run(
+    `UPDATE matter_drafts SET title = ?, format_style = ?, metadata_json = ?, sections_json = ?, citations_json = ?,
+       status = ?, visibility = ?, approved_by_user_id = ?, approved_at = ?, version = ?, last_edited_by_user_id = ?,
+       review_json = ?, updated_at = ?
+     WHERE id = ? AND matter_id = ? AND version = ? AND updated_at = ?`,
+    draft.title,
+    draft.formatStyle,
+    JSON.stringify(draft.metadata),
+    JSON.stringify(draft.sections),
+    JSON.stringify(draft.citations),
+    draft.status,
+    draft.visibility,
+    draft.approvedByUserId ?? null,
+    draft.approvedAt ?? null,
+    draft.version ?? 1,
+    draft.lastEditedByUserId ?? null,
+    draft.review ? JSON.stringify(draft.review) : null,
+    updatedAt,
+    draft.id,
+    draft.matterId,
+    basedOn.version,
+    basedOn.updatedAt
+  );
+  if (!res.changes) return false;
+  await keepDraftVersion({ ...draft, updatedAt });
+  return true;
 }
 
 export async function deleteDraft(

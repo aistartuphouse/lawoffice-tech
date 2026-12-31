@@ -15,6 +15,8 @@ import {
 import { DrawnCheck } from "@/components/ui/Brand";
 import { buildCalendarIcs, sanitizeIcsFilename } from "@/lib/export/ics";
 import { formatDay } from "@/lib/client/case-overview";
+import { deadlineStanding } from "@/lib/domain/urgency";
+import { isFullDate } from "@/lib/evidence/dates";
 import { CALENDAR_STORAGE_KEY, optionalCookiesAllowed } from "@/lib/cookie-choice";
 import type {
   CalendarDateScope,
@@ -253,9 +255,10 @@ export function DeadlineCalendarTab({
         id: `dl-${d.id}`,
         date: d.dueDate.slice(0, 10),
         title: d.title,
-        subtitle: d.description,
+        subtitle: [d.description, d.entryType === "client_personal" ? "" : d.basis?.source].filter(Boolean).join(" "),
         kind: "deadline",
-        priority: d.priority,
+        // Red is kept for a confirmed date that is close or past.
+        priority: deadlineStanding(d) ? "critical" : "normal",
         completed: d.completed,
         deadlineRecord: d,
         anchor: linkedFact?.anchor,
@@ -328,7 +331,7 @@ export function DeadlineCalendarTab({
     }
 
     for (const e of workspace.timelineEntries ?? []) {
-      if (e.kind !== "event" || e.status === "declined" || !e.eventDate) continue;
+      if (e.kind !== "event" || e.status === "declined" || !isFullDate(e.eventDate)) continue;
       items.push({
         id: `entry-${e.id}`,
         date: e.eventDate.slice(0, 10),
@@ -376,6 +379,7 @@ export function DeadlineCalendarTab({
         kind: item.kind,
         priority: item.priority,
         completed: item.completed,
+        tentative: Boolean(item.deadlineRecord && !item.deadlineRecord.basis?.confirmed),
       })),
     });
 
@@ -822,10 +826,10 @@ export function DeadlineCalendarTab({
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[13px] text-[var(--ja-muted)]">
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-[var(--ja-bad)]" /> Critical deadline
+          <span className="h-2 w-2 rounded-full bg-[var(--ja-bad)]" /> Urgent, confirmed
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-[var(--ja-warn)]" /> Deadline or due date
+          <span className="h-2 w-2 rounded-full bg-[var(--ja-warn)]" /> Deadline or date to confirm
         </span>
         <span className="inline-flex items-center gap-1">
           <span className="h-2 w-2 rounded-full bg-[var(--ja-gold)]" /> Notice

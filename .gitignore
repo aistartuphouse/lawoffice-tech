@@ -6,6 +6,7 @@ build/
 *.tsbuildinfo
 next-env.d.ts
 public/pdf.worker.min.mjs
+public/pdfjs/
 
 # Local data
 data/
@@ -36,5 +37,16 @@ coverage/
 # Logs
 *.log
 
-# Design notes and screenshots
-docs/
+# Design notes, screenshots and private documents (pricing, legal, handoff).
+# Everything in docs/ stays out unless it is listed here.
+/docs/*
+!/docs/README.md
+!/docs/architecture.md
+!/docs/operations.md
+!/docs/permissions.md
+!/docs/review-workflow.md
+!/docs/separate-projects.md
+!/docs/stripe.md
+!/docs/research/
+/docs/research/*
+!/docs/research/court-records-2026-12-30.md

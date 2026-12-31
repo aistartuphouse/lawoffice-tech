@@ -1,28 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
-  caseReference,
   daysUntil,
   formatDay,
   formatUpdated,
   getCaseStrength,
-  getClientTasks,
-  getCounselTasks,
   getLeverage,
-  getRequiredAction,
   getVulnerabilities,
 } from "@/lib/client/case-overview";
 import { findQuoteSpans } from "@/lib/client/quote-spans";
 import type {
-  ClarificationQuestion,
   DisputeElementAssessment,
   ExtractedFact,
   Matter,
-  MatterDeadline,
   MatterWorkspace,
 } from "@/lib/domain/types";
 
 const NOW = new Date(2026, 5, 10, 9, 0);
-const CLIENT = "client-1";
 
 function fact(over: Partial<ExtractedFact>): ExtractedFact {
   return {
@@ -57,23 +50,6 @@ function element(over: Partial<DisputeElementAssessment>): DisputeElementAssessm
     summary: "A signed agreement is on file.",
     supportingFactIds: ["f1"],
     missingDetails: [],
-    ...over,
-  };
-}
-
-function deadline(over: Partial<MatterDeadline>): MatterDeadline {
-  return {
-    id: "dl1",
-    matterId: "m1",
-    title: "Send the receipt",
-    dueDate: "2026-06-15",
-    kind: "custom",
-    priority: "normal",
-    completed: false,
-    source: "user",
-    entryType: "client_personal",
-    createdByUserId: CLIENT,
-    createdAt: "2026-06-01T00:00:00Z",
     ...over,
   };
 }
@@ -115,16 +91,17 @@ describe("dates", () => {
     expect(formatDay("unknown", { now: NOW })).toBe("unknown");
   });
 
+  it("never adds a day the date doesn't have", () => {
+    expect(formatDay("2004-03")).toBe("March 2004");
+    expect(formatDay("2004")).toBe("2004");
+  });
+
   it("describes the last update", () => {
     expect(formatUpdated(new Date(2026, 5, 10, 1).toISOString(), NOW)).toBe("Updated today");
     expect(formatUpdated(new Date(2026, 5, 9, 23).toISOString(), NOW)).toBe("Updated yesterday");
     expect(formatUpdated("not a date", NOW)).toBe("Update date unavailable");
   });
 
-  it("uses the case number, or a short form of the record id before one is assigned", () => {
-    expect(caseReference({ id: "3f2a-77c1-9be0", caseNumber: "MAT-26084" })).toBe("MAT-26084");
-    expect(caseReference({ id: "3f2a-77c1-9be0" })).toBe("77C19BE0");
-  });
 });
 
 describe("case strength", () => {
@@ -205,127 +182,7 @@ describe("leverage and vulnerabilities", () => {
   });
 });
 
-describe("tasks", () => {
-  const question = {
-    id: "q1",
-    matterId: "m1",
-    question: "Did you send the notice?",
-    reason: "",
-    status: "pending",
-  } as ClarificationQuestion;
-
-  it("orders overdue work first and lets clients complete only their own dates", () => {
-    const tasks = getClientTasks(
-      workspace({
-        questions: [question],
-        deadlines: [
-          deadline({ id: "mine" }),
-          deadline({
-            id: "counsel",
-            entryType: "official",
-            createdByUserId: "attorney-1",
-            dueDate: "2026-06-01",
-          }),
-        ],
-      }),
-      CLIENT,
-      NOW
-    );
-    expect(tasks[0]).toMatchObject({ sourceId: "counsel", urgency: "overdue", canComplete: false });
-    expect(tasks[1]).toMatchObject({ sourceId: "mine", urgency: "soon", canComplete: true });
-    expect(tasks[2]).toMatchObject({ kind: "question", action: "answer" });
-  });
-
-  it("raises no banner when nothing is pressing", () => {
-    const far = getClientTasks(
-      workspace({ deadlines: [deadline({ dueDate: "2027-01-01" })] }),
-      CLIENT,
-      NOW
-    ).filter((t) => t.kind === "deadline");
-    expect(getRequiredAction(far, NOW)).toBeNull();
-    const done = far.map((t) => ({ ...t, dueDate: "2026-06-01", completed: true }));
-    expect(getRequiredAction(done, NOW)).toBeNull();
-  });
-
-  it("explains an overdue date plainly", () => {
-    const overdue = getClientTasks(
-      workspace({ deadlines: [deadline({ dueDate: "2026-06-08" })] }),
-      CLIENT,
-      NOW
-    ).filter((t) => t.kind === "deadline");
-    expect(getRequiredAction(overdue, NOW)).toMatchObject({
-      tone: "bad",
-      message: "Send the receipt was due Jun 8.",
-    });
-  });
-});
-
-describe("counsel's dashboard", () => {
-  const question = {
-    id: "q1",
-    matterId: "m1",
-    question: "Did you send the notice?",
-    reason: "",
-    status: "pending",
-  } as ClarificationQuestion;
-
-  it("lists the legal team's work, not the client's own reminders", () => {
-    const ws = workspace({
-      questions: [question],
-      facts: [fact({}), fact({ id: "f2", verificationStatus: "attorney_approved" })],
-      deadlines: [
-        deadline({ id: "personal" }),
-        deadline({ id: "official", entryType: "official", dueDate: "2026-08-01" }),
-        deadline({
-          id: "suggested",
-          title: "Mediation",
-          entryType: "client_suggestion",
-          suggestionStatus: "pending_review",
-          dueDate: "2026-07-20",
-        }),
-        deadline({
-          id: "declined",
-          entryType: "client_suggestion",
-          suggestionStatus: "declined",
-        }),
-      ],
-    });
-    const tasks = getCounselTasks(ws, NOW);
-    expect(tasks.map((t) => [t.sourceId, t.canComplete])).toEqual([
-      ["suggested", false],
-      ["official", true],
-      ["review-findings", false],
-      ["questions", false],
-    ]);
-    expect(getRequiredAction(tasks, NOW)).toMatchObject({
-      tone: "warn",
-      message: "Client suggested a date: Mediation, Jul 20.",
-      moreCount: 0,
-    });
-  });
-
-  it("does not press counsel about a question only the client can answer", () => {
-    const tasks = getCounselTasks(workspace({ questions: [question] }), NOW);
-    expect(tasks).toHaveLength(1);
-    expect(getRequiredAction(tasks, NOW)).toBeNull();
-  });
-
-  it("shows the reported hard deadline until it is on the calendar", () => {
-    const matter = { hardDeadlineDate: "2026-06-12", hardDeadlineReason: "Answer due" };
-    expect(getCounselTasks(workspace({ matter }), NOW)[0]).toMatchObject({
-      title: "Answer due",
-      canComplete: false,
-    });
-    const onCalendar = getCounselTasks(
-      workspace({
-        matter,
-        deadlines: [deadline({ entryType: "official", dueDate: "2026-06-12" })],
-      }),
-      NOW
-    );
-    expect(onCalendar.map((t) => t.sourceId)).toEqual(["dl1"]);
-  });
-
+describe("what counsel sees", () => {
   it("flags unconfirmed AI findings to counsel only", () => {
     const ws = workspace({ facts: [fact({ verificationStatus: "unverified_inference" })] });
     expect(getVulnerabilities(ws)).toEqual([]);

@@ -31,18 +31,24 @@ function mapTimelineEntry(r: Record<string, unknown>): TimelineEntry {
     title: String(r.title),
     description: String(r.description ?? ""),
     eventDate: text(r.event_date),
+    dateText: text(r.date_text),
     status: String(r.status) as TimelineEntryStatus,
+    version: Number(r.version ?? 1),
     createdByUserId: String(r.created_by_user_id),
     createdByName: text(r.created_by_name),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
+    updatedByName: text(r.updated_by_name),
+    history: r.previous_json ? JSON.parse(String(r.previous_json)) : undefined,
     reviewedAt: text(r.reviewed_at),
     responseNote: text(r.response_note),
   };
 }
 
-const TIMELINE_SELECT = `SELECT e.*, u.full_name AS created_by_name
-  FROM timeline_entries e LEFT JOIN users u ON u.id = e.created_by_user_id`;
+const TIMELINE_SELECT = `SELECT e.*, u.full_name AS created_by_name, x.full_name AS updated_by_name
+  FROM timeline_entries e
+  LEFT JOIN users u ON u.id = e.created_by_user_id
+  LEFT JOIN users x ON x.id = e.updated_by_user_id`;
 
 export async function listTimelineEntries(matterId: string): Promise<TimelineEntry[]> {
   const db = await getDb();
@@ -69,7 +75,7 @@ export async function getTimelineEntry(
 export async function insertTimelineEntry(
   entry: Pick<
     TimelineEntry,
-    "matterId" | "kind" | "targetFactId" | "title" | "description" | "eventDate" | "status" | "createdByUserId"
+    "matterId" | "kind" | "targetFactId" | "title" | "description" | "eventDate" | "dateText" | "status" | "createdByUserId"
   >
 ): Promise<string> {
   const db = await getDb();
@@ -78,8 +84,8 @@ export async function insertTimelineEntry(
   await db.run(
     `INSERT INTO timeline_entries (
       id, matter_id, kind, target_fact_id, title, description, event_date,
-      status, created_by_user_id, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      date_text, status, created_by_user_id, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     entry.matterId,
     entry.kind,
@@ -87,6 +93,7 @@ export async function insertTimelineEntry(
     entry.title,
     entry.description,
     entry.eventDate ?? null,
+    entry.dateText ?? null,
     entry.status,
     entry.createdByUserId,
     now,
@@ -95,37 +102,47 @@ export async function insertTimelineEntry(
   return id;
 }
 
-/** Saves an edit and keeps what the entry said before. */
+/**
+ * Saves an edit and keeps what the entry said before, with who changed it.
+ * False when someone else changed it first: nothing is saved then.
+ */
 export async function updateTimelineEntry(
   current: TimelineEntry,
-  patch: { title: string; description: string; eventDate?: string }
-): Promise<void> {
+  patch: { title: string; description: string; eventDate?: string; dateText?: string },
+  editor: { id: string; fullName: string; reviewed: boolean }
+): Promise<boolean> {
   const db = await getDb();
   const now = new Date().toISOString();
-  const row = await db.get(
-    "SELECT previous_json FROM timeline_entries WHERE id = ?",
-    current.id
-  );
-  const history = JSON.parse(String(row?.previous_json || "[]")) as unknown[];
-  history.push({
-    title: current.title,
-    description: current.description,
-    eventDate: current.eventDate,
-    replacedAt: now,
-  });
-  await db.run(
+  const history = [
+    ...(current.history ?? []),
+    {
+      title: current.title,
+      description: current.description,
+      eventDate: current.eventDate,
+      replacedAt: now,
+      replacedByName: editor.fullName,
+    },
+  ];
+  const res = await db.run(
     `UPDATE timeline_entries
-     SET title = ?, description = ?, event_date = ?, previous_json = ?, updated_at = ?,
-         status = 'pending_review', reviewed_by_user_id = NULL, reviewed_at = NULL
-     WHERE id = ? AND matter_id = ?`,
+     SET title = ?, description = ?, event_date = ?, date_text = ?, previous_json = ?, updated_at = ?,
+         updated_by_user_id = ?, version = version + 1, status = ?, reviewed_by_user_id = ?, reviewed_at = ?
+     WHERE id = ? AND matter_id = ? AND version = ?`,
     patch.title,
     patch.description,
     patch.eventDate ?? null,
+    patch.dateText ?? null,
     JSON.stringify(history),
     now,
+    editor.id,
+    editor.reviewed ? "accepted" : "pending_review",
+    editor.reviewed ? editor.id : null,
+    editor.reviewed ? now : null,
     current.id,
-    current.matterId
+    current.matterId,
+    current.version
   );
+  return Number(res.changes) > 0;
 }
 
 /**
@@ -135,9 +152,17 @@ export async function updateTimelineEntry(
 export async function reviewTimelineEntry(
   entry: TimelineEntry,
   decision: { status: "accepted" | "declined"; reviewerId: string; note?: string }
-): Promise<void> {
+): Promise<boolean> {
   const db = await getDb();
   const now = new Date().toISOString();
+  // Takes the entry as the reviewer saw it, so a late edit can't slip through.
+  const claimed = await db.run(
+    "UPDATE timeline_entries SET version = version + 1 WHERE id = ? AND matter_id = ? AND version = ?",
+    entry.id,
+    entry.matterId,
+    entry.version
+  );
+  if (!claimed.changes) return false;
   const target =
     entry.kind === "correction" && entry.targetFactId && decision.status === "accepted"
       ? await db.get(
@@ -189,6 +214,7 @@ export async function reviewTimelineEntry(
         ]
       : []),
   ]);
+  return true;
 }
 
 export async function deleteTimelineEntry(matterId: string, entryId: string): Promise<void> {
@@ -265,6 +291,8 @@ export const CLIENT_WORK_KINDS: readonly WorkItemKind[] = [
 ];
 
 export const ATTORNEY_WORK_KINDS: readonly WorkItemKind[] = [
+  "document_request",
+  "red_flag",
   "review_complaint",
   "approve_demand_letter",
   "confirm_venue",
@@ -272,6 +300,7 @@ export const ATTORNEY_WORK_KINDS: readonly WorkItemKind[] = [
   "verify_evidence",
   "confirm_deadlines",
   "approve_delivery",
+  "revise_draft",
   "attorney_review",
 ];
 
@@ -294,6 +323,7 @@ function mapWorkItem(r: Record<string, unknown>): WorkItem {
     dueDate: text(r.due_date),
     refType: text(r.ref_type) as WorkItem["refType"],
     refId: text(r.ref_id),
+    evidence: r.evidence_json ? JSON.parse(String(r.evidence_json)) : undefined,
     createdByUserId: text(r.created_by_user_id),
     completedAt: text(r.completed_at),
     createdAt: String(r.created_at),
@@ -313,17 +343,19 @@ export async function listWorkItems(matterId: string): Promise<WorkItem[]> {
 /** Adds the item unless the same request is already open, and returns it. */
 export async function openWorkItem(
   item: Pick<WorkItem, "matterId" | "kind" | "title" | "detail"> &
-    Partial<Pick<WorkItem, "status" | "dueDate" | "refType" | "refId" | "createdByUserId">>
-): Promise<WorkItem> {
+    Partial<Pick<WorkItem, "status" | "dueDate" | "refType" | "refId" | "createdByUserId" | "evidence">>
+): Promise<WorkItem & { isNew: boolean }> {
   const db = await getDb();
-  const existing = (await listWorkItems(item.matterId)).find(
-    (w) =>
-      w.status !== "completed" &&
-      w.kind === item.kind &&
-      w.refId === item.refId &&
-      (item.refId || w.title === item.title)
-  );
-  if (existing) return existing;
+  const findOpen = async () =>
+    (await listWorkItems(item.matterId)).find(
+      (w) =>
+        w.status !== "completed" &&
+        w.kind === item.kind &&
+        w.refId === item.refId &&
+        (item.refId || w.title === item.title)
+    );
+  const existing = await findOpen();
+  if (existing) return { ...existing, isNew: false };
   const now = new Date().toISOString();
   const created: WorkItem = {
     ...item,
@@ -332,11 +364,12 @@ export async function openWorkItem(
     createdAt: now,
     updatedAt: now,
   };
-  await db.run(
+  const res = await db.run(
     `INSERT INTO work_items (
       id, matter_id, kind, title, detail, status, due_date, ref_type, ref_id,
-      created_by_user_id, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      evidence_json, created_by_user_id, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT DO NOTHING`,
     created.id,
     created.matterId,
     created.kind,
@@ -346,11 +379,48 @@ export async function openWorkItem(
     created.dueDate ?? null,
     created.refType ?? null,
     created.refId ?? null,
+    created.evidence ? JSON.stringify(created.evidence) : null,
     created.createdByUserId ?? null,
     now,
     now
   );
-  return created;
+  if (!res.changes) {
+    // Someone asked for the same thing at the same moment.
+    const other = await findOpen();
+    if (other) return { ...other, isNew: false };
+  }
+  return { ...created, isNew: true };
+}
+
+/* ---------- Files sent for a request ---------- */
+
+/** `key` is `work-<id>` for a request from counsel and `step-<id>` for a step. */
+export async function linkRequestUploads(
+  matterId: string,
+  key: string,
+  documentIds: string[],
+  userId: string
+): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.batch(
+    documentIds.map((id) => ({
+      sql: `INSERT INTO request_uploads (matter_id, request_key, document_id, created_by_user_id, created_at)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      args: [matterId, key, id, userId, now],
+    }))
+  );
+}
+
+export async function listRequestUploads(
+  matterId: string
+): Promise<Array<{ key: string; documentId: string }>> {
+  const db = await getDb();
+  const rows = await db.all(
+    "SELECT request_key, document_id FROM request_uploads WHERE matter_id = ? ORDER BY created_at ASC",
+    matterId
+  );
+  return rows.map((r) => ({ key: String(r.request_key), documentId: String(r.document_id) }));
 }
 
 export async function setWorkItemStatus(
@@ -458,10 +528,13 @@ export interface InboxThread {
  */
 export async function listInbox(userId: string): Promise<InboxThread[]> {
   const db = await getDb();
+  // Someone moved to the help or billing desk no longer reads case messages.
   const cases = await db.all(
     `SELECT m.id, m.title, m.updated_at FROM matters m
-     WHERE m.owner_user_id = ?
-        OR EXISTS (SELECT 1 FROM matter_access a WHERE a.matter_id = m.id AND a.user_id = ?)`,
+     WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = ? AND u.role = 'staff' AND u.staff_duty IN ('support', 'billing'))
+       AND (m.owner_user_id = ?
+        OR EXISTS (SELECT 1 FROM matter_access a WHERE a.matter_id = m.id AND a.user_id = ?))`,
+    userId,
     userId,
     userId
   );

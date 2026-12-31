@@ -5,17 +5,18 @@ import { Check, FileText, MessageCircleQuestion, Pencil, X } from "lucide-react"
 import { ClientRolePanel } from "@/components/workspace/ClientRolePanel";
 import { OpposingPartyPanel } from "@/components/workspace/OpposingPartyPanel";
 import { formatDay, formatUsd } from "@/lib/client/case-overview";
-import { formatTimestampDay } from "@/lib/attorney/practice";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import { useTabLine } from "@/lib/client/use-tab-line";
+import { ClientAnswers } from "./ClientAnswers";
 import type {
+  ClaimReviewItem,
   ExtractedFact,
   MatterWorkspace,
   SourceQuoteAnchor,
   VerificationStatus,
 } from "@/lib/domain/types";
 
-export type EvidenceSection = "facts" | "conflicts" | "answers" | "elements" | "strategy" | "activity";
+export type EvidenceSection = "facts" | "claims" | "conflicts" | "answers" | "elements" | "strategy" | "activity";
 
 const STATUS: Record<VerificationStatus, [string, string]> = {
   attorney_approved: ["Approved", "ok"],
@@ -101,6 +102,7 @@ export function EvidenceReview({
 
   const tabs: Array<[EvidenceSection, string, number?]> = [
     ["facts", "Facts", facts.length],
+    ["claims", "Claims to check", workspace.claimReview?.length],
     ["conflicts", "Conflicts and gaps", contradictions.filter((c) => !c.resolved).length],
     ["answers", "Client answers", statements.length + questions.length],
     ["elements", "Proof by issue", elements.length],
@@ -167,6 +169,18 @@ export function EvidenceReview({
         </>
       )}
 
+      {section === "claims" && (
+        <ClaimsToCheck
+          workspace={workspace}
+          busy={busy}
+          onOpenFacts={() => {
+            setFilter("open");
+            onSectionChange("facts");
+          }}
+          onDrop={(where, refId) => change(`${base}/claims`, "POST", { where, refId }, `${where}-${refId}`)}
+        />
+      )}
+
       {section === "conflicts" && (
         <ul className="ev-list">
           {contradictions.length === 0 && (
@@ -206,44 +220,7 @@ export function EvidenceReview({
         </ul>
       )}
 
-      {section === "answers" && (
-        <ul className="ev-list">
-          {statements.length + questions.length === 0 && (
-            <li>
-              <p className="cp-quiet">The client hasn&apos;t been asked anything yet.</p>
-            </li>
-          )}
-          {statements.map((s) => (
-            <li key={s.id}>
-              <div>
-                <h3>{s.question}</h3>
-                <blockquote>{s.response}</blockquote>
-                <p className="cp-quiet">
-                  Client&apos;s own words, {formatTimestampDay(s.createdAt)}
-                </p>
-              </div>
-              <span className={`cp-status ${s.status === "reviewed" ? "ok" : "warn"}`}>
-                <i aria-hidden="true" />
-                {s.status === "reviewed" ? "Reviewed" : "Unverified"}
-              </span>
-            </li>
-          ))}
-          {questions
-            .filter((q) => !statements.some((s) => s.question === q.question))
-            .map((q) => (
-              <QuestionRow
-                key={q.id}
-                question={q.question}
-                reason={q.reason}
-                answer={q.clientAnswer}
-                busy={busy === q.id}
-                onAnswer={(clientAnswer) =>
-                  change(`${base}/questions/${q.id}`, "POST", { clientAnswer, durationMs: 20000 }, q.id)
-                }
-              />
-            ))}
-        </ul>
-      )}
+      {section === "answers" && <ClientAnswers workspace={workspace} onWorkspaceUpdated={onWorkspaceUpdated} />}
 
       {section === "elements" && (
         <ul className="ev-list">
@@ -358,6 +335,72 @@ export function EvidenceReview({
   );
 }
 
+const CLAIM_IN: Record<ClaimReviewItem["where"], string> = {
+  fact: "Finding",
+  element: "Proof by issue",
+  flag: "Conflict or gap",
+  question: "Question for the client",
+  plan: "Strategy plan",
+  step: "Client step",
+};
+
+/** What Steve once wrote that the files don't bear out. It is already withheld everywhere else. */
+function ClaimsToCheck({
+  workspace,
+  busy,
+  onOpenFacts,
+  onDrop,
+}: {
+  workspace: MatterWorkspace;
+  busy: string | null;
+  onOpenFacts: () => void;
+  onDrop: (where: string, refId: string) => Promise<boolean>;
+}) {
+  const claims = workspace.claimReview ?? [];
+  if (claims.length === 0) {
+    return <p className="cp-quiet">Everything saved on this case matches its files.</p>;
+  }
+  return (
+    <>
+      <p className="cp-quiet">
+        These statements name something the files don&apos;t show. The unsupported part is hidden from the client,
+        summaries and drafts. Correct it, or remove it for good.
+      </p>
+      <ul className="ev-list">
+        {claims.map((c) => (
+          <li key={c.id}>
+            <div>
+              <p className="ev-when">{CLAIM_IN[c.where]}</p>
+              <h3>{c.label}</h3>
+              <blockquote>{c.text}</blockquote>
+              {c.problems.map((p) => (
+                <p key={p} className="ev-issue">{p}</p>
+              ))}
+            </div>
+            <div className="ev-actions">
+              {c.where === "fact" ? (
+                <button type="button" onClick={onOpenFacts} className="cp-link">
+                  Review in Facts
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy === `${c.where}-${c.refId}`}
+                  onClick={() => void onDrop(c.where, c.refId)}
+                  className="cp-link"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  Remove the unsupported part
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function PlanList({ title, items }: { title: string; items: string[] }) {
   return (
     <div>
@@ -386,11 +429,12 @@ function FactRow({
   source: React.ReactNode;
   onChange: (
     status: VerificationStatus,
-    extra?: { summary?: string; attorneyNote?: string; clarificationQuestion?: string }
+    extra?: { summary?: string; attorneyNote?: string; clarificationQuestion?: string; eventDate?: string }
   ) => Promise<boolean>;
 }) {
   const [mode, setMode] = useState<"edit" | "ask" | null>(null);
   const [text, setText] = useState("");
+  const [date, setDate] = useState("");
   const [label, tone] = STATUS[f.verificationStatus];
   const amount = formatUsd(f.amountCents);
   const facts = [f.eventDate && formatDay(f.eventDate, { alwaysYear: true }), amount].filter(Boolean);
@@ -399,7 +443,7 @@ function FactRow({
     e.preventDefault();
     const ok =
       mode === "edit"
-        ? await onChange("attorney_approved", { summary: text, attorneyNote: "Edited and approved by the legal team." })
+        ? await onChange("attorney_approved", { summary: text, eventDate: date, attorneyNote: "Edited and approved by the legal team." })
         : await onChange("needs_client_clarification", { clarificationQuestion: text });
     if (ok) setMode(null);
   }
@@ -410,6 +454,9 @@ function FactRow({
         <h3>{f.title}</h3>
         {facts.length > 0 && <p className="ev-when">{facts.join(", ")}</p>}
         <p>{f.summary}</p>
+        {f.issues?.map((issue) => (
+          <p key={issue} className="ev-issue">{issue}</p>
+        ))}
         {f.attorneyNote && <p className="cp-quiet">Note: {f.attorneyNote}</p>}
         {source ?? (
           <p className="cp-quiet">
@@ -430,6 +477,18 @@ function FactRow({
                 className="lot-input"
               />
             </label>
+            {mode === "edit" && (
+              <label>
+                Date, as exactly as the record gives it
+                <input
+                  value={date}
+                  maxLength={60}
+                  placeholder="2004, March 2004 or March 5, 2004"
+                  onChange={(e) => setDate(e.target.value)}
+                  className="lot-input"
+                />
+              </label>
+            )}
             <div className="ev-actions">
               <button type="submit" disabled={busy || !text.trim()} className="lot-btn lot-btn-primary at-btn">
                 {busy ? "Saving…" : mode === "edit" ? "Save and approve" : "Send through Steve"}
@@ -457,6 +516,7 @@ function FactRow({
           disabled={busy}
           onClick={() => {
             setText(f.summary);
+            setDate(f.eventDate ? formatDay(f.eventDate, { alwaysYear: true }) : "");
             setMode("edit");
           }}
           className="cp-link"
@@ -480,73 +540,6 @@ function FactRow({
           <button type="button" disabled={busy} onClick={() => void onChange("attorney_rejected")} className="cp-link">
             <X className="h-4 w-4" aria-hidden="true" />
             Reject
-          </button>
-        )}
-      </div>
-    </li>
-  );
-}
-
-function QuestionRow({
-  question,
-  reason,
-  answer,
-  busy,
-  onAnswer,
-}: {
-  question: string;
-  reason: string;
-  answer?: string;
-  busy: boolean;
-  onAnswer: (answer: string) => Promise<boolean>;
-}) {
-  const [recording, setRecording] = useState(false);
-  const [text, setText] = useState("");
-  return (
-    <li>
-      <div>
-        <h3>{question}</h3>
-        {answer ? <blockquote>{answer}</blockquote> : <p>{reason}</p>}
-        {recording && !answer && (
-          <form
-            className="sh-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void onAnswer(text).then((ok) => {
-                if (ok) setRecording(false);
-              });
-            }}
-          >
-            <label>
-              What the client told you
-              <textarea
-                autoFocus
-                required
-                rows={3}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                className="lot-input"
-              />
-            </label>
-            <div className="ev-actions">
-              <button type="submit" disabled={busy || !text.trim()} className="lot-btn lot-btn-primary at-btn">
-                {busy ? "Saving…" : "Save answer"}
-              </button>
-              <button type="button" onClick={() => setRecording(false)} className="cp-link">
-                Cancel
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-      <div className="ev-actions">
-        <span className={`cp-status ${answer ? "ok" : "ai"}`}>
-          <i aria-hidden="true" />
-          {answer ? "Answered" : "Awaiting Client"}
-        </span>
-        {!answer && !recording && (
-          <button type="button" onClick={() => setRecording(true)} className="cp-link">
-            Record an answer
           </button>
         )}
       </div>

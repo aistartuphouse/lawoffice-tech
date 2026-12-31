@@ -86,7 +86,7 @@ test("admin finds a user, opens their case, and comes back to the same place", a
   await expect(page.getByText("1–8 of 12 users")).toBeVisible();
   await page.getByRole("button", { name: "Page 2" }).click();
   await expect(page.getByText("9–12 of 12 users")).toBeVisible();
-  await page.getByLabel("Role").selectOption("attorney");
+  await search(page).fill(`elena@${DOMAIN}`);
   await expect(page.getByText("1–1 of 1 user")).toBeVisible();
   // Anywhere in the row opens the user.
   await page.getByRole("cell", { name: `elena@${DOMAIN}` }).click();
@@ -94,28 +94,25 @@ test("admin finds a user, opens their case, and comes back to the same place", a
   await expect(page).toHaveURL(new RegExp(`user=${PREFIX}elena`));
   await expect(page.getByRole("heading", { name: "Elena Morgan" })).toBeVisible();
   await expect(page.getByText("Mar 12, 2024")).toBeVisible();
-  await expect(page.getByText("1–3 of 3 cases")).toBeVisible();
-  await page.getByLabel("Status").selectOption("closed");
-  await expect(page.getByText("1–1 of 1 case")).toBeVisible();
-  await page.getByLabel("Status").selectOption("");
+  await expect(page.getByTestId("case-card")).toHaveCount(3);
   await page.getByRole("searchbox", { name: "Search cases" }).fill("ohio");
-  await expect(page.getByText("1–1 of 1 case")).toBeVisible();
+  await expect(page.getByTestId("case-card")).toHaveCount(1);
 
   // The case opens as the administrator, with a way back to this user.
-  await page.getByRole("link", { name: "View case: Directory case 2" }).click();
+  await page.getByRole("link", { name: "Directory case 2" }).click();
   await expect(page.getByRole("heading", { name: "Directory case 2", level: 1 })).toBeVisible();
   await page.reload();
-  await page.getByRole("banner").getByRole("link", { name: "User's cases" }).click();
-  await expect(page.getByText("1–3 of 3 cases")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "User's cases" }).click();
+  await expect(page.getByTestId("case-card")).toHaveCount(3);
 
   // Within one visit, the search is still there too.
   await page.getByRole("searchbox", { name: "Search cases" }).fill("ohio");
-  await expect(page.getByText("1–1 of 1 case")).toBeVisible();
-  await page.getByRole("link", { name: "View case: Directory case 2" }).click();
+  await expect(page.getByTestId("case-card")).toHaveCount(1);
+  await page.getByRole("link", { name: "Directory case 2" }).click();
   await expect(page.getByRole("heading", { name: "Directory case 2", level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("searchbox", { name: "Search cases" })).toHaveValue("ohio");
-  await expect(page.getByText("1–1 of 1 case")).toBeVisible();
+  await expect(page.getByTestId("case-card")).toHaveCount(1);
 
   await page.getByRole("link", { name: "Back to Users" }).click();
   await search(page).fill(DOMAIN);
@@ -149,13 +146,11 @@ test("a search typed before the page finishes loading is kept", async ({ page })
     await route.continue();
   });
   await page.reload({ waitUntil: "commit" });
-  await search(page).fill(DOMAIN);
-  await page.getByLabel("Role").selectOption("attorney");
+  await search(page).fill(`elena@${DOMAIN}`);
   release();
 
   await expect(page.getByText("1–1 of 1 user")).toBeVisible();
-  await expect(search(page)).toHaveValue(DOMAIN);
-  await expect(page.getByLabel("Role")).toHaveValue("attorney");
+  await expect(search(page)).toHaveValue(`elena@${DOMAIN}`);
 });
 
 test("admin assigns and removes a case, and manages the account", async ({ page }) => {
@@ -163,13 +158,17 @@ test("admin assigns and removes a case, and manages the account", async ({ page 
   await signIn(page, "root");
   await page.goto(`/portal?user=${PREFIX}priya`);
 
-  await page.getByRole("button", { name: "Assign Existing Case" }).click();
+  const manage = async (item: string) => {
+    await page.getByRole("button", { name: "Manage Priya Rao's account" }).click();
+    await page.getByRole("menuitem", { name: item }).click();
+  };
+  await manage("Assign existing case");
   const dialog = page.getByRole("dialog", { name: "Assign existing case" });
   await dialog.getByRole("searchbox").fill("directory case 1");
   await dialog.getByRole("radio", { name: /Directory case 1/ }).check();
   await dialog.getByRole("button", { name: "Assign case" }).click();
   await expect(page.getByText("Priya Rao was added to Directory case 1.")).toBeVisible();
-  await expect(page.getByText("1–1 of 1 case")).toBeVisible();
+  await expect(page.getByTestId("case-card")).toHaveCount(1);
 
   await page.getByRole("button", { name: "More actions for Directory case 1" }).click();
   await page.getByRole("menuitem", { name: "Remove from this case" }).click();
@@ -178,10 +177,6 @@ test("admin assigns and removes a case, and manages the account", async ({ page 
     page.getByRole("heading", { name: "No cases associated with this user" })
   ).toBeVisible();
 
-  const manage = async (item: string) => {
-    await page.getByRole("button", { name: "Manage Priya Rao's account" }).click();
-    await page.getByRole("menuitem", { name: item }).click();
-  };
   await manage("Change role");
   await page.getByRole("radio", { name: /^Attorney/ }).check();
   await page.getByRole("dialog").getByRole("button", { name: "Change role" }).click();
@@ -189,10 +184,34 @@ test("admin assigns and removes a case, and manages the account", async ({ page 
   await manage("Deactivate account");
   await page.getByRole("button", { name: "Deactivate", exact: true }).click();
   await expect(page.getByText("Deactivated", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Assign Existing Case" })).toHaveCount(0);
   await manage("Activate account");
   await page.getByRole("button", { name: "Activate", exact: true }).click();
   await expect(page.getByText("Active", { exact: true })).toBeVisible();
+
+  // The same change, straight from the dashboard.
+  await page.goto("/portal");
+  await search(page).fill(DOMAIN);
+  await expect(page.getByRole("button", { name: "Attorney. Change Priya Rao's role" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Page 2" }).click();
+  await page.getByRole("button", { name: "Attorney. Change Priya Rao's role" }).click();
+  // A role that opens every case is confirmed first.
+  await page.getByRole("menuitemradio", { name: "Admin", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Attorney. Change Priya Rao's role" }).click();
+  await expect(page.getByRole("menuitemradio", { name: "Attorney" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("menuitemradio", { name: "Client", exact: true }).click();
+  await expect(page.getByText("Priya Rao is now a client.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Client. Change Priya Rao's role" })).toBeVisible();
+
+  // A client's level can be changed there too. Nobody else has one.
+  await page.getByRole("button", { name: "Level 1, AI Self-Help. Change Priya Rao's level" }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(4);
+  await page.getByRole("menuitemradio", { name: /Guided Support/ }).click();
+  await expect(page.getByText("Priya Rao is now on level 2, Guided Support.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Level 2, Guided Support. Change Priya Rao's level" })).toBeVisible();
+  await search(page).fill(`root@${DOMAIN}`);
+  await expect(page.getByRole("link", { name: "Rae Root" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Change Rae Root's (role|level)/ })).toHaveCount(0);
 
   // Your own account can't be demoted or locked out from here.
   await page.goto(`/portal?user=${PREFIX}root`);
@@ -208,7 +227,7 @@ test("a case started from a client's page belongs to them and the people added",
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, "root");
   await page.goto(`/portal?user=${PREFIX}noah`);
-  await expect(page.getByText("1–1 of 1 case")).toBeVisible();
+  await expect(page.getByTestId("case-card")).toHaveCount(1);
   await page.getByRole("link", { name: "Start New Case" }).click();
 
   const added = page.getByRole("list", { name: "People added" });
@@ -230,10 +249,10 @@ test("a case started from a client's page belongs to them and the people added",
     page.getByText("Case created. Noah Kim and Elena Morgan can open it now.")
   ).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("navigation", { name: "Case sections" })).toBeVisible();
-  await page.getByRole("banner").getByRole("link", { name: "User's cases" }).click();
-  await expect(page.getByText("1–2 of 2 cases")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "User's cases" }).click();
+  await expect(page.getByTestId("case-card")).toHaveCount(2);
   await page.goto(`/portal?user=${PREFIX}elena`);
-  await expect(page.getByText("1–4 of 4 cases")).toBeVisible();
+  await expect(page.getByTestId("case-card")).toHaveCount(4);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -244,9 +263,12 @@ test("a case started from a client's page belongs to them and the people added",
 test("other roles can't reach the directory by changing the address", async ({ page }) => {
   await signIn(page, "elena");
   await page.goto(`/portal?user=${PREFIX}noah`);
-  await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My Cases" })).toBeVisible();
   for (const url of [
     "/api/admin/users",
+    "/api/admin/cases",
+    "/api/admin/status",
+    "/api/admin/super/account",
     `/api/admin/users/${PREFIX}noah`,
     `/api/admin/users/${PREFIX}noah/matters`,
     `/api/admin/users/${PREFIX}noah/activity`,

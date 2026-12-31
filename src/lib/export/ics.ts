@@ -6,6 +6,8 @@ export interface CalendarIcsEventInput {
   kind?: string;
   priority?: "critical" | "high" | "normal";
   completed?: boolean;
+  /** Nobody on the legal team has confirmed the date. */
+  tentative?: boolean;
 }
 
 function escapeIcsText(value: string): string {
@@ -119,7 +121,7 @@ export function buildCalendarIcs(input: {
     if (ev.kind) {
       lines.push(`CATEGORIES:${escapeIcsText(ev.kind.toUpperCase())}`);
     }
-    lines.push(`STATUS:${ev.completed ? "COMPLETED" : "CONFIRMED"}`);
+    lines.push(`STATUS:${ev.completed ? "COMPLETED" : ev.tentative ? "TENTATIVE" : "CONFIRMED"}`);
     lines.push("END:VEVENT");
   }
 

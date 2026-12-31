@@ -8,7 +8,6 @@
  * facts and open inconsistencies instead.
  */
 import type {
-  ClientStepPriority,
   ExtractedFact,
   Matter,
   MatterDeadline,
@@ -16,7 +15,8 @@ import type {
   SourceQuoteAnchor,
 } from "@/lib/domain/types";
 import { knownValue } from "@/lib/domain/case-title";
-import { resolveClientNextSteps } from "@/lib/pipeline/client-steps";
+import { daysTo } from "@/lib/domain/urgency";
+import { describeEventDate, parseEventDate } from "@/lib/evidence/dates";
 
 /** Who is reading the dashboard. It changes wording and tasks, never access. */
 export type CaseAudience = "client" | "counsel";
@@ -29,21 +29,15 @@ function parseIsoDay(iso: string): [number, number, number] | null {
 }
 
 /** Whole days from today to a YYYY-MM-DD date; negative when it has passed. */
-export function daysUntil(iso: string, now: Date = new Date()): number | null {
-  const parts = parseIsoDay(iso);
-  if (!parts) return null;
-  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  const target = Date.UTC(parts[0], parts[1] - 1, parts[2]);
-  return Math.round((target - today) / 86_400_000);
-}
+export const daysUntil = (iso: string, now?: Date): number | null => daysTo(iso, now);
 
-/** "Jan 8" for this year, "Jan 8, 2027" otherwise. Unparseable input is returned as is. */
+/** "Jan 8" for this year, "Jan 8, 2027" otherwise. "2004-03" reads "March 2004". */
 export function formatDay(
   iso: string,
   options: { alwaysYear?: boolean; now?: Date } = {}
 ): string {
   const parts = parseIsoDay(iso);
-  if (!parts) return iso;
+  if (!parts) return parseEventDate(iso) ? describeEventDate(iso) : iso;
   const now = options.now ?? new Date();
   return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).toLocaleDateString(
     "en-US",
@@ -81,13 +75,6 @@ export function formatUsd(cents?: number): string | null {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
-}
-
-/** The firm's own reference, e.g. MAT-26084. Court docket numbers are separate. */
-export function caseReference(matter: Pick<Matter, "id" | "caseNumber">): string {
-  return (
-    matter.caseNumber ?? matter.id.replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase()
-  );
 }
 
 export { knownValue };
@@ -360,44 +347,7 @@ export function getVulnerabilities(
   );
 }
 
-/* ---------- Tasks & deadlines ---------- */
-
-export type TaskUrgency = "overdue" | "today" | "soon" | "upcoming" | "none";
-export type TaskAction =
-  | "answer"
-  | "upload"
-  | "calendar"
-  | "steps"
-  // Counsel only
-  | "review_dates"
-  | "review_evidence";
-
-export interface ClientTask {
-  key: string;
-  /** "suggestion" and "review" are counsel's own work. */
-  kind: "question" | "step" | "deadline" | "suggestion" | "review";
-  sourceId: string;
-  title: string;
-  detail?: string;
-  dueDate?: string;
-  urgency: TaskUrgency;
-  completed: boolean;
-  /** Clients can tick off their own steps and dates, never counsel's deadlines. */
-  canComplete: boolean;
-  awaitingReview: boolean;
-  /** Set when nothing more can be done here until the client replies. */
-  waitingOnClient?: boolean;
-  priority: ClientStepPriority;
-  action: TaskAction;
-}
-
-export function taskUrgency(dueDate?: string, now?: Date): TaskUrgency {
-  const days = dueDate ? daysUntil(dueDate, now) : null;
-  if (days === null) return "none";
-  if (days < 0) return "overdue";
-  if (days === 0) return "today";
-  return days <= 7 ? "soon" : "upcoming";
-}
+/* ---------- Dates a client can change ---------- */
 
 export function canClientEditDeadline(
   d: MatterDeadline,
@@ -410,249 +360,4 @@ export function canClientEditDeadline(
       (d.entryType === "client_suggestion" &&
         d.suggestionStatus === "pending_review"))
   );
-}
-
-const STEP_PRIORITY_RANK: Record<ClientStepPriority, number> = {
-  immediate: 0,
-  this_week: 1,
-  before_filing: 2,
-  ongoing: 3,
-};
-
-export function getClientTasks(
-  ws: MatterWorkspace,
-  currentUserId: string,
-  now: Date = new Date()
-): ClientTask[] {
-  const tasks: ClientTask[] = [];
-  const pending = ws.questions.filter((q) => q.status === "pending");
-  const deadlines = (ws.deadlines || []).filter(
-    (d) =>
-      !(d.entryType === "client_suggestion" && d.suggestionStatus === "declined")
-  );
-
-  if (pending.length > 0) {
-    tasks.push({
-      key: "questions",
-      kind: "question",
-      sourceId: "questions",
-      title:
-        pending.length === 1
-          ? "Answer a question from your legal team"
-          : `Answer ${pending.length} questions from your legal team`,
-      detail: pending[0].question,
-      urgency: "none",
-      completed: false,
-      canComplete: false,
-      awaitingReview: false,
-      priority: "immediate",
-      action: "answer",
-    });
-  }
-
-  for (const d of deadlines) {
-    tasks.push({
-      key: `deadline-${d.id}`,
-      kind: "deadline",
-      sourceId: d.id,
-      title: d.title,
-      detail: d.description,
-      dueDate: d.dueDate,
-      urgency: taskUrgency(d.dueDate, now),
-      completed: d.completed,
-      canComplete: canClientEditDeadline(d, currentUserId),
-      awaitingReview:
-        d.entryType === "client_suggestion" &&
-        d.suggestionStatus === "pending_review",
-      priority: d.priority === "critical" ? "immediate" : "this_week",
-      action: "calendar",
-    });
-  }
-
-  for (const s of resolveClientNextSteps(ws)) {
-    // These two steps restate the question and deadline rows above.
-    if (s.id === "step-answer-questions" && pending.length > 0) continue;
-    if (
-      s.id === "step-deadline-watch" &&
-      deadlines.some((d) => d.dueDate === s.dueDate)
-    ) {
-      continue;
-    }
-    tasks.push({
-      key: `step-${s.id}`,
-      kind: "step",
-      sourceId: s.id,
-      title: s.title,
-      detail: s.whyItMatters,
-      dueDate: s.dueDate,
-      urgency: taskUrgency(s.dueDate, now),
-      completed: Boolean(s.completed),
-      canComplete: true,
-      awaitingReview: false,
-      priority: s.priority,
-      action: s.category === "documentation" ? "upload" : "steps",
-    });
-  }
-
-  return sortTasks(tasks);
-}
-
-function sortTasks(tasks: ClientTask[]): ClientTask[] {
-  const group = (t: ClientTask) => {
-    if (t.completed) return 9;
-    if (t.urgency === "overdue") return 0;
-    if (t.urgency === "today" || t.urgency === "soon") return 1;
-    if (t.waitingOnClient) return 4;
-    if (t.kind === "question" || t.kind === "suggestion") return 2;
-    return t.dueDate ? 3 : 4;
-  };
-  return tasks.sort(
-    (a, b) =>
-      group(a) - group(b) ||
-      (a.dueDate || "9999").localeCompare(b.dueDate || "9999") ||
-      STEP_PRIORITY_RANK[a.priority] - STEP_PRIORITY_RANK[b.priority]
-  );
-}
-
-/**
- * What the legal team has to do on a case: official dates, dates the client
- * suggested, findings to check, and questions the client hasn't answered.
- * The client's own reminders and checklist stay off this list.
- */
-export function getCounselTasks(
-  ws: MatterWorkspace,
-  now: Date = new Date()
-): ClientTask[] {
-  const tasks: ClientTask[] = [];
-  const base = { completed: false, canComplete: false, awaitingReview: false };
-  const deadlines = ws.deadlines || [];
-  const { hardDeadlineDate, hardDeadlineReason } = ws.matter;
-
-  if (hardDeadlineDate && !deadlines.some((d) => d.dueDate === hardDeadlineDate)) {
-    tasks.push({
-      ...base,
-      key: "hard-deadline",
-      kind: "deadline",
-      sourceId: "hard-deadline",
-      title: hardDeadlineReason || "Deadline reported at intake",
-      dueDate: hardDeadlineDate,
-      urgency: taskUrgency(hardDeadlineDate, now),
-      priority: "immediate",
-      action: "calendar",
-    });
-  }
-
-  for (const d of deadlines) {
-    if (d.entryType === "client_personal" || d.suggestionStatus === "declined") {
-      continue;
-    }
-    const suggested =
-      d.entryType === "client_suggestion" &&
-      d.suggestionStatus === "pending_review";
-    tasks.push({
-      ...base,
-      key: `deadline-${d.id}`,
-      kind: suggested ? "suggestion" : "deadline",
-      sourceId: d.id,
-      title: suggested ? `Client suggested a date: ${d.title}` : d.title,
-      detail: d.description,
-      dueDate: d.dueDate,
-      urgency: taskUrgency(d.dueDate, now),
-      completed: d.completed,
-      canComplete: !suggested,
-      priority: d.priority === "critical" ? "immediate" : "this_week",
-      action: suggested ? "review_dates" : "calendar",
-    });
-  }
-
-  const unreviewed = ws.facts.filter(
-    (f) =>
-      f.verificationStatus !== "attorney_approved" &&
-      f.verificationStatus !== "attorney_rejected" &&
-      f.verificationStatus !== "needs_client_clarification"
-  ).length;
-  if (unreviewed > 0) {
-    tasks.push({
-      ...base,
-      key: "review-findings",
-      kind: "review",
-      sourceId: "review-findings",
-      title:
-        unreviewed === 1
-          ? "Review 1 finding from the documents"
-          : `Review ${unreviewed} findings from the documents`,
-      urgency: "none",
-      priority: "this_week",
-      action: "review_evidence",
-    });
-  }
-
-  const pending = ws.questions.filter((q) => q.status === "pending");
-  if (pending.length > 0) {
-    tasks.push({
-      ...base,
-      key: "questions",
-      kind: "question",
-      sourceId: "questions",
-      title:
-        pending.length === 1
-          ? "Waiting for the client to answer a question"
-          : `Waiting for the client to answer ${pending.length} questions`,
-      detail: pending[0].question,
-      urgency: "none",
-      waitingOnClient: true,
-      priority: "ongoing",
-      action: "answer",
-    });
-  }
-
-  return sortTasks(tasks);
-}
-
-/* ---------- Action required ---------- */
-
-export interface RequiredAction {
-  tone: "bad" | "warn";
-  message: string;
-  task: ClientTask;
-  /** Other tasks that also need attention now. */
-  moreCount: number;
-}
-
-/** The one thing the reader most needs to do now, or null when nothing is pressing. */
-export function getRequiredAction(
-  tasks: ClientTask[],
-  now: Date = new Date()
-): RequiredAction | null {
-  const pressing = tasks.filter((t) => {
-    if (t.completed || t.awaitingReview || t.waitingOnClient) return false;
-    if (t.kind === "question" || t.kind === "suggestion") return true;
-    const days = t.dueDate ? daysUntil(t.dueDate, now) : null;
-    if (days === null) return false;
-    return days <= (t.kind === "step" && t.priority === "immediate" ? 30 : 14);
-  });
-  const task = pressing[0];
-  if (!task) return null;
-
-  const due = task.dueDate ? formatDay(task.dueDate, { now }) : "";
-  const message =
-    task.kind === "question"
-      ? `${task.title}: “${task.detail}”`
-      : task.kind === "suggestion"
-      ? `${task.title}, ${due}.`
-      : task.urgency === "overdue"
-      ? `${task.title} was due ${due}.`
-      : task.urgency === "today"
-      ? `${task.title} is due today.`
-      : `${task.title} is due by ${due}.`;
-  return {
-    tone:
-      task.kind !== "suggestion" &&
-      (task.urgency === "overdue" || task.urgency === "today")
-        ? "bad"
-        : "warn",
-    message,
-    task,
-    moreCount: pressing.length - 1,
-  };
 }

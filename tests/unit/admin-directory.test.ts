@@ -39,7 +39,9 @@ import { GET as activityGet } from "@/app/api/admin/users/[userId]/activity/rout
 import { GET as userCasesGet } from "@/app/api/admin/users/[userId]/matters/route";
 import { POST as revokeSessionsPost } from "@/app/api/admin/users/[userId]/revoke-sessions/route";
 import { GET as userGet } from "@/app/api/admin/users/[userId]/route";
-import { GET as usersGet } from "@/app/api/admin/users/route";
+import { GET as usersGet, PATCH as usersPatch } from "@/app/api/admin/users/route";
+import { setSuperAdmin } from "@/lib/auth/super-admin";
+import { saveSubscription } from "@/lib/domain/account-services";
 import { POST as mattersPost } from "@/app/api/matters/route";
 
 const BASE = "https://app.example.com/api";
@@ -192,6 +194,43 @@ describe("administrator user directory", () => {
     expect((await users("status=active&role=client")).total).toBe(12);
     const bad = await usersGet(new Request(`${BASE}/admin/users?role=owner`));
     expect(bad.status).toBe(400);
+  });
+
+  it("shows a level for clients only, which any administrator can change without touching payments", async () => {
+    const level = async (id: string) => (await users()).users.find((u) => u.id === id)?.level;
+    const move = (userId: string, to: unknown) =>
+      usersPatch(new Request(`${BASE}/admin/users`, { method: "PATCH", body: JSON.stringify({ userId, level: to }) }));
+    expect((await users()).users.filter((u) => u.level).map((u) => u.id)).toEqual([maya.id]);
+    expect(await level(maya.id)).toMatchObject({ level: 1, name: "AI Self-Help", given: false });
+
+    // With an owner in place, an ordinary administrator still manages clients.
+    const owner = await account("owner@firm.example", "Zoe Lane", "admin");
+    await setSuperAdmin(owner.id, true);
+    expect((await move(maya.id, 3)).status).toBe(200);
+    expect(await level(maya.id)).toMatchObject({ level: 3, name: "Attorney Assistance", given: true, paidLevel: 1 });
+    expect((await move(attorney.id, 3)).status).toBe(403);
+    mockCurrentUser = { ...owner, isSuperAdmin: true };
+    expect((await move(attorney.id, 3)).status).toBe(400);
+    for (const bad of [0, 5, "3", null]) expect((await move(maya.id, bad)).status).toBe(400);
+    for (const user of [attorney, staff, maya]) {
+      mockCurrentUser = user;
+      expect((await move(maya.id, 4)).status).toBe(403);
+    }
+    mockCurrentUser = admin;
+
+    // Set back to what they pay for, it follows their plan again.
+    await saveSubscription({ userId: maya.id, planId: "guided", status: "active", cancelAtPeriodEnd: false }, 5);
+    expect(await level(maya.id)).toMatchObject({ level: 3, paidLevel: 2, paidName: "Guided Support" });
+    expect((await move(maya.id, 2)).status).toBe(200);
+    expect(await level(maya.id)).toMatchObject({ level: 2, given: false });
+
+    // Sorted by level, people who aren't on one come last both ways.
+    const free = await account("abe@example.com", "Abe Free", "client");
+    for (const [direction, first] of [["asc", [free.id, maya.id]], ["desc", [maya.id, free.id]]] as const) {
+      const sorted = (await users(`sort=level&direction=${direction}`)).users;
+      expect(sorted.slice(0, 2).map((u) => u.id)).toEqual(first);
+      expect(sorted.slice(2).every((u) => !u.level)).toBe(true);
+    }
   });
 
   it("keeps people with the same name apart", async () => {

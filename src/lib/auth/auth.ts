@@ -16,7 +16,7 @@ const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours for admin accounts
 const MIN_ADMIN_BOOTSTRAP_PASSWORD_LENGTH = 12;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 10 * 60 * 1000; // 10 minutes
-const MAX_PASSWORD_LENGTH = 256;
+export const MAX_PASSWORD_LENGTH = 256;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_IN_USE = "An account with this email already exists.";
 const PHONE_PATTERN = /^\+?[\d\s().-]+(?:\s*(?:x|ext\.?)\s*\d{1,6})?$/i;
@@ -78,7 +78,7 @@ export function getClientIp(req: Request): string {
 
 export async function consumeAuthRateLimit(
   req: Request,
-  bucket: "login" | "register" | "account" | "assistant" | "support",
+  bucket: "login" | "register" | "account" | "assistant" | "support" | "recovery",
   maxAttempts: number,
   windowMs: number
 ): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number }> {
@@ -629,6 +629,7 @@ export async function updateUserProfileAndSettings(
   }
 
   if (passwordChanged) {
+    await db.run("DELETE FROM password_resets WHERE user_id = ?", userId);
     // Sign out every other session (e.g. a stolen cookie or a forgotten device).
     await db.run(
       `UPDATE sessions SET revoked_at = ?

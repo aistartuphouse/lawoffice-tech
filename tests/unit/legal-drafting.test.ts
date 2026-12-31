@@ -5,6 +5,7 @@ import mammoth from "mammoth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   deleteDraft,
+  getDb,
   getDraft,
   getMatterWorkspaceForUser,
   listDraftsByMatter,
@@ -363,6 +364,12 @@ describe("Submittable Legal Drafting Suite (all 11 tasks)", () => {
       role: "attorney",
     };
 
+    await (await getDb()).batch(
+      [clientUser, attorneyUser].flatMap((u) => [
+        { sql: "INSERT INTO users (id, email, full_name, role, password_hash, created_at) VALUES (?, ?, ?, ?, '', ?)", args: [u.id, `${u.id}@example.com`, u.fullName, u.role, u.createdAt] },
+        { sql: "INSERT INTO matter_access VALUES (?, ?, 'viewer', ?)", args: [ws.matter.id, u.id, u.createdAt] },
+      ])
+    );
     const clientWs = await getMatterWorkspaceForUser(ws.matter.id, clientUser);
     const attorneyWs = await getMatterWorkspaceForUser(ws.matter.id, attorneyUser);
 

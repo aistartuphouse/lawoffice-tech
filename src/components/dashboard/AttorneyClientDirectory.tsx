@@ -92,6 +92,9 @@ export function AttorneyClientDirectory({
     <div className="at-directory">
       <div className="at-head">
         <h1 className="lot-view-title at-title">My Clients</h1>
+        <RouteLink route={{ view: "cases" }} onNavigate={onNavigate} className="at-link">
+          My Cases
+        </RouteLink>
       </div>
 
       <div ref={listRef} className="lot-panel at-panel at-directory-panel">

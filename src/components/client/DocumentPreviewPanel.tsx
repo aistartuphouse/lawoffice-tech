@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -10,10 +10,7 @@ import {
   FileText,
   Highlighter,
   Loader2,
-  Maximize,
   Maximize2,
-  Minimize,
-  Minimize2,
   Minus,
   PanelRightClose,
   Plus,
@@ -21,6 +18,7 @@ import {
   Search,
   Undo2,
   Upload,
+  X,
 } from "lucide-react";
 import { EmptyArt } from "@/components/ui/Brand";
 import { prefersLessMotion } from "@/lib/client/motion";
@@ -51,8 +49,9 @@ interface DocumentPreviewPanelProps {
   addresses?: Record<string, string>;
   /** Changes each time evidence is opened, so small screens can show it at once. */
   openRequest?: number;
-  enlarged?: boolean;
-  onEnlargedChange?: (enlarged: boolean) => void;
+  /** Shown over the page, like the File Index. The same viewer, so nothing in it resets. */
+  enlarged: boolean;
+  onEnlargedChange: (enlarged: boolean) => void;
   onCollapse?: () => void;
 }
 
@@ -86,7 +85,7 @@ export function DocumentPreviewPanel({
   onUpload,
   addresses,
   openRequest = 0,
-  enlarged = false,
+  enlarged,
   onEnlargedChange,
   onCollapse,
 }: DocumentPreviewPanelProps) {
@@ -99,12 +98,15 @@ export function DocumentPreviewPanel({
   const [passageRequest, setPassageRequest] = useState(0);
   /** Percent of actual size, or "fit" to follow the panel's width. */
   const [zoom, setZoom] = useState<number | "fit">("fit");
-  const [fullscreen, setFullscreen] = useState(false);
   const [docSearch, setDocSearch] = useState("");
-  const [showText, setShowText] = useState(false);
+  /** The words of a file, or the file itself. */
+  const [view, setView] = useState<"text" | "original">("text");
   /** What is being typed into the page box, until it is a real page. */
+  const [originalFor, setOriginalFor] = useState<string | null>(null);
   const [pageDraft, setPageDraft] = useState<string | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  /** Keeps the viewer's place in the page while it is shown over it. */
+  const [heldHeight, setHeldHeight] = useState<number>();
   /** Where the reader was when they opened a source, so they can go back to it. */
   const [cameFrom, setCameFrom] = useState<{ el: Element | null; y: number } | null>(null);
   /** Whether the words of a passage were found on its PDF page. */
@@ -127,7 +129,8 @@ export function DocumentPreviewPanel({
   const address = doc ? addresses?.[doc.id] : undefined;
   const { pdf, error: pdfError, retry } = usePdfDocument(
     matterId,
-    doc && isPdf ? doc.id : null,
+    // Fetched once the original is asked for, then kept.
+    doc && isPdf && (address || originalFor === doc.id) ? doc.id : null,
     address
   );
   const sizes = usePdfPageSizes(pdf);
@@ -152,10 +155,10 @@ export function DocumentPreviewPanel({
   const hasText = pages.some((p) => p.textContent.trim());
   const anchor =
     doc && activeAnchor?.documentId === doc.id ? activeAnchor : null;
-  // Scans have words only because we read them, so the reading can be checked.
-  const scanned =
-    !address && Boolean(doc?.ocrPages?.length || (isImage && hasText));
-  const textOnly = scanned && showText;
+  // A PDF made on request has no saved words. Other files, such as email, are only words here.
+  const hasViews = !address && (isPdf || isImage);
+  const textOnly = hasViews && view === "text";
+  const scanned = !address && Boolean(doc?.ocrPages?.length || (isImage && hasText));
   const request = `${openRequest}.${passageRequest}`;
   const showPassage = usePageScroll({
     stage,
@@ -186,9 +189,19 @@ export function DocumentPreviewPanel({
 
   useEffect(() => {
     setImageWidth(null);
-    setShowText(false);
     setPageDraft(null);
   }, [doc?.id]);
+
+  // Reading starts with the words. A citation is there to be checked, so it opens the original.
+  const cited = Boolean(activeAnchor && activeAnchor.documentId === doc?.id);
+  useLayoutEffect(() => {
+    setView(cited ? "original" : "text");
+    // Each time a file or a source is opened, not when someone switches the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.id, openRequest]);
+  useLayoutEffect(() => {
+    if (view === "original" && doc) setOriginalFor(doc.id);
+  }, [view, doc?.id]);
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -199,8 +212,7 @@ export function DocumentPreviewPanel({
       setCameFrom({ el: from === document.body ? null : from, y: window.scrollY });
     }
     if (window.matchMedia(STACKED).matches) {
-      returnFocusRef.current = from as HTMLElement | null;
-      setFullscreen(true);
+      enlarge(from as HTMLElement | null);
     } else {
       const box = panel.getBoundingClientRect();
       // Opened from further down the case, such as the timeline.
@@ -211,10 +223,17 @@ export function DocumentPreviewPanel({
     panel.focus({ preventScroll: true });
   }, [openRequest]);
 
+  function enlarge(returnTo: HTMLElement | null) {
+    returnFocusRef.current = returnTo;
+    setHeldHeight(panelRef.current?.offsetHeight);
+    onEnlargedChange(true);
+  }
+
   function goBack() {
     const { el, y } = cameFrom!;
     setCameFrom(null);
-    setFullscreen(false);
+    returnFocusRef.current = null;
+    onEnlargedChange(false);
     const behavior = prefersLessMotion() ? "instant" : "smooth";
     if (el instanceof HTMLElement && el.isConnected) {
       el.focus({ preventScroll: true });
@@ -229,10 +248,10 @@ export function DocumentPreviewPanel({
 
   // Closing brings people back to the exact line they came from.
   useEffect(() => {
-    if (fullscreen || !returnFocusRef.current) return;
+    if (enlarged || !returnFocusRef.current) return;
     returnFocusRef.current.focus({ preventScroll: true });
     returnFocusRef.current = null;
-  }, [fullscreen]);
+  }, [enlarged]);
 
   useEffect(() => {
     const mark = textMarkRef.current;
@@ -243,15 +262,18 @@ export function DocumentPreviewPanel({
   }, [anchor, request, textOnly, showPassage]);
 
   useEffect(() => {
-    if (!fullscreen) return;
-    const previousOverflow = document.body.style.overflow;
+    if (!enlarged) return;
+    const { overflow, paddingRight } = document.body.style;
+    // The page keeps its width when its scrollbar goes, so nothing behind moves.
+    const bar = window.innerWidth - document.documentElement.clientWidth;
     document.body.style.overflow = "hidden";
+    if (bar > 0) document.body.style.paddingRight = `${bar}px`;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !picker.open) setFullscreen(false);
+      if (e.key === "Escape" && !picker.open) onEnlargedChange(false);
       if (e.key !== "Tab" || !panelRef.current) return;
       const focusable = Array.from(
         panelRef.current.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), a[href], input"
+          "button:not(:disabled), a[href], input, [tabindex='0']"
         )
       );
       const edge = e.shiftKey ? focusable[0] : focusable[focusable.length - 1];
@@ -262,10 +284,12 @@ export function DocumentPreviewPanel({
     };
     document.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      document.body.style.overflow = overflow;
+      document.body.style.paddingRight = paddingRight;
       document.removeEventListener("keydown", onKey);
     };
-  }, [fullscreen, picker.open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enlarged, picker.open]);
 
   if (!doc) {
     return (
@@ -335,7 +359,14 @@ export function DocumentPreviewPanel({
           ? analysisRunning
             ? "We're reading this document now. Its text will appear here shortly."
             : "This document is waiting to be read."
-          : "There is no readable text in this document. Download it to see the original."}
+          : hasViews
+            ? "There is no readable text in this file."
+            : "There is no readable text in this document. Download it to see the original."}
+        {hasViews && (
+          <button type="button" onClick={() => setView("original")}>
+            Show original
+          </button>
+        )}
       </p>
     );
   }
@@ -346,7 +377,7 @@ export function DocumentPreviewPanel({
     if (!text.trim()) {
       return (
         <p key={n} data-preview-page={n} className="cp-viewer-note">
-          There is no readable text on page {n}. Download the document to see the original.
+          There is no readable text on page {n}. {hasViews ? "Show the original" : "Download the document"} to see it.
         </p>
       );
     }
@@ -411,12 +442,14 @@ export function DocumentPreviewPanel({
   }
 
   return (
+    <div className="cp-viewer-place" style={enlarged ? { height: heldHeight } : undefined}>
+    {enlarged && <div className="cp-viewer-back" aria-hidden="true" onMouseDown={() => onEnlargedChange(false)} />}
     <section
       ref={panelRef}
       tabIndex={-1}
       aria-label={`Document viewer: ${doc.filename}`}
-      {...(fullscreen ? { role: "dialog", "aria-modal": true } : {})}
-      className={`cp-viewer${fullscreen ? " fullscreen" : ""}${enlarged ? " enlarged" : ""}`}
+      {...(enlarged ? { role: "dialog", "aria-modal": true } : {})}
+      className={`cp-viewer${enlarged ? " fullscreen" : ""}`}
       data-testid="document-preview"
     >
       <div className="cp-viewer-head">
@@ -487,34 +520,15 @@ export function DocumentPreviewPanel({
           )}
         </div>
         <div className="cp-viewer-size">
-          {onEnlargedChange && !fullscreen && (
-            <button
-              type="button"
-              aria-pressed={enlarged}
-              onClick={() => onEnlargedChange(!enlarged)}
-              className="cp-viewer-act cp-viewer-enlarge"
-            >
-              {enlarged ? (
-                <Minimize2 className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Maximize2 className="h-4 w-4" aria-hidden="true" />
-              )}
-              {enlarged ? "Restore" : "Enlarge"}
-            </button>
-          )}
           <button
             type="button"
-            onClick={() => setFullscreen((v) => !v)}
+            onClick={(e) => (enlarged ? onEnlargedChange(false) : enlarge(e.currentTarget))}
             className="cp-viewer-act"
           >
-            {fullscreen ? (
-              <Minimize className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Maximize className="h-4 w-4" aria-hidden="true" />
-            )}
-            {fullscreen ? "Close full screen" : "Full screen"}
+            {enlarged ? <X className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
+            {enlarged ? "Close" : "Enlarge"}
           </button>
-          {onCollapse && !fullscreen && !enlarged && (
+          {onCollapse && !enlarged && (
             <button
               type="button"
               aria-expanded="true"
@@ -598,15 +612,20 @@ export function DocumentPreviewPanel({
           >
             Fit width
           </button>
-          {scanned && (
+          {hasViews && (
             <button
               type="button"
-              aria-pressed={showText}
-              onClick={() => setShowText((v) => !v)}
-              title="Show the words we read from this scan"
+              onClick={() => setView(textOnly ? "original" : "text")}
+              title={
+                textOnly
+                  ? "Show the file as it was uploaded"
+                  : scanned
+                    ? "Show the words we read from this scan"
+                    : "Show the words in this file"
+              }
               className="cp-fit"
             >
-              Text layer
+              {textOnly ? "Show original" : "Text layer"}
             </button>
           )}
         </div>
@@ -727,5 +746,6 @@ export function DocumentPreviewPanel({
         )}
       </div>
     </section>
+    </div>
   );
 }

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { getPlan, PLANS, type PlanId } from "./plans";
+import { findPlan, getPlan, PLANS, type LegacyPlanId, type PlanId } from "./plans";
 
 /*
  * Talks to Stripe's hosted Checkout and customer portal. Card details are
@@ -78,7 +78,7 @@ export async function createCheckout(input: {
             currency: "usd",
             unit_amount: plan.priceCents,
             recurring: { interval: "month" },
-            product_data: { name: plan.name },
+            product_data: { name: plan.name, metadata: { plan_id: plan.id } },
           },
         },
       ],
@@ -103,17 +103,32 @@ export interface StripeSubscription {
   cancel_at_period_end?: boolean;
   current_period_end?: number;
   metadata?: Record<string, string>;
-  items?: { data?: Array<{ current_period_end?: number; price?: { unit_amount?: number } }> };
+  items?: { data?: Array<{ current_period_end?: number; price?: { unit_amount?: number; metadata?: Record<string, string> } }> };
 }
 
 export function getStripeSubscription(id: string): Promise<StripeSubscription> {
   return stripe(`subscriptions/${encodeURIComponent(id)}`);
 }
 
-/** A plan changed in Stripe's portal keeps the old metadata, so the price decides. */
-export function planOf(sub: StripeSubscription): PlanId | undefined {
-  const amount = sub.items?.data?.[0]?.price?.unit_amount;
-  return (PLANS.find((p) => p.priceCents === amount) ?? getPlan(sub.metadata?.plan_id))?.id;
+/**
+ * Which plan a subscription is for. A plan changed in Stripe's portal keeps the
+ * old note on it, so the price has to agree with the note. Two plans have cost
+ * the same over time, so the note comes first.
+ */
+export function planOf(sub: StripeSubscription): PlanId | LegacyPlanId | undefined {
+  const price = sub.items?.data?.[0]?.price;
+  const onPrice = findPlan(price?.metadata?.plan_id);
+  if (onPrice) return onPrice.id;
+  const noted = findPlan(sub.metadata?.plan_id);
+  if (noted && (price?.unit_amount === undefined || noted.priceCents === price.unit_amount)) return noted.id;
+  return (PLANS.find((p) => p.priceCents === price?.unit_amount) ?? noted)?.id;
+}
+
+/** Newer versions of Stripe's API moved this. */
+export function invoiceSubscription(invoice: Record<string, unknown>): string | undefined {
+  const parent = invoice.parent as { subscription_details?: { subscription?: unknown } } | undefined;
+  const id = invoice.subscription ?? parent?.subscription_details?.subscription;
+  return typeof id === "string" ? id : undefined;
 }
 
 export function periodEndOf(sub: StripeSubscription): string | undefined {

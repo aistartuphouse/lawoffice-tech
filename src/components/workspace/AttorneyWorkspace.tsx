@@ -8,7 +8,7 @@ import {
   ChevronDown,
   FolderOpen,
   Loader2,
-  MoreHorizontal,
+  Wrench,
   Pencil,
   RefreshCw,
   ShieldAlert,
@@ -26,13 +26,14 @@ import {
   TodoPanel,
   type DeliveredDocument,
 } from "@/components/client/CasePanels";
+import { LikelihoodPanel } from "@/components/client/LikelihoodPanel";
 import { useDismissableMenu } from "@/components/client/useDismissableMenu";
 import { AttorneyMemo } from "@/components/counsel/AttorneyMemo";
 import { EvidenceReview, type EvidenceSection } from "@/components/counsel/EvidenceReview";
 import { ReviewTasks } from "@/components/counsel/ReviewTasks";
 import { ATTORNEY_TAB_OPTIONS, attorneyTab } from "@/lib/auth/preferences";
 import type { CaseCommand } from "@/lib/client/case-command";
-import { caseReference, formatDay } from "@/lib/client/case-overview";
+import { formatDay } from "@/lib/client/case-overview";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import { useTabLine } from "@/lib/client/use-tab-line";
 import type {
@@ -42,13 +43,14 @@ import type {
   UserPreferences,
   UserRole,
 } from "@/lib/domain/types";
+import { deadlineStanding, URGENCY_RULE } from "@/lib/domain/urgency";
 import { DraftingStudioTab } from "./DraftingStudioTab";
 import { MatterShareModal } from "./MatterShareModal";
 import { SUMMARY_ID, useCasePage } from "./useCasePage";
 
 const STAGE: Record<MatterStage, [string, string]> = {
   triage: ["New", "ai"],
-  escalated_urgent: ["Urgent", "bad"],
+  escalated_urgent: ["Date to confirm", "warn"],
   conflict_review: ["Conflict check", "warn"],
   uploaded_processing: ["Reading documents", "ai"],
   attorney_review: ["Ready for review", "warn"],
@@ -66,11 +68,13 @@ const READING: Array<[string, string, Record<string, unknown>]> = [
 
 interface AttorneyWorkspaceProps {
   workspace: MatterWorkspace;
+  /** The link to the list the case was opened from. */
+  back: React.ReactNode;
   userRole: UserRole;
   currentUserId: string;
   onWorkspaceUpdated: (ws: MatterWorkspace) => void;
   command?: CaseCommand | null;
-  onAskSteve: (refId?: string) => void;
+  onAskSteve: (refId?: string, question?: string) => void;
   /** A request to share the case was approved or declined. */
   onSharingChanged?: () => void;
   preferences?: UserPreferences;
@@ -82,6 +86,7 @@ interface AttorneyWorkspaceProps {
 /** The case as counsel sees it: the same page as the client's, plus the legal work. */
 export function AttorneyWorkspace({
   workspace,
+  back,
   userRole,
   currentUserId,
   onWorkspaceUpdated,
@@ -93,7 +98,7 @@ export function AttorneyWorkspace({
   onDelete,
 }: AttorneyWorkspaceProps) {
   const { matter } = workspace;
-  // Administrators get a row of tabs. Attorneys stay on the case, with the rest under More.
+  // Administrators get a row of tabs. Attorneys stay on the case, with the rest under Attorney Tools.
   const tabbed = userRole === "admin";
   const [tab, setTab] = useState<AttorneyWorkspaceTab>(() =>
     tabbed ? attorneyTab(preferences?.defaultAttorneyTab) : "packet"
@@ -151,6 +156,11 @@ export function AttorneyWorkspace({
     if (command?.kind === "review") openReview(command.refId);
     else if (command?.kind === "timeline") setTab("packet");
     else if (command?.kind === "sharing") setDialog("share");
+    else if (command?.kind === "drafting") setTab("drafts");
+    else if (command?.kind === "facts") {
+      setEvidence("facts");
+      setTab("evidence");
+    }
     // Runs once for each request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [command?.id]);
@@ -172,17 +182,18 @@ export function AttorneyWorkspace({
   }
 
   const [stageLabel, stageTone] = STAGE[matter.stage] ?? ["Open", "ai"];
+  const pressing = (workspace.deadlines ?? []).filter((d) => deadlineStanding(d));
   const openReviews = (workspace.workItems ?? []).filter((w) => w.status !== "completed").length;
 
   return (
     <div className={`cw cw-counsel${page.layout}`} {...page.dropArea}>
       <div className="cw-status">
         <p>
+          {back}
           <span className={`cp-status ${stageTone}`}>
             <i aria-hidden="true" />
             {stageLabel}
           </span>
-          <span>{caseReference(matter)}</span>
           {matter.courtName && <span>{matter.courtName}</span>}
           {matter.docketNumber && <span>Docket {matter.docketNumber}</span>}
           <button type="button" onClick={() => setDialog("details")} className="cp-link">
@@ -219,8 +230,8 @@ export function AttorneyWorkspace({
               onClick={() => menu.setOpen((v) => !v)}
               className="lot-btn lot-btn-ghost at-btn"
             >
-              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-              More
+              <Wrench className="h-4 w-4" aria-hidden="true" />
+              Attorney Tools
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
             </button>
             {menu.open && (
@@ -359,15 +370,17 @@ export function AttorneyWorkspace({
           </button>
         </div>
       )}
-      {matter.urgency === "critical_deadline" && matter.hardDeadlineDate && (
-        <div className="cp-notice bad">
+      {pressing.map((d) => (
+        <div key={d.id} className="cp-notice bad" title={URGENCY_RULE}>
           <AlertTriangle className="h-4 w-4" aria-hidden="true" />
           <span>
-            <strong>{formatDay(matter.hardDeadlineDate, { alwaysYear: true })}.</strong>{" "}
-            {matter.hardDeadlineReason ?? "Critical deadline."}
+            <strong>
+              {deadlineStanding(d) === "late" ? "Past due" : "Urgent"}, {formatDay(d.dueDate, { alwaysYear: true })}.
+            </strong>{" "}
+            {d.title}. {d.basis?.source}
           </span>
         </div>
-      )}
+      ))}
       {running ? (
         <div role="status" className="cp-notice">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -426,6 +439,7 @@ export function AttorneyWorkspace({
             setEvidence(section);
             setTab("evidence");
           }}
+          onOpenDate={(refId) => page.showOnTimeline(refId ?? "")}
           onWorkspaceUpdated={apply}
         />
       )}
@@ -436,6 +450,12 @@ export function AttorneyWorkspace({
             <>
               <SummaryPanel workspace={workspace} audience="counsel" onViewPdf={() => openDocument(SUMMARY_ID)} />
               <StrengthPanel workspace={workspace} />
+              <LikelihoodPanel
+                workspace={workspace}
+                assessor={userRole === "attorney" ? currentUserId : undefined}
+                onWorkspaceUpdated={apply}
+                onAskSteve={(question) => onAskSteve(undefined, question)}
+              />
               <TodoPanel
                 workspace={workspace}
                 audience="counsel"
@@ -468,6 +488,7 @@ export function AttorneyWorkspace({
             <AttorneyMemo
               workspace={workspace}
               userRole={userRole}
+              currentUserId={currentUserId}
               onInspectAnchor={inspect}
               onWorkspaceUpdated={apply}
             />
@@ -487,6 +508,7 @@ export function AttorneyWorkspace({
               key={draftId ?? "all"}
               workspace={workspace}
               userRole={userRole}
+              currentUserId={currentUserId}
               openDraftId={draftId}
               onWorkspaceUpdated={apply}
               onSelectAnchor={inspect}
@@ -507,7 +529,7 @@ export function AttorneyWorkspace({
           preferences={preferences}
           onUpdatePreferences={onUpdatePreferences}
           onInspectAnchor={inspect}
-          onUpload={(workItemId) => chooseFiles({ workItemId })}
+          onUpload={(requestKey) => chooseFiles({ requestKey })}
           onAskSteve={onAskSteve}
           onReview={openReview}
           onWorkspaceUpdated={apply}
@@ -519,6 +541,7 @@ export function AttorneyWorkspace({
           workspace={workspace}
           audience="counsel"
           delivered={delivered}
+          userId={currentUserId}
           uploading={uploading}
           onOpen={openDocument}
           onInspectAnchor={inspect}

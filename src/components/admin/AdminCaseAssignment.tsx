@@ -13,7 +13,6 @@ import {
   type UserCase,
   type UserCasePage,
 } from "@/lib/admin/directory";
-import { caseReference } from "@/lib/client/case-overview";
 import type { UserRole } from "@/lib/domain/types";
 import { Dialog } from "@/components/ui/Dialog";
 import { sendAdminChange, useAdminFetch, useSettledUrl } from "./useAdminFetch";
@@ -109,7 +108,7 @@ export function AssignCaseDialog({
                 />
                 <span>
                   <strong>{c.title}</strong>
-                  {caseReference(c)} · {c.clientName}
+                  {c.docketNumber ? `${c.docketNumber} · ` : ""}{c.clientName}
                 </span>
               </label>
             ))}

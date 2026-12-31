@@ -7,7 +7,7 @@ import {
   documentKindLabel,
   explainStrength,
 } from "@/lib/client/case-story";
-import { caseReference, type CaseAudience } from "@/lib/client/case-overview";
+import { type CaseAudience } from "@/lib/client/case-overview";
 import type { MatterWorkspace } from "@/lib/domain/types";
 import { embedFonts, FlowWriter, MUTED } from "./pdf-layout";
 
@@ -27,7 +27,7 @@ export async function buildSummaryPdf(
   w.newPage();
   w.text(ws.matter.title, { font: fonts.sansBold, size: 20, after: 4 });
   w.text(
-    `Case Summary | ${caseReference(ws.matter)} | ${now.toLocaleDateString("en-US", { dateStyle: "long" })}`,
+    `Case Summary | ${ws.matter.docketNumber ? `Docket ${ws.matter.docketNumber} | ` : ""}${now.toLocaleDateString("en-US", { dateStyle: "long" })}`,
     { font: fonts.sans, size: 10, color: MUTED, after: 14 }
   );
   for (const s of buildCaseSummary(ws, audience)) {

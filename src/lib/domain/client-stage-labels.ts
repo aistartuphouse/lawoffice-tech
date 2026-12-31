@@ -20,7 +20,7 @@ const CLIENT_STAGE_DISPLAY: Record<MatterStage, ClientStageDisplay | null> = {
   },
   escalated_urgent: {
     label: "Priority Review",
-    description: "Flagged for priority attention due to an upcoming deadline.",
+    description: "Your legal team is checking the date you reported first.",
     badgeClass: "bg-[var(--ja-warn)]/20 text-[var(--ja-warn)] border-[var(--ja-warn)]/35",
   },
   conflict_review: {

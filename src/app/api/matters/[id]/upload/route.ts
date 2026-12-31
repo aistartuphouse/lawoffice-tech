@@ -7,7 +7,12 @@ import {
   getMatter,
   getMatterWorkspaceForUser,
   updateDocumentDetails,
+  updateMatterFields,
 } from "@/lib/domain/db";
+import { linkRequestUploads } from "@/lib/domain/case-activity";
+import { requestedRecord, requestNamedBy, UPLOAD_WORK_KINDS } from "@/lib/client/requests";
+import type { UploadedDocument, UserAccount } from "@/lib/domain/types";
+import { needsUpload, resolveClientNextSteps, resolveFirmSteps } from "@/lib/pipeline/client-steps";
 import {
   deleteGcsPathnames,
   isGcsStorageEnabled,
@@ -81,11 +86,64 @@ async function readReplacement(id: string, value: unknown) {
   };
 }
 
+/** Checks the request these files are meant to answer. */
+async function readRequest(user: UserAccount, id: string, value: unknown) {
+  if (typeof value !== "string" || !value) return { key: undefined };
+  const open = await openRequests(id, user);
+  if (open.some((r) => r.key === value)) return { key: value };
+  return {
+    error: NextResponse.json(
+      { error: "That request is no longer open. Refresh the page and try again." },
+      { status: 409 }
+    ),
+  };
+}
+
+async function openRequests(id: string, user: UserAccount) {
+  const ws = await getMatterWorkspaceForUser(id, user);
+  if (!ws) return [];
+  return [
+    ...(ws.workItems ?? [])
+      .filter((w) => UPLOAD_WORK_KINDS.includes(w.kind) && w.status !== "completed")
+      .map((w) => ({ key: `work-${w.id}`, record: requestedRecord(w).record })),
+    ...resolveClientNextSteps(ws)
+      .filter((s) => needsUpload(s) && !s.completed)
+      .map((s) => ({ key: `step-${s.id}`, record: s.evidence?.record ?? s.title })),
+  ];
+}
+
+/** Ties new files to the request they answer. Whether they settle it is worked out from the files. */
+async function linkToRequest(id: string, user: UserAccount, documents: UploadedDocument[], key?: string) {
+  if (key) {
+    await keepSteps(id, user);
+    return linkRequestUploads(id, key, documents.map((d) => d.id), user.id);
+  }
+  const open = await openRequests(id, user);
+  for (const d of documents) {
+    const match = requestNamedBy(d.filename, open);
+    if (!match) continue;
+    await keepSteps(id, user);
+    await linkRequestUploads(id, match, [d.id], user.id);
+  }
+}
+
+/** Saves a list that was worked out on the fly, so the request outlives the gap it came from. */
+async function keepSteps(id: string, user: UserAccount) {
+  const [matter, ws] = await Promise.all([getMatter(id), getMatterWorkspaceForUser(id, user)]);
+  if (!matter || !ws || matter.clientNextSteps?.length) return;
+  await updateMatterFields(id, {
+    clientNextSteps: [...resolveClientNextSteps(ws), ...resolveFirmSteps(ws)]
+      .filter(needsUpload)
+      .map(({ uploads: _uploads, ...s }) => ({ ...s, completed: false })),
+  });
+}
+
 async function handleStagedGcsUpload(
   id: string,
   stagedFiles: StagedFilePayload[],
+  uploadedByUserId: string,
   replacesDocumentId?: string
-): Promise<{ error: NextResponse } | { ingestedCount: number }> {
+): Promise<{ error: NextResponse } | { documents: UploadedDocument[] }> {
   if (!isGcsStorageEnabled()) {
     return {
       error: NextResponse.json(
@@ -103,7 +161,7 @@ async function handleStagedGcsUpload(
   }
 
   let totalBytes = 0;
-  let ingestedCount = 0;
+  const documents: UploadedDocument[] = [];
   const cleanupPaths: string[] = [];
 
   try {
@@ -162,17 +220,18 @@ async function handleStagedGcsUpload(
         sha256: promoted.sha256,
         originalPath: promoted.originalPath,
         storagePath: promoted.storagePath,
+        uploadedByUserId,
       });
-      if (ingestedCount === 0 && replacesDocumentId) {
+      if (documents.length === 0 && replacesDocumentId) {
         await updateDocumentDetails(id, document.id, { replacesDocumentId });
       }
-      ingestedCount++;
+      documents.push(document);
     }
   } finally {
     await deleteGcsPathnames(cleanupPaths);
   }
 
-  if (ingestedCount === 0) {
+  if (documents.length === 0) {
     return {
       error: NextResponse.json(
         { error: "No valid files attached in upload request." },
@@ -181,7 +240,7 @@ async function handleStagedGcsUpload(
     };
   }
 
-  return { ingestedCount };
+  return { documents };
 }
 
 export async function POST(
@@ -201,19 +260,23 @@ export async function POST(
       skipAnalysis?: boolean;
       totalFiles?: number;
       replaces?: string;
+      requestKey?: string;
     };
     const replacement = await readReplacement(id, body.replaces);
     if (replacement.error) return replacement.error;
+    const request = await readRequest(guard.user, id, body.requestKey);
+    if (request.error) return request.error;
     const stagedFiles = Array.isArray(body.stagedFiles) ? body.stagedFiles : [];
     const skipAnalysis = Boolean(body.skipAnalysis);
-    const stagedResult = await handleStagedGcsUpload(id, stagedFiles, replacement.docId);
+    const stagedResult = await handleStagedGcsUpload(id, stagedFiles, guard.user.id, replacement.docId);
     if ("error" in stagedResult) return stagedResult.error;
+    await linkToRequest(id, guard.user, stagedResult.documents, request.key);
 
     if (!skipAnalysis) {
       const totalCount =
         typeof body.totalFiles === "number" && body.totalFiles > 0
           ? body.totalFiles
-          : stagedResult.ingestedCount;
+          : stagedResult.documents.length;
       await addAuditEvent(
         id,
         "client",
@@ -276,6 +339,7 @@ export async function POST(
         relativePath: rawRelPath.replace(/\\/g, "/"),
         mimeType: entry.type || "application/octet-stream",
         buffer: Buffer.from(arrayBuf),
+        uploadedByUserId: guard.user.id,
       });
     }
   }
@@ -289,9 +353,13 @@ export async function POST(
 
   const replacement = await readReplacement(id, formData.get("replaces"));
   if (replacement.error) return replacement.error;
-  if (!(await ingestMatterUploads(id, files, replacement.docId))) {
+  const request = await readRequest(guard.user, id, formData.get("requestKey"));
+  if (request.error) return request.error;
+  const documents = await ingestMatterUploads(id, files, replacement.docId);
+  if (!documents) {
     return NextResponse.json({ error: "Matter not found" }, { status: 404 });
   }
+  await linkToRequest(id, guard.user, documents, request.key);
 
   // Respond as soon as originals are archived; the AI scan and analysis run
   // in the background and the case page polls for progress.

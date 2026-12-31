@@ -10,6 +10,7 @@ import {
   deleteDeadline,
   getMatterWorkspace,
   getMatterWorkspaceForUser,
+  grantMatterAccess,
   insertChatMessage,
   insertDeadline,
   insertDocumentWithPages,
@@ -26,14 +27,13 @@ import type {
   MatterDeadline,
   UserAccount,
 } from "@/lib/domain/types";
+import { listWorkItems } from "@/lib/domain/case-activity";
 import { resolveClientNextSteps } from "@/lib/pipeline/client-steps";
 import { generateMatterChatReply } from "@/lib/pipeline/chat-bot";
 
 describe("Next Steps, Deadlines Sync & Grounded Case Chat Bot", () => {
   let tmpDir: string;
   let prevProvider: string | undefined;
-  let prevGemini: string | undefined;
-  let prevOpenai: string | undefined;
   let prevAnthropic: string | undefined;
 
   beforeEach(async () => {
@@ -41,12 +41,8 @@ describe("Next Steps, Deadlines Sync & Grounded Case Chat Bot", () => {
     process.env.DATA_DIR = tmpDir;
     process.env.JA_DB_PATH = path.join(tmpDir, "features-test.db");
     prevProvider = process.env.AI_PROVIDER;
-    prevGemini = process.env.GEMINI_API_KEY;
-    prevOpenai = process.env.OPENAI_API_KEY;
     prevAnthropic = process.env.ANTHROPIC_API_KEY;
     process.env.AI_PROVIDER = "deterministic";
-    delete process.env.GEMINI_API_KEY;
-    delete process.env.OPENAI_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
     await resetDbConnectionForTests();
   });
@@ -55,8 +51,6 @@ describe("Next Steps, Deadlines Sync & Grounded Case Chat Bot", () => {
     await resetDbConnectionForTests();
     fs.rmSync(tmpDir, { recursive: true, force: true });
     process.env.AI_PROVIDER = prevProvider;
-    if (prevGemini) process.env.GEMINI_API_KEY = prevGemini;
-    if (prevOpenai) process.env.OPENAI_API_KEY = prevOpenai;
     if (prevAnthropic) process.env.ANTHROPIC_API_KEY = prevAnthropic;
   });
 
@@ -176,20 +170,22 @@ describe("Next Steps, Deadlines Sync & Grounded Case Chat Bot", () => {
     return { matter, clientUser, attorneyUser };
   }
 
-  it("synthesizes client next legal steps tailored to deadlines and cure rules", async () => {
+  it("gives a client only steps the record supports, with no unconfirmed dates", async () => {
     const { matter, clientUser } = await seedMatter();
     await syncDerivedDeadlines(matter, (await getMatterWorkspace(matter.id))!.facts);
     const ws = (await getMatterWorkspaceForUser(matter.id, clientUser))!;
     const steps = resolveClientNextSteps(ws);
 
-    expect(steps.length).toBeGreaterThanOrEqual(4);
-    expect(steps.some((s) => s.dueDate === "2026-06-15")).toBe(true);
-    expect(steps.some((s) => /10-day/i.test(s.title) || /10 days/i.test(s.checklist.join(" ")))).toBe(true);
+    // Nobody has confirmed the reported hearing, so no step is given that date.
+    expect(steps.length).toBeGreaterThan(0);
+    expect(steps.every((s) => !s.dueDate)).toBe(true);
+    // Notice and cure are the firm's to work out, and nothing tells a client to preserve records.
+    expect(JSON.stringify(steps)).not.toMatch(/cure|notice|preserv|overdue/i);
     // Client next steps must not expose internal attorney strategy
     expect(JSON.stringify(steps)).not.toContain("ATTORNEY-ONLY-STRATEGY-THESIS");
   });
 
-  it("syncs intake deadlines and computed cure window dates while preserving user deadlines", async () => {
+  it("lists the reported date, computes no cure date, and asks counsel to confirm what it found", async () => {
     const { matter } = await seedMatter();
     const facts = (await getMatterWorkspace(matter.id))!.facts;
 
@@ -208,15 +204,18 @@ describe("Next Steps, Deadlines Sync & Grounded Case Chat Bot", () => {
 
     const synced = await syncDerivedDeadlines(matter, facts);
     expect(synced.some((d) => d.dueDate === "2026-06-15" && d.source === "intake")).toBe(true);
-    // 2026-05-01 + 10 curePeriodDays = 2026-05-11
-    expect(synced.some((d) => d.dueDate === "2026-05-11" && d.kind === "cure_window")).toBe(true);
+    // Adding ten days to a notice is a legal judgment, so it is asked, not assumed.
+    expect(synced.some((d) => d.dueDate === "2026-05-11")).toBe(false);
+    const review = (await listWorkItems(matter.id)).find((w) => w.kind === "confirm_deadlines")!;
+    expect(review.detail).toContain("10-day cure period");
+    expect(review.detail).toContain("Small Claims Hearing");
     expect(synced.some((d) => d.id === "user-dl-1")).toBe(true);
 
-    // Completing an AI deadline persists across re-sync
-    const cureDl = synced.find((d) => d.kind === "cure_window" && d.dueDate === "2026-05-11")!;
-    await updateDeadline(matter.id, cureDl.id, { completed: true });
+    // Completing a found date persists across re-sync
+    const reported = synced.find((d) => d.source === "intake")!;
+    await updateDeadline(matter.id, reported.id, { completed: true });
     const reSynced = await syncDerivedDeadlines(matter, facts);
-    expect(reSynced.find((d) => d.dueDate === "2026-05-11" && d.kind === "cure_window")?.completed).toBe(true);
+    expect(reSynced.find((d) => d.dueDate === "2026-06-15")?.completed).toBe(true);
 
     expect(await deleteDeadline(matter.id, "user-dl-1")).toBe(true);
     expect((await listDeadlinesByMatter(matter.id)).some((d) => d.id === "user-dl-1")).toBe(false);
@@ -236,7 +235,8 @@ describe("Next Steps, Deadlines Sync & Grounded Case Chat Bot", () => {
     });
 
     expect(deadlineReply.content).toContain("Jun 15, 2026");
-    expect(deadlineReply.content).toContain("May 11, 2026");
+    expect(deadlineReply.content).toContain("Not confirmed yet");
+    expect(deadlineReply.content).not.toContain("May 11, 2026");
     expect(deadlineReply.citations.length).toBeGreaterThan(0);
     expect(deadlineReply.citations[0].documentName).toBe("MSA.pdf");
 
@@ -258,6 +258,7 @@ describe("Next Steps, Deadlines Sync & Grounded Case Chat Bot", () => {
 
   it("sends files into the chat and keeps them with that person's conversation", async () => {
     const { matter, clientUser, attorneyUser } = await seedMatter();
+    await grantMatterAccess(matter.id, attorneyUser.id, "attorney");
     await syncDerivedDeadlines(matter, (await getMatterWorkspace(matter.id))!.facts);
     const ask = async (user: UserAccount, userMessage: string) =>
       generateMatterChatReply({

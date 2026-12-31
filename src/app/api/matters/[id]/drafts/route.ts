@@ -7,8 +7,6 @@ import {
 import {
   addAuditEvent,
   getMatterWorkspaceForUser,
-  isDeliveredToClient,
-  listDraftsByMatter,
   upsertDraft,
 } from "@/lib/domain/db";
 import { openWorkItem } from "@/lib/domain/case-activity";
@@ -78,13 +76,8 @@ export async function GET(
   const guard = await requireMatterAccess(id);
   if (guard.error) return guard.error;
 
-  const all = await listDraftsByMatter(id);
-  const drafts =
-    guard.user.role === "client"
-      ? all.filter((d) => isDeliveredToClient(d, guard.user.id))
-      : all;
-
-  return NextResponse.json({ drafts });
+  const workspace = await getMatterWorkspaceForUser(id, guard.user);
+  return NextResponse.json({ drafts: workspace?.drafts ?? [] });
 }
 
 export async function POST(

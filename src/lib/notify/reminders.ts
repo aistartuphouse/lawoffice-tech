@@ -4,10 +4,10 @@ import { listInbox } from "@/lib/domain/case-activity";
 import { getMatterWorkspaceForUser } from "@/lib/domain/db";
 import { buildGuidance } from "@/lib/assistant/guidance";
 import { getUserById } from "@/lib/auth/auth";
+import { mailReady, sendMail } from "./mail";
 
 /*
- * Reminder emails. Off unless REMINDERS_ENABLED=true and a mail service is set
- * up. The email never says what the question or the case is about.
+ * Reminder emails. Off unless REMINDERS_ENABLED=true and outgoing mail is set up. The email never says what the question or the case is about.
  */
 
 export const REMINDER_SUBJECT = "Steve has a question about your case.";
@@ -24,29 +24,7 @@ export function reminderText(origin: string): string {
 }
 
 export function remindersReady(): boolean {
-  return (
-    process.env.REMINDERS_ENABLED === "true" &&
-    Boolean(process.env.RESEND_API_KEY?.trim() && process.env.REMINDER_FROM_EMAIL?.trim())
-  );
-}
-
-async function send(to: string, origin: string, idempotencyKey: string): Promise<void> {
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${process.env.RESEND_API_KEY!.trim()}`,
-      "Content-Type": "application/json",
-      "Idempotency-Key": idempotencyKey,
-    },
-    body: JSON.stringify({
-      from: process.env.REMINDER_FROM_EMAIL!.trim(),
-      to: [to],
-      subject: REMINDER_SUBJECT,
-      text: reminderText(origin),
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new Error(`Mail service answered ${res.status}`);
+  return mailReady("reminder");
 }
 
 export interface ReminderRun {
@@ -85,13 +63,19 @@ export async function runReminders(origin: string, wantsToSend: boolean): Promis
         if (dryRun) continue;
         const key = `${user.id}:${thread.matterId}:${notice.key}:${notice.signature}`;
         if (!(await claimReminder(key, user.id, thread.matterId))) continue;
-        try {
-          await send(user.email, origin, key);
-          run.sent++;
-        } catch (err) {
+        const result = await sendMail({
+          purpose: "reminder",
+          to: user.email,
+          subject: REMINDER_SUBJECT,
+          text: reminderText(origin),
+          matterId: thread.matterId,
+          userId: user.id,
+          key,
+        });
+        if (result.status === "sent") run.sent++;
+        else {
           run.failed++;
           await releaseReminder(key);
-          console.error("[reminders]", err);
         }
       }
     }

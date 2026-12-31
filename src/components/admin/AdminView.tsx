@@ -2,7 +2,7 @@
 
 import React from "react";
 import { AttorneyCaseQueue } from "@/components/dashboard/AttorneyCaseQueue";
-import type { AdminRoute } from "@/lib/admin/directory";
+import { adminHref, type AdminRoute } from "@/lib/admin/directory";
 import type { MatterQueueItem, UserAccount } from "@/lib/domain/types";
 import { AdminBreadcrumbs } from "./AdminNavigation";
 import { AdminToolsView } from "./AdminToolsView";
@@ -61,6 +61,7 @@ export function AdminView({
             user={currentUser}
             queue={queue.filter((q) => q.matter.ownerUserId === currentUser.id)}
             loading={loadingQueue}
+            caseHref={(matterId) => adminHref({ view: "case", matterId })}
             onStartNewCase={startNewCase}
             onOpenCase={openCase}
             onDeleteCase={onDeleteCase}
@@ -74,7 +75,6 @@ export function AdminView({
         currentUser={currentUser}
         tool={tool}
         queue={queue}
-        loadingQueue={loadingQueue}
         onNavigate={onNavigate}
         onOpenCase={openCase}
         onDeleteCase={onDeleteCase}
@@ -84,6 +84,7 @@ export function AdminView({
 
   return (
     <AdminUserDirectory
+      currentUserId={currentUser.id}
       state={directory}
       onStateChange={onDirectoryChange}
       onNavigate={onNavigate}

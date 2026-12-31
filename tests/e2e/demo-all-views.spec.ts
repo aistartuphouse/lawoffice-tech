@@ -40,6 +40,9 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     };
     await openTool("Security Audit Log");
     await expect(page.getByRole("heading", { name: "Security Audit Log" })).toBeVisible();
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Export logs" }).click();
+    expect((await download).suggestedFilename()).toMatch(/^security-log-\d{4}-\d\d-\d\d\.csv$/);
     for (const name of [
       "Pilot Telemetry",
       "Purchases",
@@ -51,9 +54,7 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
       await expect(page.getByRole("heading", { name }).first()).toBeVisible();
     }
     await openTool("My Workspace");
-    await expect(
-      page.getByRole("heading", { name: "Your clients arrive prepared." })
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My Cases" })).toBeVisible();
 
     // A case opens in the workspace counsel uses
     await openTool("All Cases");
@@ -68,7 +69,13 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
 
     // 2. ATTORNEY VIEW
     await signIn(page, "attorney@demo.local");
-    await expect(page.getByRole("heading", { name: "My Clients" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My Cases" })).toBeVisible();
+    // Once this is there, the page is ready to be used.
+    await expect(page.getByTestId("case-card").first()).toBeVisible();
+    // Long case names fit on a phone.
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1440, height: 960 });
     await page.getByRole("button", { name: /^Messages/ }).click();
     await expect(
       page.getByRole("dialog", { name: "Messages" }).getByRole("button", { name: /Potential conflict/ })
@@ -80,6 +87,7 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     await expect(page).toHaveURL(/\/portal/);
 
     // Client, then their case, then the attorney-only parts of the workspace
+    await page.getByRole("main").getByRole("link", { name: "My Clients" }).click();
     await page.getByRole("link", { name: "Dana Lin" }).click();
     await page
       .getByRole("link", {
@@ -95,7 +103,7 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     // Attorneys have no row of tabs: the rest of the work is under More.
     await expect(page.getByRole("navigation", { name: "Case sections" })).toHaveCount(0);
     const openSection = async (name: string) => {
-      await page.getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("button", { name: "Attorney Tools", exact: true }).click();
       await page.getByRole("menuitem", { name }).click();
     };
     await openSection("Evidence Review");
@@ -103,14 +111,13 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     await page.getByRole("button", { name: "Approved", exact: true }).click();
     await expect(page.locator(".ev-list > li").first()).toBeVisible();
 
-    // The memo is prepared from the record and stays a draft until approved
+    // The memo is prepared from the record, and whoever prepared it can't sign it off alone
     await openSection("Attorney Memo");
     await page.getByRole("button", { name: "Prepare Attorney Memo" }).click();
-    await expect(page.getByText("Draft, not approved")).toBeVisible({ timeout: 20_000 });
+    const steps = page.getByRole("region", { name: "Review steps" });
+    await expect(steps.getByText("You worked on this document, so someone else on the case has to verify it.")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("heading", { name: /Statement of Facts/i })).toBeVisible();
-    await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Approve" }).click();
-    await expect(page.getByText(/^Approved /)).toBeVisible();
+    await expect(steps.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
 
     await openSection("Drafting");
     await expect(page.getByRole("button", { name: /Demand Letter to Redwood/ })).toBeVisible();
@@ -125,6 +132,9 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     const path = page.getByRole("region", { name: "Timeline path" });
     await path.scrollIntoViewIfNeeded();
     const stops = path.getByRole("listitem");
+    // It opens on the first event.
+    await expect(stops.first().getByRole("button")).toHaveAttribute("aria-pressed", "true");
+    await expect(stops.first()).toBeInViewport({ ratio: 0.95 });
 
     // Every event is the same distance from the next.
     const places = await stops.evaluateAll((all) => all.map((el) => (el as HTMLElement).offsetLeft));
@@ -142,6 +152,8 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     const count = await stops.count();
     expect(count).toBeGreaterThan(5);
     for (let i = 0; i < count; i++) {
+      // Playwright may move the page up or down to click. Only the path's own movement counts here.
+      await path.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
       await expect(stops.nth(i)).toBeInViewport({ ratio: 0.95 });
       await stops.nth(i).locator(".jr-node").click();
     }
@@ -160,14 +172,13 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     await rows.first().click();
     await expect(stops.first()).toBeInViewport({ ratio: 0.95 });
 
-    // What is left to do sits above the facts, three at most until it is opened.
-    const todo = page.getByRole("list", { name: /^To do/ });
+    // The client's own tasks sit above the facts, and what the firm does isn't listed.
+    const todo = page.getByRole("list", { name: "Your tasks" });
     const facts = page.getByRole("region", { name: "Key Facts" });
     expect((await todo.boundingBox())!.y).toBeLessThan((await facts.boundingBox())!.y);
-    await expect(todo.getByRole("listitem")).toHaveCount(3);
+    await expect(todo.getByRole("listitem")).toHaveCount(2);
+    await expect(page.getByRole("heading", { name: "Firm responsibilities" })).toHaveCount(0);
     await expect(facts.getByRole("listitem")).toHaveCount(3);
-    await page.getByRole("button", { name: /^Show all \d+$/ }).click();
-    expect(await todo.getByRole("listitem").count()).toBeGreaterThan(3);
 
     // Closing a list leaves its button where it was pressed.
     await page.getByRole("button", { name: /^Show all \d+ facts$/ }).click();

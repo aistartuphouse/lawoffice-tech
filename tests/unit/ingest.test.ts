@@ -15,8 +15,7 @@ describe("Software Intake: Original Preservation, Working Copies & Deduplication
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ja-ingest-"));
     process.env.DATA_DIR = tmpDir;
     process.env.JA_DB_PATH = path.join(tmpDir, "test.db");
-    delete process.env.GEMINI_API_KEY;
-    delete process.env.OPENAI_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.AI_PROVIDER;
     await resetDbConnectionForTests();

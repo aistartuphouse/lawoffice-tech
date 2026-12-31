@@ -6,6 +6,8 @@ Runs out of the box in **zero-key local mode** (local SQLite via `node:sqlite`, 
 
 Every extracted fact, timeline entry, dispute element, and figure is linked directly back to its original uploaded file and page, with immutable local evidence preservation and matter-scoped access control.
 
+**[Documentation](docs/README.md)**: architecture, permissions, review steps, operations, payments and court records research.
+
 ---
 
 ## Core Capabilities
@@ -14,14 +16,15 @@ Every extracted fact, timeline entry, dispute element, and figure is linked dire
   - Public 10-step guided case intake funnel (`src/components/start/StartIntakeFunnel.tsx`) and authenticated workspace intake wizard (`src/components/intake/IntakeWizard.tsx`) supporting single files and full folder trees (preserving `relativePath`).
   - SHA-256 content hashing and duplicate detection per matter (`src/lib/pipeline/ingest.ts`).
   - Untouched original files are archived locally under `DATA_DIR/originals/<matterId>/`, while AI processing reads isolated working copies in `DATA_DIR/working/<matterId>/`.
-- **Multi-Provider AI Document Pipeline**
-  - Uses **Claude** (`@anthropic-ai/sdk`, `src/lib/ai/claude.ts`). **Google Gemini** (`@google/genai`) and **OpenAI** (`openai`) also work, as does zero-key **deterministic** mode (`AI_PROVIDER=auto` in `src/lib/domain/runtime-config.ts`).
+- **Claude Document Pipeline**
+  - Uses **Claude** (`@anthropic-ai/sdk`, `src/lib/ai/claude.ts`), **Gemini** for local testing (`src/lib/ai/gemini.ts`), or zero-key **deterministic** mode (`AI_PROVIDER=auto` in `src/lib/domain/runtime-config.ts`).
+  - Holds every date, title, quotation, amount and deadline against the files each time a case is read (`src/lib/evidence/`). Unsupported wording is withheld and listed for counsel.
   - Handles PDFs, images, `.docx`, `.eml`, `.csv`, and plain-text documents (`src/lib/pipeline/extractor.ts`).
   - Runs bounded-concurrency, retry-aware extraction (`src/lib/pipeline/ai-throttle.ts`), builds dispute elements, flags contradictions, generates client clarification questions, assesses client role (`src/lib/pipeline/client-role.ts`) and opposing party details (`src/lib/pipeline/opposing-party.ts`), and recommends client next steps (`src/lib/pipeline/client-steps.ts`).
   - Preserves prior attorney review decisions across re-analysis runs (`src/lib/pipeline/rerun-safety.ts`).
 - **One case page for clients and attorneys** (`src/components/workspace/`)
   - Clients see a summary, an evidence-based strength measure, key facts with sources, a file index, a document viewer and one timeline of events, tasks and deadlines.
-  - Attorneys also get review requests, an Attorney Memo, Evidence Review and Drafting. Clients see a document only after an attorney approves it (`isDeliveredToClient` in `src/lib/domain/db.ts`).
+  - Attorneys also get review requests, an Attorney Memo, Evidence Review and Drafting. Someone other than the author verifies a draft, then an attorney approves it. Clients see it only after that (`isDeliveredToClient` in `src/lib/domain/db.ts`).
   - Attorney strategy, internal notes and unapproved drafts are removed on the server before a client's page is built (`getMatterWorkspaceForUser`).
 - **Steve, the assistant** (`src/components/steve/`, `src/lib/assistant/`)
   - Answers from the open case with sources, asks clients one question at a time, and raises deadlines and requests as standard, important or urgent notices.
@@ -32,7 +35,7 @@ Every extracted fact, timeline entry, dispute element, and figure is linked dire
   - Generates downloadable **Intake Packet** (`?type=intake`) and **Courtroom / Small-Claims Binder** (`?type=binder`) PDFs (`src/lib/export/court-packets.ts`, `src/app/api/matters/[id]/export/route.ts`).
 - **Local Authentication, Matter Isolation & Admin Oversight**
   - Salted `scrypt` password hashing, SHA-256 hashed HTTP-only session cookies, per-IP rate limiting (`auth_rate_limits`), temporary account lockouts after repeated failed logins, and security audit logging (`src/lib/auth/auth.ts`, `src/lib/auth/api-guard.ts`).
-  - Public self-registration (`/api/auth/register`) creates `client` accounts only. An initial admin account can be bootstrapped once via `ADMIN_BOOTSTRAP_*` environment variables, and admins manage user accounts, roles, matter access, security logs, and pilot telemetry in `src/components/admin/` (`/api/admin/users`, `/api/admin/access`). Non-production demo accounts can also be seeded when `ENABLE_DEMO_USERS=true`.
+  - Public self-registration (`/api/auth/register`) creates `client` accounts only. An initial admin account can be bootstrapped once via `ADMIN_BOOTSTRAP_*` environment variables, the firm's owner manages people who work here, and admins manage client accounts, case assignments, security logs, and pilot telemetry in `src/components/admin/` (`/api/admin/users`, `/api/admin/access`). Non-production demo accounts can also be seeded when `ENABLE_DEMO_USERS=true`.
 
 ---
 
@@ -42,7 +45,7 @@ Every extracted fact, timeline entry, dispute element, and figure is linked dire
 - **Styling:** Tailwind CSS v4, Lucide icons (`lucide-react`)
 - **Database:** Local SQLite fallback via Node.js built-in `node:sqlite` (`DatabaseSync`) by default; PostgreSQL (`pg` via `DATABASE_URL`) planned for **Google Cloud SQL** later. *(Current SQL files under `supabase/migrations/` are pure standard PostgreSQL DDL with no Supabase-specific dependencies.)*
 - **Document & PDF Processing:** `pdfjs-dist`, `pdf-lib`, `mammoth`
-- **AI SDKs:** `@google/genai`, `openai`, `@anthropic-ai/sdk`
+- **AI SDK:** `@anthropic-ai/sdk`
 - **Testing:** Vitest (unit tests), Playwright (end-to-end tests)
 
 ---
@@ -97,7 +100,7 @@ Every extracted fact, timeline entry, dispute element, and figure is linked dire
    ```
    *(In PowerShell, `Copy-Item .env.example .env.local` also works.)*
 
-   Out of the box, the app runs without any AI API keys in deterministic mode. To enable live AI scanning and analysis, set `ANTHROPIC_API_KEY` for Claude (or `GEMINI_API_KEY` or `OPENAI_API_KEY`). To bootstrap an initial administrator account on first launch, set `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` (at least 12 characters).
+   Out of the box, the app runs without any AI API keys in deterministic mode. To enable live AI scanning and analysis, set `ANTHROPIC_API_KEY`. Check it with `node scripts/check-ai-access.mjs`. To bootstrap an initial administrator account on first launch, set `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` (at least 12 characters).
 
 3. **Start the development server:**
    ```bash
@@ -126,17 +129,13 @@ All configuration is read on the server (see `.env.example`, `src/lib/domain/run
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `AI_PROVIDER` | `auto` | Provider selection: `auto` \| `anthropic` \| `gemini` \| `openai` \| `deterministic`. `auto`, or a provider without a key, uses the first one with a key in that order |
-| `GEMINI_API_KEY` | — | Google Gemini API key |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID |
-| `GEMINI_THINKING_LEVEL` | `medium` | `minimal` \| `low` \| `medium` \| `high` |
-| `OPENAI_API_KEY` | — | OpenAI API key |
-| `OPENAI_MODEL` | `gpt-4.1-mini` | OpenAI model ID |
-| `OPENAI_BASE_URL` | — | Optional custom OpenAI-compatible API base URL |
-| `OPENAI_REASONING_EFFORT` | — | Reasoning effort for reasoning models (`none` \| `minimal` \| `low` \| `medium` \| `high` \| `xhigh` \| `max`) |
+| `AI_PROVIDER` | `auto` | Provider selection: `auto` \| `anthropic` \| `gemini` \| `deterministic`. `auto` uses Claude when it has a key. `gemini` is for testing and works only under `npm run dev` |
 | `ANTHROPIC_API_KEY` | — | Anthropic API key |
 | `ANTHROPIC_MODEL` | `claude-opus-5-6` | Claude model ID. `claude-opus-5-6` needs 30-day data retention on the Anthropic account; `claude-opus-5-5` does not |
 | `ANTHROPIC_EFFORT` | `medium` | `low` \| `medium` \| `high` \| `xhigh` \| `max` |
+| `GEMINI_API_KEY` | — | Google key, for testing with made-up files |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | Gemini model ID |
+| `GEMINI_THINKING_LEVEL` | — | `low` \| `medium` \| `high`; some models also take `minimal` or `xhigh` |
 | `COURTLISTENER_API_TOKEN` | — | Lets Steve search published court opinions for attorneys and administrators (`src/lib/legal/courtlistener.ts`) |
 | `AI_MAX_CONCURRENT_REQUESTS` | `5` | Max concurrent AI scan requests across uploads |
 | `AI_MIN_REQUEST_INTERVAL_MS` | `0` | Optional minimum delay between request starts |
@@ -169,8 +168,11 @@ All configuration is read on the server (see `.env.example`, `src/lib/domain/run
 | `STRIPE_SECRET_KEY` | — | Stripe key. Without it, choosing a plan sends a request to the team and charges nothing |
 | `STRIPE_WEBHOOK_SECRET` | — | Checks that updates sent to `/api/billing/webhook` come from Stripe |
 | `STRIPE_ALLOW_LIVE` | `false` | Live keys are refused until this is `true` |
+| `STRIPE_EXPECTED_ACCOUNT` | — | The Stripe account you mean to use. Checked by `scripts/check-stripe.mjs` |
+| `OUTBOUND_MAIL_ENABLED` | `false` | Allows contact form copies and notes to a case team |
 | `REMINDERS_ENABLED` | `false` | Allows reminder emails, for people who turned them on in Account Settings |
-| `RESEND_API_KEY` / `REMINDER_FROM_EMAIL` | — | Mail service key and sender for reminders |
+| `RESEND_API_KEY` / `MAIL_FROM` | — | Mail service key and sender. `REMINDER_FROM_EMAIL` is still read |
+| `LIKELIHOOD_VALIDATED_METHOD` | — | Lets an attorney's reviewed assessment replace Steve's estimate. Leave empty until the firm has tested that method on past results |
 | `CRON_SECRET` | — | Bearer token the reminder job must send |
 
 ### Super administrators
@@ -203,9 +205,9 @@ data/
 | `npm run dev` | Start Next.js development server |
 | `npm run build` | Build production bundle (`next build`) |
 | `npm run start` | Start production server (`next start`) |
-| `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit`) |
+| `npm run typecheck` | Run TypeScript type checking (`tsc`, without a saved cache) |
 | `npm test` | Run Vitest unit test suite (`vitest run`) |
-| `npm run test:e2e` | Run Playwright end-to-end tests (`playwright test`) against a built app (`npm run build` first) and local mock AI server |
+| `npm run test:e2e` | Run Playwright end-to-end tests (`playwright test`) against a built app (`npm run build` first) and local mock AI server. Set `E2E_BROWSER=msedge` to use Edge |
 
 ---
 
@@ -229,7 +231,7 @@ src/
 │   ├── AppShell.tsx           # authenticated workspace shell & mode switcher
 │   ├── admin/                 # admin oversight, user management, security & telemetry views
 │   ├── auth/                  # sign-in & client registration UI
-│   ├── dashboard/             # case queue & triage dashboard
+│   ├── dashboard/             # case folders, clients & search
 │   ├── client/                # case summary, facts, timeline, viewer
 │   ├── counsel/               # memo, evidence review, drafts, review requests
 │   ├── intake/                # file/folder upload & intake wizard
@@ -252,5 +254,5 @@ src/
     └── errors.ts              # shared user-facing error helpers
 tests/
 ├── unit/                      # Vitest unit & integration tests
-└── e2e/                       # Playwright workflow specs & mock OpenAI server setup
+└── e2e/                       # Playwright workflow specs & mock Claude server setup
 ```

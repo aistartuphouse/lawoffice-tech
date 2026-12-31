@@ -8,6 +8,7 @@ import {
   insertClarificationQuestion,
   updateFactVerification,
 } from "@/lib/domain/db";
+import { readEventDate } from "@/lib/domain/timeline-input";
 import { isVerificationStatus } from "@/lib/domain/validation";
 
 export async function PATCH(
@@ -30,8 +31,17 @@ export async function PATCH(
     );
   }
 
+  const date = body.eventDate === undefined ? undefined : readEventDate(body.eventDate);
+  if (date === null) {
+    return NextResponse.json(
+      { error: "Enter one date, such as 2004, March 2004 or March 5, 2004." },
+      { status: 400 }
+    );
+  }
+
   const updated = await updateFactVerification(id, factId, {
     verificationStatus,
+    eventDate: date && (date.eventDate ?? null),
     summary: body.summary !== undefined ? String(body.summary) : undefined,
     attorneyNote:
       body.attorneyNote !== undefined ? String(body.attorneyNote) : undefined,
@@ -69,9 +79,9 @@ export async function PATCH(
     id,
     "attorney",
     `FACT_${verificationStatus.toUpperCase()}`,
-    `Fact "${updated.title}" marked ${verificationStatus}${
-      updated.attorneyNote ? ` Note: ${updated.attorneyNote}` : ""
-    }.`
+    `${guard.user.fullName} marked "${updated.title}" ${verificationStatus}${
+      date ? `, dated ${updated.eventDate ?? "unknown"}` : ""
+    }${updated.attorneyNote ? ` Note: ${updated.attorneyNote}` : ""}.`
   );
 
   const workspace = await getMatterWorkspaceForUser(id, guard.user);

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { PLANS, PRICING_NOTE, formatPlanPrice } from "@/lib/billing/plans";
+import { ENGAGEMENT_NOTE, PLANS, PRICING_NOTE, SELF_HELP, formatPlanPrice } from "@/lib/billing/plans";
 import { BrandMark } from "@/components/ui/PortalPrimitives";
 import "./marketing.css";
 
@@ -322,10 +322,10 @@ export function MarketingLanding({
             </div>
           </div>
           <div className="stat-cell reveal">
-            <div className="stat-num">{PLANS.length} levels</div>
+            <div className="stat-num">{PLANS.length + 1} levels</div>
             <div className="stat-lab">
-              Of attorney help, from guided review to full representation
-              where available
+              Of help, from AI self-help to attorney representation where
+              available
             </div>
           </div>
         </div>
@@ -949,13 +949,28 @@ export function MarketingLanding({
           </h2>
 
           <div className="price-grid">
+            <div className="price-card reveal">
+              <p className="desc">Level {SELF_HELP.level}</p>
+              <h3>{SELF_HELP.name}</h3>
+              <div className="price-amount">{SELF_HELP.price}</div>
+              <p className="desc">{SELF_HELP.note}</p>
+              <ul className="price-list">
+                {SELF_HELP.included.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+              <Link className="btn btn-ghost" href="/start">
+                Start your case
+              </Link>
+            </div>
             {PLANS.map((plan) => (
               <div
                 key={plan.id}
-                className={`price-card reveal${plan.id === "representation" ? " hot" : ""}${
-                  plan.id === "premier" ? " gold" : ""
+                className={`price-card reveal${plan.id === "attorney_assistance" ? " hot" : ""}${
+                  plan.id === "full_representation" ? " gold" : ""
                 }`}
               >
+                <p className="desc">Level {plan.level}</p>
                 <h3>{plan.name}</h3>
                 <div className="price-amount">{formatPlanPrice(plan)}</div>
                 <p className="desc">{plan.summary}</p>
@@ -965,15 +980,18 @@ export function MarketingLanding({
                   ))}
                 </ul>
                 <Link
-                  className={`btn ${plan.id === "representation" ? "btn-primary" : "btn-ghost"}`}
+                  className={`btn ${plan.id === "attorney_assistance" ? "btn-primary" : "btn-ghost"}`}
                   href={`/portal?hire=${plan.id}`}
                 >
-                  Hire an Attorney
+                  {plan.attorney ? "Hire an Attorney" : "Choose this plan"}
                 </Link>
+                {plan.notIncluded && <p className="desc">{plan.notIncluded}</p>}
               </div>
             ))}
           </div>
-          <p className="price-fine reveal">{PRICING_NOTE}</p>
+          <p className="price-fine reveal">
+            {PRICING_NOTE} {ENGAGEMENT_NOTE}
+          </p>
         </div>
       </section>
 

@@ -2,20 +2,23 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, RefreshCw } from "lucide-react";
 import { AdminToolsMenu } from "@/components/admin/AdminNavigation";
 import { emptyCaseList, type UserCaseListState } from "@/components/admin/AdminUserCaseList";
 import { EMPTY_DIRECTORY, type UserDirectoryState } from "@/components/admin/AdminUserDirectory";
 import { AdminView } from "@/components/admin/AdminView";
+import { DeskView } from "@/components/admin/DeskView";
 import { CaseDetailsDialog } from "@/components/client/CaseDetailsDialog";
 import { HireAttorneyDialog } from "@/components/client/HireAttorneyDialog";
+import { dutyOf, isDeskStaff } from "@/lib/auth/duties";
 import { getPlan, type PlanId } from "@/lib/billing/plans";
 import type { DirectoryState } from "@/components/dashboard/AttorneyClientDirectory";
 import { AttorneyDashboardView } from "@/components/dashboard/AttorneyDashboardView";
-import { ClientDashboardView } from "@/components/dashboard/ClientDashboardView";
+import { CaseDashboardView, EMPTY_CASE_SEARCH } from "@/components/dashboard/CaseDashboardView";
 import { IntakeWizard } from "@/components/intake/IntakeWizard";
-import { MessagesPanel, useInbox } from "@/components/messages/MessagesPanel";
+import { MessagesPanel, useCaseNotices, useInbox } from "@/components/messages/MessagesPanel";
 import { SettingsDialog, type SettingsMessage } from "@/components/settings/SettingsDialog";
+import { PortalLink } from "@/components/dashboard/RouteLink";
 import { PortalHeader } from "@/components/shell/PortalHeader";
 import { SteveWidget } from "@/components/steve/SteveWidget";
 import { BalanceLoader } from "@/components/ui/Brand";
@@ -23,7 +26,7 @@ import { AttorneyWorkspace } from "@/components/workspace/AttorneyWorkspace";
 import { ClientWorkspace } from "@/components/workspace/ClientWorkspace";
 import { ADMIN_TOOLS, adminHref, parseAdminRoute, type AdminRoute } from "@/lib/admin/directory";
 import type { SteveNotice } from "@/lib/assistant/guidance";
-import { buildCaseAlerts, buildClientAlerts, buildShareAlerts } from "@/lib/attorney/alerts";
+import { buildCaseAlerts, buildClientAlerts, buildShareAlerts, isNewAlert, withNotices, type CaseAlert } from "@/lib/attorney/alerts";
 import {
   attorneyHref,
   buildClientDirectory,
@@ -32,6 +35,8 @@ import {
   type AttorneyRoute,
 } from "@/lib/attorney/practice";
 import type { CaseCommand, NewCaseCommand } from "@/lib/client/case-command";
+import { formatUpdated } from "@/lib/client/case-overview";
+import { endSentence } from "@/lib/domain/sentence";
 import type {
   MatterQueueItem,
   MatterWorkspace,
@@ -51,6 +56,8 @@ export function AppShell({ user }: AppShellProps) {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<UserAccount>(user);
   const isClient = currentUser.role === "client";
+  /** Support and billing staff help clients without opening cases. */
+  const atDesk = isDeskStaff(currentUser);
   const isAttorneyTheme = currentUser.role === "attorney" || currentUser.role === "staff";
 
   const searchParams = useSearchParams();
@@ -79,30 +86,36 @@ export function AppShell({ user }: AppShellProps) {
   const [userDirectory, setUserDirectory] = useState<UserDirectoryState>(EMPTY_DIRECTORY);
   const [userCaseList, setUserCaseList] = useState<UserCaseListState>();
   const [directory, setDirectory] = useState<DirectoryState>({ query: "", page: 1, scrollY: 0 });
+  const [caseList, setCaseList] = useState(EMPTY_CASE_SEARCH);
   /** The list the open case was reached from. */
   const [caseFrom, setCaseFrom] = useState<string>();
 
   const [connectionMessage, setConnectionMessage] = useState<SettingsMessage>();
 
   const { inbox, failed: inboxFailed, reload: reloadInbox } = useInbox();
-  const alerts = useMemo(
-    () => [
-      ...buildShareAlerts(inbox?.shareRequests ?? []),
-      ...(isClient ? buildClientAlerts(queue) : isAttorneyTheme ? buildCaseAlerts(queue) : []),
-    ],
-    [isClient, isAttorneyTheme, queue, inbox?.shareRequests]
-  );
-  const seenAlerts = currentUser.preferences?.seenAlerts;
-  const newAlerts = alerts.filter((a) => !seenAlerts?.includes(a.id)).length;
   const [messagesOpen, setMessagesOpen] = useState(false);
+  // Looked up on the dashboard and each time Messages opens, not on every case.
+  const waiting = useCaseNotices(isAttorneyTheme && !atDesk && (mode === "dashboard" || messagesOpen));
+  const alerts = useMemo(() => {
+    const shared = buildShareAlerts(inbox?.shareRequests ?? []);
+    if (isClient) return [...shared, ...buildClientAlerts(queue)];
+    return isAttorneyTheme ? withNotices([...shared, ...buildCaseAlerts(queue)], waiting.notices) : shared;
+  }, [isClient, isAttorneyTheme, queue, inbox?.shareRequests, waiting.notices]);
+  const alertsNote = waiting.failed
+    ? "Reviews and red flags couldn't be loaded. Open a case to see them."
+    : waiting.notChecked > 0
+      ? `Reviews and red flags cover your 25 most recent cases. Open the other ${waiting.notChecked} to see theirs.`
+      : undefined;
+  const seenAlerts = currentUser.preferences?.seenAlerts;
+  const newAlerts = alerts.filter((a) => isNewAlert(a, seenAlerts)).length;
   const [hiring, setHiring] = useState<PlanId | true | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [command, setCommand] = useState<CaseCommand | null>(null);
   /** What to show once the case it belongs to has loaded. */
-  const pending = useRef<{ matterId: string; command: NewCaseCommand | "ask" } | null>(null);
+  const pending = useRef<{ matterId: string; command: NewCaseCommand | "ask"; question?: string } | null>(null);
   const commandId = useRef(0);
   /** Everything still open on this person's cases, as Steve last heard it. */
-  const [steveRequest, setSteveRequest] = useState<{ refId?: string } | null>(null);
+  const [steveRequest, setSteveRequest] = useState<{ refId?: string; ask?: string } | null>(null);
 
   const saveUserPreferences = useCallback(async (patch: Partial<UserPreferences>) => {
     setCurrentUser((prev) => ({ ...prev, preferences: { ...(prev.preferences || {}), ...patch } }));
@@ -164,14 +177,22 @@ export function AppShell({ user }: AppShellProps) {
   const openMatter = (id: string) => navigate({ view: "case", matterId: id });
 
   /** Asks a case to show something, opening the case first if needed. */
-  function runInCase(matterId: string, next: NewCaseCommand | "ask") {
+  function runInCase(matterId: string, next: NewCaseCommand | "ask", question?: string) {
     if (workspace?.matter.id === matterId && openCaseId === matterId) {
-      if (next === "ask") setSteveRequest({});
+      if (next === "ask") setSteveRequest({ refId: question });
       else setCommand({ ...next, id: ++commandId.current } as CaseCommand);
       return;
     }
-    pending.current = { matterId, command: next };
+    pending.current = { matterId, command: next, question };
     openMatter(matterId);
+  }
+
+  function openAlert({ matterId, opens, notice: found }: CaseAlert) {
+    setMessagesOpen(false);
+    if (found) followNotice(found);
+    else if (opens === "questions") runInCase(matterId, "ask");
+    else if (opens === "sharing") runInCase(matterId, { kind: "sharing" });
+    else openMatter(matterId);
   }
 
   function followNotice(n: SteveNotice) {
@@ -179,7 +200,7 @@ export function AppShell({ user }: AppShellProps) {
     if (target === "messages") {
       if (n.matterId !== openCaseId) openMatter(n.matterId);
       setMessagesOpen(true);
-    } else if (target === "question") runInCase(n.matterId, "ask");
+    } else if (target === "question") runInCase(n.matterId, "ask", refId);
     else if (target === "review") runInCase(n.matterId, { kind: "review", refId });
     // A file picker can only follow a click directly, so another case opens on the request.
     else if (target === "upload" && n.matterId === openCaseId) {
@@ -300,7 +321,7 @@ export function AppShell({ user }: AppShellProps) {
       const next = pending.current;
       pending.current = null;
       if (!loaded || next?.matterId !== openCaseId) return;
-      if (next.command === "ask") setSteveRequest({});
+      if (next.command === "ask") setSteveRequest({ refId: next.question });
       else setCommand({ ...next.command, id: ++commandId.current } as CaseCommand);
     });
     return () => {
@@ -311,8 +332,8 @@ export function AppShell({ user }: AppShellProps) {
   // Administrators reach people through the directory, which loads its own
   // pages. The list of every case is only fetched for the screens that show it.
   const needsQueue =
-    !adminRoute ||
-    (adminRoute.view === "tool" && ["cases", "mine", "telemetry"].includes(adminRoute.tool));
+    (!adminRoute && !atDesk) ||
+    (adminRoute?.view === "tool" && ["cases", "mine", "telemetry"].includes(adminRoute.tool));
   useEffect(() => {
     if (needsQueue) void refreshQueue();
   }, [needsQueue, refreshQueue]);
@@ -398,7 +419,11 @@ export function AppShell({ user }: AppShellProps) {
 
   const dashboardName = adminRoute
     ? "Admin Dashboard"
-    : isAttorneyTheme
+    : atDesk
+      ? dutyOf(currentUser) === "billing"
+        ? "Billing"
+        : "Client Support"
+      : isAttorneyTheme
       ? "Attorney Dashboard"
       : "Client Dashboard";
   const home = { href: "/portal", go: () => go("/portal") };
@@ -433,10 +458,16 @@ export function AppShell({ user }: AppShellProps) {
     );
     return {
       href: attorneyHref(to),
-      label: to.view === "client" ? "Client's cases" : "My Clients",
+      label: to.view === "client" ? "Client's cases" : "My Cases",
     };
   })();
-  const backLink = { ...back, go: () => go(back.href) };
+  const goBack = () => go(back.href);
+  const backLink = (
+    <PortalLink href={back.href} onFollow={goBack} className="sh-back">
+      <ArrowLeft aria-hidden="true" />
+      {back.label}
+    </PortalLink>
+  );
 
   const newCaseHref = adminRoute
     ? adminHref({ view: "new", userId: adminRoute.view === "user" ? adminRoute.userId : undefined })
@@ -457,21 +488,23 @@ export function AppShell({ user }: AppShellProps) {
       return isClient ? (
         <ClientWorkspace
           workspace={openCase}
+          back={backLink}
           currentUserId={currentUser.id}
           onWorkspaceUpdated={handleWorkspaceUpdated}
           command={command}
-          onAskSteve={(refId) => setSteveRequest({ refId })}
+          onAskSteve={(refId, ask) => setSteveRequest({ refId, ask })}
           preferences={prefs}
           onUpdatePreferences={saveUserPreferences}
         />
       ) : (
         <AttorneyWorkspace
           workspace={openCase}
+          back={backLink}
           userRole={currentUser.role}
           currentUserId={currentUser.id}
           onWorkspaceUpdated={handleWorkspaceUpdated}
           command={command}
-          onAskSteve={(refId) => setSteveRequest({ refId })}
+          onAskSteve={(refId, ask) => setSteveRequest({ refId, ask })}
           onSharingChanged={() => void reloadInbox()}
           preferences={prefs}
           onUpdatePreferences={saveUserPreferences}
@@ -488,7 +521,7 @@ export function AppShell({ user }: AppShellProps) {
         <div className="at-state" role="alert">
           <h1>Case unavailable</h1>
           <p>This case may have been removed, or you may not have access to it.</p>
-          <button type="button" onClick={backLink.go} className="lot-btn lot-btn-primary at-btn">
+          <button type="button" onClick={goBack} className="lot-btn lot-btn-primary at-btn">
             Back to {back.label}
           </button>
         </div>
@@ -519,7 +552,7 @@ export function AppShell({ user }: AppShellProps) {
           mode === "case"
             ? {
                 title: openCase?.matter.title ?? "Case",
-                back: backLink,
+                updated: openCase && isClient ? formatUpdated(openCase.matter.updatedAt) : undefined,
                 onRename: openCase ? () => setRenaming(true) : undefined,
               }
             : undefined
@@ -527,13 +560,16 @@ export function AppShell({ user }: AppShellProps) {
         unread={(inbox?.unread ?? 0) + newAlerts}
         onOpenMessages={() => setMessagesOpen(true)}
         newCase={
-          mode === "case" || mode === "intake"
+          mode === "case" || mode === "intake" || atDesk
             ? undefined
             : { href: newCaseHref, go: () => go(newCaseHref) }
         }
         extra={
           adminRoute && mode !== "case" ? (
-            <AdminToolsMenu current={adminRoute} onNavigate={navigateAdmin} />
+            <AdminToolsMenu
+              current={adminRoute}
+              isOwner={Boolean(currentUser.isSuperAdmin)}
+              onNavigate={navigateAdmin} />
           ) : undefined
         }
         onOpenAccount={openSettings}
@@ -596,7 +632,7 @@ export function AppShell({ user }: AppShellProps) {
 
           {mode === "dashboard" &&
             (isClient ? (
-              <ClientDashboardView
+              <CaseDashboardView
                 user={currentUser}
                 queue={queue}
                 loading={loadingQueue}
@@ -605,6 +641,8 @@ export function AppShell({ user }: AppShellProps) {
                 onDeleteCase={handleDeleteCase}
                 onUpdatePreferences={saveUserPreferences}
               />
+            ) : atDesk ? (
+              <DeskView user={currentUser} />
             ) : (
               <AttorneyDashboardView
                 user={currentUser}
@@ -612,11 +650,14 @@ export function AppShell({ user }: AppShellProps) {
                 queue={queue}
                 loading={loadingQueue}
                 loadFailed={Boolean(shellError)}
+                search={caseList}
+                onSearch={setCaseList}
                 directory={directory}
                 onDirectoryChange={setDirectory}
                 onNavigate={navigate}
                 onDeleteCase={handleDeleteCase}
                 onSharingChanged={() => void refreshQueue()}
+                onUpdatePreferences={saveUserPreferences}
               />
             ))}
 
@@ -663,7 +704,7 @@ export function AppShell({ user }: AppShellProps) {
                     matterId: newId,
                     text: created.linkedClient
                       ? `Case created and added to ${created.linkedClient.fullName}'s cases.`
-                      : `Case created for ${created.clientName}. It has no client account yet. An alert in Messages will remind you to share it with them.`,
+                      : `Case created for ${endSentence(created.clientName)} It has no client account yet. An alert in Messages will remind you to share it with them.`,
                   });
                 }
               }}
@@ -672,7 +713,7 @@ export function AppShell({ user }: AppShellProps) {
         </div>
       </main>
 
-      <SteveWidget
+      {!atDesk && <SteveWidget
         role={currentUser.role}
         openCase={
           openCase
@@ -692,11 +733,15 @@ export function AppShell({ user }: AppShellProps) {
         onInspectAnchor={(anchor) => openCaseId && runInCase(openCaseId, { kind: "evidence", anchor })}
         onOpenFile={(docId) => openCaseId && runInCase(openCaseId, { kind: "document", docId })}
         onUpload={(refId) => openCaseId && runInCase(openCaseId, { kind: "upload", refId })}
+        onOpenPart={(part) => {
+          if (part === "details") setRenaming(true);
+          else if (openCaseId) runInCase(openCaseId, part);
+        }}
         onHireAttorney={isClient ? () => setHiring(true) : undefined}
         onOpenMessages={() => setMessagesOpen(true)}
         onFollowLink={go}
         onWorkspaceUpdated={handleWorkspaceUpdated}
-      />
+      />}
 
       {settingsOpen && (
         <SettingsDialog
@@ -712,6 +757,7 @@ export function AppShell({ user }: AppShellProps) {
           user={currentUser}
           alerts={alerts}
           seenAlerts={seenAlerts}
+          alertsNote={alertsNote}
           onAlertsSeen={() => {
             // Only what is still true is remembered, so the list never grows old.
             if (newAlerts > 0) void saveUserPreferences({ seenAlerts: alerts.map((a) => a.id) });
@@ -720,12 +766,7 @@ export function AppShell({ user }: AppShellProps) {
             setMessagesOpen(false);
             openMatter(matterId);
           }}
-          onOpenAlert={({ matterId, opens }) => {
-            setMessagesOpen(false);
-            if (opens === "questions") runInCase(matterId, "ask");
-            else if (opens === "sharing") runInCase(matterId, { kind: "sharing" });
-            else openMatter(matterId);
-          }}
+          onOpenAlert={openAlert}
           inbox={inbox}
           inboxFailed={inboxFailed}
           onInboxChanged={reloadInbox}

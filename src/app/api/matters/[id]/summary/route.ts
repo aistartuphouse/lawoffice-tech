@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { logAdminCrossAccess, requireMatterAccess } from "@/lib/auth/api-guard";
 import { getMatterWorkspaceForUser } from "@/lib/domain/db";
 import { publicErrorMessage } from "@/lib/errors";
+import { caseArtifact } from "@/lib/export/artifacts";
 import { buildSummaryPdf } from "@/lib/export/summary-pdf";
 
-/** The case summary PDF, always built from what is on file now. */
+/** The case summary PDF. Kept until the case changes, then made again. */
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   const guard = await requireMatterAccess(id);
@@ -12,10 +13,14 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
   const workspace = await getMatterWorkspaceForUser(id, guard.user);
   if (!workspace) return NextResponse.json({ error: "Case not found." }, { status: 404 });
   try {
-    const bytes = await buildSummaryPdf(
-      workspace,
-      guard.user.role === "client" ? "client" : "counsel"
-    );
+    const audience = guard.user.role === "client" ? "client" : "counsel";
+    const { bytes, state } = await caseArtifact({
+      ws: workspace,
+      kind: "summary_pdf",
+      audience,
+      contentType: "application/pdf",
+      make: async () => ({ bytes: await buildSummaryPdf(workspace, audience), keep: true }),
+    });
     await logAdminCrossAccess({
       user: guard.user,
       matter: guard.matter,
@@ -25,11 +30,12 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     });
     const inline = new URL(req.url).searchParams.get("inline") === "1";
     const name = `${guard.matter.title.replace(/[^\w\d-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "Case"}_Summary.pdf`;
-    return new NextResponse(Buffer.from(bytes), {
+    return new NextResponse(new Uint8Array(bytes), {
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${name}"`,
         "Cache-Control": "no-store",
+        "X-Case-Summary": state,
         "X-Content-Type-Options": "nosniff",
       },
     });

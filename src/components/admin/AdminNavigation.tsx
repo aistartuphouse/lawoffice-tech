@@ -5,6 +5,7 @@ import {
   Activity,
   ArrowLeft,
   Briefcase,
+  Building2,
   ChevronDown,
   ChevronRight,
   CreditCard,
@@ -47,6 +48,7 @@ export function AdminLink({ route, onNavigate, ...rest }: AdminLinkProps) {
 /* ---------- Tools menu ---------- */
 
 const TOOL_ICON: Record<AdminTool, LucideIcon> = {
+  executive: Building2,
   cases: FolderOpen,
   mine: Briefcase,
   security: ShieldCheck,
@@ -61,9 +63,12 @@ const TOOL_GROUPS = [...new Set(ADMIN_TOOLS.map((t) => t.group))];
 
 export function AdminToolsMenu({
   current,
+  isOwner,
   onNavigate,
 }: {
   current?: AdminRoute;
+  /** Super administrators also manage the people who work here. */
+  isOwner: boolean;
   onNavigate: (route: AdminRoute) => void;
 }) {
   const { open, setOpen, rootRef, triggerRef, onMenuKeyDown } =
@@ -114,7 +119,7 @@ export function AdminToolsMenu({
         >
           <Leaves like="menu" />
           {item({ view: "directory" }, "Admin Dashboard", Users)}
-          {TOOL_GROUPS.map((group) => (
+          {TOOL_GROUPS.filter((g) => isOwner || g !== "Executive").map((group) => (
             <div key={group} role="group" aria-label={group}>
               <p className="ad-menu-group" aria-hidden="true">
                 {group}

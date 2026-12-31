@@ -285,8 +285,6 @@ export function StartIntakeFunnel({ initialUser }: StartIntakeFunnelProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           intakeFor: "self",
-          clientName: activeUser.organization || activeUser.fullName,
-          clientEmail: activeUser.email,
           opposingParty: opposingParty.trim() || undefined,
           jurisdiction: stateVal || "To be determined",
           disputeType: issue || "Contract or business dispute",

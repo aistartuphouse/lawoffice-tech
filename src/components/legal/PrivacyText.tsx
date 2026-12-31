@@ -45,9 +45,15 @@ export function PrivacyText({ email }: { email: string }) {
             account status, and timestamps of account creation and last login.
           </li>
           <li>
+            <strong>Sign-In Through Another Company:</strong> If you sign in with a
+            service such as Google, Apple, Microsoft, or LinkedIn, the name, email
+            address, and account identifier it gives us. We never receive your password
+            for that service.
+          </li>
+          <li>
             <strong>Profile Preferences:</strong> Optional profile avatar image
-            and workspace display preferences (such as default PDF text-layer
-            visibility and compact display mode).
+            and workspace preferences (such as colors, calendar display, pinned
+            cases, and whether you want reminder emails).
           </li>
         </ul>
 
@@ -64,7 +70,8 @@ export function PrivacyText({ email }: { email: string }) {
             Plain-language descriptions of what happened, answers to
             clarification questions, conversations with Steve (the AI case
             assistant), messages with your legal team, support requests,
-            deadline notes, and generated drafts or case packets.
+            deadline notes, generated drafts or case packets, and an estimated
+            likelihood of success.
           </li>
         </ul>
 
@@ -90,9 +97,11 @@ export function PrivacyText({ email }: { email: string }) {
         <ul>
           <li>
             <strong>Session &amp; Request Data:</strong> SHA-256 hashed session
-            tokens, browser user-agent strings, and IP addresses used for
-            per-IP login and registration rate limiting and temporary lockout
-            protections against brute-force attempts.
+            tokens, hashed one-time password reset links, browser user-agent
+            strings, and IP addresses used to limit repeated sign-in,
+            registration, password reset, contact, and assistant requests. An IP
+            address may be recorded in the security log when a limit is reached
+            or an attempt is blocked.
           </li>
           <li>
             <strong>Audit &amp; Timing Logs:</strong> Matter-level activity logs
@@ -144,25 +153,28 @@ export function PrivacyText({ email }: { email: string }) {
 
       <section id="ai-and-providers">
         <h3>4. AI Processing &amp; Infrastructure Providers</h3>
-        <p>
-          Depending on how a lawoffice.tech environment is configured by its
-          operator, document extraction, analysis, drafting, and matter Q&amp;A
-          may run in one of two ways:
-        </p>
         <ul>
           <li>
-            <strong>Local Deterministic Mode:</strong> All parsing and analysis
-            run entirely on the application server without transmitting document
-            contents to any external AI provider.
+            <strong>Claude, by Anthropic:</strong> To read, organize, and answer
+            questions about your case, we send Anthropic what the task needs, encrypted
+            in transit. That can include whole files and scanned pages, extracted text,
+            case details, your answers, and your messages to Steve.
           </li>
           <li>
-            <strong>Configured Third-Party AI Providers:</strong> When live AI
-            processing is enabled via server configuration, relevant document
-            text, page excerpts, and matter prompts are transmitted securely over
-            TLS to the configured model provider—specifically{" "}
-            <strong>Google Gemini</strong>, <strong>OpenAI</strong>, or{" "}
-            <strong>Anthropic</strong>—solely to generate your requested
-            extraction, chronology, contradiction check, draft, or chat response.
+            <strong>How Anthropic Handles It:</strong> Under its standard commercial
+            terms, Anthropic deletes this data within 30 days and does not use it to
+            train its models by default. It may keep data longer when the law requires
+            it, or for up to 2 years when its safety systems flag a policy violation.
+          </li>
+          <li>
+            <strong>When AI Is Unavailable:</strong> Your files are stored but not
+            analyzed, Steve answers from built-in rules, and nothing is sent to an AI
+            provider.
+          </li>
+          <li>
+            <strong>Court Opinions:</strong> When you ask about case law, search words
+            may be sent to <strong>CourtListener</strong>, a free database of court
+            opinions. We remove the names on the case, email addresses, and numbers first.
           </li>
         </ul>
         <p>
@@ -179,9 +191,12 @@ export function PrivacyText({ email }: { email: string }) {
           <strong>Payments &amp; Email:</strong> When online payment is
           enabled, <strong>Stripe</strong> collects and stores your payment
           details on its own pages. We keep a customer reference, your plan and
-          its status, and never your card number. When reminder emails are
-          enabled and you have asked for them, <strong>Resend</strong> delivers
-          them; they contain no case details.
+          its status, and never your card number. When email is
+          enabled, <strong>Resend</strong> delivers it. That covers password reset
+          links, notices that something is waiting on a case, reminders you asked
+          for, and copies of messages you send with the Contact form. Notices and
+          reminders leave out case details. Contact form copies include what you
+          wrote.
         </p>
       </section>
 
@@ -193,6 +208,13 @@ export function PrivacyText({ email }: { email: string }) {
             only the matters they own or have been explicitly granted access to.
             Cross-matter access attempts are blocked by server-side guards and
             recorded in security audit logs.
+          </li>
+          <li>
+            <strong>Who Else Can See a Case:</strong> The attorneys and legal staff
+            assigned to it, and anyone it is shared with. Administrators can open any
+            case, and that access is logged. Support staff see only basic details of
+            the cases assigned to them, such as the case name, stage, and people.
+            Billing staff see plans and payment status, not case contents.
           </li>
           <li>
             <strong>Attorney Work-Product Separation:</strong> When an attorney
@@ -233,7 +255,8 @@ export function PrivacyText({ email }: { email: string }) {
           <li>
             <strong>Session Lifetimes:</strong> Standard user sessions expire
             after 7 days; administrator sessions expire after 8 hours. Signing
-            out or changing your password immediately revokes active sessions.
+            out ends that session. Changing your password signs out your other
+            devices, and resetting a forgotten password signs out all of them.
           </li>
           <li>
             <strong>No Ad Tracking Cookies:</strong> We do not use third-party
@@ -250,6 +273,10 @@ export function PrivacyText({ email }: { email: string }) {
           original files for as long as your account remains active or as
           necessary to provide the Platform, preserve evidence integrity,
           resolve disputes, and satisfy legal or security audit obligations.
+        </p>
+        <p>
+          Deleting a file takes it off the case, but the original is kept so your
+          legal team can restore it. To have it erased, ask us.
         </p>
         <p>
           You may request deletion of a matter or closure of your account by
@@ -307,8 +334,8 @@ export function PrivacyText({ email }: { email: string }) {
             and uploaded documents directly from your workspace.
           </li>
           <li>
-            <strong>Correction:</strong> Update your name, organization,
-            password, and preferences at any time inside{" "}
+            <strong>Correction:</strong> Update your name, email, phone, address,
+            organization, password, and preferences at any time inside{" "}
             <strong>Account Settings</strong>, or edit matter details in
             your workspace.
           </li>

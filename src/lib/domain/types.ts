@@ -1,10 +1,3 @@
-export type AIProviderName =
-  | "auto"
-  | "gemini"
-  | "openai"
-  | "anthropic"
-  | "deterministic";
-
 export type UserRole = "client" | "attorney" | "staff" | "admin";
 
 export type AttorneyWorkspaceTab = "packet" | "memo" | "evidence" | "drafts";
@@ -76,6 +69,8 @@ export interface LinkedOAuthAccount {
   lastUsedAt?: string;
 }
 
+export type StaffDuty = "paralegal" | "reviewer" | "support" | "billing";
+
 export interface UserAccount {
   id: string;
   email: string;
@@ -90,6 +85,8 @@ export interface UserAccount {
   isActive: boolean;
   /** Extra oversight rights, granted outside the app. Never implied by role. */
   isSuperAdmin?: boolean;
+  /** Staff only: what they are there to do. */
+  staffDuty?: StaffDuty;
   createdAt: string;
   lastLoginAt?: string;
 }
@@ -110,11 +107,11 @@ export interface SecurityAuditLog {
   createdAt: string;
 }
 
-export type ActiveProviderId =
-  | "gemini"
-  | "openai"
-  | "anthropic"
-  | "deterministic";
+/** Claude, Gemini while testing, or the built-in rules when no AI is set up. */
+export type ActiveProviderId = "anthropic" | "gemini" | "deterministic";
+
+/** What a saved record may name. OpenAI is no longer called, but older records name it. */
+export type RecordedProviderId = ActiveProviderId | "openai";
 
 export type MatterStage =
   | "triage"
@@ -217,6 +214,26 @@ export type ClientStepCategory =
   | "counsel_prep"
   | "settlement";
 
+/** One record, asked for because of one disputed point. */
+export interface EvidenceRequest {
+  disputedPoint: string;
+  record: string;
+  /** As the case gives it, such as "2023 to 2024". */
+  period?: string;
+  custodian?: string;
+  /** Who has to get it: the client uploads what they hold, the firm does the rest. */
+  route: "client" | "firm";
+}
+
+export type UploadState = "none" | "checking" | "matched" | "partial" | "unrelated" | "failed";
+
+/** What the files sent for a request amount to right now. */
+export interface UploadProgress {
+  state: UploadState;
+  message?: string;
+  documentIds: string[];
+}
+
 export interface ClientNextStep {
   id: string;
   priority: ClientStepPriority;
@@ -226,6 +243,11 @@ export interface ClientNextStep {
   checklist: string[];
   dueDate?: string;
   completed?: boolean;
+  /** Left out for the client's own steps. */
+  owner?: "client" | "firm";
+  evidence?: EvidenceRequest;
+  /** Worked out on reading, for steps that a file completes. */
+  uploads?: UploadProgress;
 }
 
 export type DeadlineKind =
@@ -262,7 +284,82 @@ export interface MatterDeadline {
   createdByUserId?: string;
   attorneyResponseNote?: string;
   relatedFactId?: string;
+  /** Set when a person on the legal team stands behind a date the system found. */
+  confirmedAt?: string;
+  confirmedByUserId?: string;
+  confirmedByName?: string;
+  /** Worked out on reading: where the date comes from and whether it is confirmed. */
+  basis?: { confirmed: boolean; source: string; maybeMet?: boolean };
   createdAt: string;
+}
+
+/** One thing the legal team does, as the client sees it. */
+export interface FirmItem {
+  id: string;
+  title: string;
+  status: string;
+  done: boolean;
+}
+
+/** A saved statement the record doesn't bear out, for counsel to settle. */
+export interface ClaimReviewItem {
+  id: string;
+  where: "fact" | "element" | "flag" | "question" | "plan" | "step";
+  refId: string;
+  label: string;
+  /** The words as they were saved. */
+  text: string;
+  problems: string[];
+}
+
+export interface LikelihoodFactor {
+  /** The side this point helps. */
+  side: "client" | "opposing";
+  text: string;
+  /** The checked finding it rests on. */
+  factId: string;
+}
+
+/** An attorney's estimate of how likely one stated outcome is. */
+export interface LikelihoodAssessment {
+  id: string;
+  /** What counts as success, in words. */
+  outcome: string;
+  percent: number;
+  factors: LikelihoodFactor[];
+  limitations: string;
+  method: string;
+  status: "awaiting_review" | "reviewed" | "returned";
+  /** The record as it stood. A later change calls for another look. */
+  evidenceVersion: string;
+  preparedById: string;
+  preparedByName: string;
+  preparedAt: string;
+  reviewedById?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+}
+
+export interface LikelihoodView {
+  state: "insufficient" | "awaiting" | "ready";
+  /** Only when the state is "ready". */
+  percent?: number;
+  outcome?: string;
+  reason: string;
+  stale?: boolean;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  /** Counsel only. */
+  assessment?: LikelihoodAssessment;
+}
+
+/** A file taken off the case. The original is kept. */
+export interface RemovedFile {
+  id: string;
+  filename: string;
+  removedAt: string;
+  removedByUserId?: string;
 }
 
 export type ChatFileFormat = "pdf" | "docx" | "txt" | "csv" | "ics";
@@ -279,6 +376,8 @@ export interface ChatAttachment {
   draft?: boolean;
   /** Set for a file already on the case. */
   documentId?: string;
+  /** The shared case summary, always opened in its current version. */
+  summary?: boolean;
 }
 
 export interface MatterChatMessage {
@@ -289,7 +388,32 @@ export interface MatterChatMessage {
   content: string;
   citations?: SourceQuoteAnchor[];
   attachments?: ChatAttachment[];
+  /** What he offered to do. Nothing happens until the person confirms. */
+  actions?: SteveAction[];
   createdAt: string;
+}
+
+export interface SteveAction {
+  id: string;
+  kind:
+    | "timeline_add"
+    | "timeline_edit"
+    | "timeline_remove"
+    | "fact_correction"
+    | "describe_file"
+    | "delete_file"
+    | "upload"
+    | "email_team"
+    | "red_flag"
+    | "referral";
+  /** What the button says. */
+  label: string;
+  /** Exactly what will be saved, sent or deleted. */
+  summary: string;
+  fields: Record<string, string>;
+  /** Set once it was done or waved away, with what came of it. */
+  outcome?: "done" | "dismissed";
+  result?: string;
 }
 
 /** Assessment of who the opposing party / counterparty is. */
@@ -302,7 +426,7 @@ export interface OpposingPartyAssessment {
   rationale: string;
   /** Quotes the identification rests on, each verified against the uploaded pages. */
   evidence: SourceQuoteAnchor[];
-  provider?: ActiveProviderId;
+  provider?: RecordedProviderId;
   decidedAt: string;
   decidedBy?: string;
 }
@@ -318,7 +442,7 @@ export interface ClientRoleAssessment {
   rationale: string;
   /** Quotes the decision rests on, each verified against the uploaded pages. */
   evidence: SourceQuoteAnchor[];
-  provider?: ActiveProviderId;
+  provider?: RecordedProviderId;
   decidedAt: string;
   decidedBy?: string;
 }
@@ -385,6 +509,8 @@ export interface UploadedDocument {
   description?: string;
   /** The earlier version this file replaces. The earlier file is kept. */
   replacesDocumentId?: string;
+  /** Missing for files from before uploads were attributed. */
+  uploadedByUserId?: string;
 }
 
 export type PageReadabilityStatus =
@@ -416,7 +542,14 @@ export interface ExtractedFact {
   elementKey?: DisputeElementKey;
   title: string;
   summary: string;
+  /** As exact as the source: YYYY, YYYY-MM or YYYY-MM-DD. */
   eventDate?: string;
+  /** Worked out on reading: the source's own words for a date less exact than a day. */
+  dateText?: string;
+  /** Worked out on reading: what the source doesn't bear out. */
+  issues?: string[];
+  /** Worked out on reading: the file this rests on was changed, replaced or removed. */
+  stale?: boolean;
   amountCents?: number;
   sourceType: "primary_document" | "client_narrative" | "ai_inference";
   verificationStatus: VerificationStatus;
@@ -511,12 +644,26 @@ export interface TimelineEntry {
   targetFactId?: string;
   title: string;
   description: string;
+  /** As exact as it is known: YYYY, YYYY-MM or YYYY-MM-DD. */
   eventDate?: string;
+  /** The person's own words for a date they only know roughly. */
+  dateText?: string;
   status: TimelineEntryStatus;
+  /** Goes up with every change, so two people can't overwrite each other. */
+  version: number;
   createdByUserId: string;
   createdByName?: string;
   createdAt: string;
   updatedAt: string;
+  updatedByName?: string;
+  /** Earlier wordings, oldest first. */
+  history?: Array<{
+    title: string;
+    description: string;
+    eventDate?: string;
+    replacedAt: string;
+    replacedByName?: string;
+  }>;
   reviewedAt?: string;
   responseNote?: string;
 }
@@ -535,6 +682,10 @@ export interface ClientStatement {
 export type WorkItemKind =
   | "interrogatories"
   | "missing_documents"
+  /** A client asked for a paper only the legal team prepares. */
+  | "document_request"
+  /** Someone on the case raised a concern for an attorney to check. */
+  | "red_flag"
   | "questionnaire"
   | "discovery"
   | "signature"
@@ -545,7 +696,9 @@ export type WorkItemKind =
   | "review_client_responses"
   | "verify_evidence"
   | "confirm_deadlines"
-  | "approve_delivery";
+  | "approve_delivery"
+  /** A reviewer sent a document back. */
+  | "revise_draft";
 
 /** "overdue" is worked out from the due date, never stored. */
 export type WorkItemStatus =
@@ -563,8 +716,11 @@ export interface WorkItem {
   detail: string;
   status: WorkItemStatus;
   dueDate?: string;
-  refType?: "draft" | "document" | "fact" | "deadline";
+  refType?: "draft" | "document" | "fact" | "deadline" | "paper";
   refId?: string;
+  evidence?: EvidenceRequest;
+  /** Worked out on reading, for requests that a file completes. */
+  uploads?: UploadProgress;
   createdByUserId?: string;
   completedAt?: string;
   createdAt: string;
@@ -609,10 +765,8 @@ export interface LinkedClient {
 
 /** Account details an attorney or staff member may see for their own client. */
 export interface ClientProfile extends LinkedClient {
+  /** Only when the client added a photo. */
   avatarDataUrl?: string;
-  isActive: boolean;
-  createdAt: string;
-  lastLoginAt?: string;
 }
 
 /** A client's request to let an attorney see their case. */
@@ -639,6 +793,10 @@ export interface MatterQueueItem {
   pendingDeadlineSuggestions?: number;
   upcomingDeadlines?: number;
   nextDeadlineDate?: string;
+  /** The nearest confirmed date that meets the urgency rule, and where it comes from. */
+  urgent?: { date: string; title: string; source: string; late: boolean };
+  /** Counsel only: open reviews and requests, and how many are red flags. */
+  openTasks?: { total: number; redFlags: number };
   analysisJob?: MatterAnalysisJob;
   owner?: MatterOwnerSummary;
 }
@@ -661,6 +819,15 @@ export interface MatterWorkspace {
   clientStatements?: ClientStatement[];
   /** Requests and reviews with a completion state. */
   workItems?: WorkItem[];
+  /** Files sent for a request, by request. */
+  requestUploads?: Array<{ key: string; documentId: string }>;
+  /** What the legal team is taking care of, in words a client can read. */
+  firmItems?: FirmItem[];
+  likelihood?: LikelihoodView;
+  /** Counsel only. Files taken off the case, which can be put back. */
+  removedFiles?: RemovedFile[];
+  /** Counsel only. Saved statements that the record doesn't bear out. */
+  claimReview?: ClaimReviewItem[];
   metrics: TrustMetrics;
   /** Present while a background AI scan/analysis is running or queued. */
   analysisJob?: MatterAnalysisJob;
@@ -711,6 +878,30 @@ export interface LegalDraftSection {
   body: string;
 }
 
+interface ReviewStep {
+  version: number;
+  byUserId: string;
+  byName: string;
+  at: string;
+}
+
+/** What happened to a document after it was prepared, and to which version. */
+export interface DraftReview {
+  /** Everyone who wrote any of it. */
+  preparedBy?: string[];
+  verified?: ReviewStep & {
+    sources: Array<Pick<SourceQuoteAnchor, "documentId" | "documentName" | "pageNumber">>;
+    sourcesVersion: string;
+    note?: string;
+    /** Worked out on reading: a source changed since. */
+    stale?: boolean;
+  };
+  returned?: ReviewStep & { note: string };
+  approved?: ReviewStep;
+  /** Filed or sent outside this site, and recorded here. */
+  filed?: ReviewStep & { where: string; on: string; confirmation?: string };
+}
+
 export interface LegalDraft {
   id: string;
   matterId: string;
@@ -720,12 +911,16 @@ export interface LegalDraft {
   metadata: LegalDraftMetadata;
   sections: LegalDraftSection[];
   citations: SourceQuoteAnchor[];
-  providerUsed: ActiveProviderId;
+  providerUsed: RecordedProviderId;
   status: "draft" | "ready_for_submission";
   approvedByUserId?: string;
   approvedAt?: string;
   createdByUserId?: string;
   visibility: "attorney_only" | "shared";
+  /** Goes up each time the words change. */
+  version?: number;
+  lastEditedByUserId?: string;
+  review?: DraftReview;
   createdAt: string;
   updatedAt: string;
 }

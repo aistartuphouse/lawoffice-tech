@@ -140,12 +140,14 @@ describe("alerts in Messages", () => {
       item("a", {}, []),
       item("b", { conflictStatus: "potential_conflict" }),
       item("c", { urgency: "critical_deadline" }),
-      item("d", { urgency: "critical_deadline", hardDeadlineDate: "2027-01-04", hardDeadlineReason: "Answer due" }),
+      { ...item("d", {}), urgent: { date: "2027-01-04", title: "Answer due", source: "Confirmed by Lee Counsel", late: false } },
       item("e", { urgency: "critical_deadline", stage: "declined" }),
       item("f", {}),
     ]);
-    expect(alerts.map((a) => `${a.level} ${a.matterId}`)).toEqual(["urgent d", "urgent c", "important b", "standard a"]);
-    expect(alerts[0].detail).toBe("Jan 4, 2027: Answer due");
+    expect(alerts.map((a) => `${a.level} ${a.matterId}`)).toEqual(["urgent d", "important c", "important b", "standard a"]);
+    expect(alerts[0].detail).toBe("Jan 4, 2027: Answer due. Confirmed by Lee Counsel");
+    // A date someone only reported is something to check, never "urgent".
+    expect(alerts[1].title).toBe("Confirm a reported date");
     expect(new Set(alerts.map((a) => a.id)).size).toBe(4);
   });
 
@@ -165,12 +167,12 @@ describe("alerts in Messages", () => {
       mine("e", "escalated_urgent"),
     ]);
     expect(alerts.map((a) => `${a.matterId} ${a.title}`)).toEqual([
-      "e Priority Review",
       "c 5 questions for you",
       "d Waiting for Your Reply",
       "b Active Case",
+      "e Priority Review",
     ]);
-    expect(alerts[2].detail).toBe("1 question for you");
+    expect(alerts[1].detail).toBe("1 question for you");
     // Answering one is not news. Being asked another is.
     const id = (left: number, asked: number) => buildClientAlerts([mine("c", "attorney_review", left, asked)])[0].id;
     expect(id(4, 5)).toBe(id(5, 5));

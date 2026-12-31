@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireApiUser } from "@/lib/auth/api-guard";
-import { getPlan } from "@/lib/billing/plans";
+import { getPlan, termsOf } from "@/lib/billing/plans";
 import { billingStatus, createCheckout } from "@/lib/billing/stripe";
+import { LIVE_STATUSES } from "@/lib/billing/sync";
 import { siteOrigin } from "@/lib/config/origin";
 import {
   getSubscription,
@@ -10,8 +11,6 @@ import {
 } from "@/lib/domain/account-services";
 import { addAuditEvent, canUserAccessMatter, getMatter } from "@/lib/domain/db";
 import { publicErrorMessage } from "@/lib/errors";
-
-const LIVE = new Set(["active", "trialing", "past_due", "unpaid"]);
 
 /** Records the choice of service, then hands over to Stripe to take payment. */
 export async function POST(req: Request) {
@@ -38,7 +37,7 @@ export async function POST(req: Request) {
     }
   }
   const current = await getSubscription(user.id);
-  if (current && LIVE.has(current.status)) {
+  if (current && LIVE_STATUSES.has(current.status)) {
     return NextResponse.json(
       { error: "You already have a plan. Change it in Account Settings, under Billing." },
       { status: 409 }
@@ -50,6 +49,7 @@ export async function POST(req: Request) {
     matterId,
     planId: plan.id,
     priceCents: plan.priceCents,
+    terms: termsOf(plan),
   });
   if (matterId) {
     await addAuditEvent(

@@ -1,8 +1,11 @@
-import type { LinkedClient, MatterStage, UserRole } from "@/lib/domain/types";
+import type { AccountLevel } from "@/lib/billing/plans";
+import type { LinkedClient, MatterStage, StaffDuty, UserRole } from "@/lib/domain/types";
 
 /* ---------- Screens and their addresses ---------- */
 
 export const ADMIN_TOOLS = [
+  /** Owner only: who works here and what they can do. */
+  { id: "executive", label: "Firm Accounts", group: "Executive" },
   { id: "cases", label: "All Cases", group: "Operations" },
   { id: "mine", label: "My Workspace", group: "Operations" },
   { id: "security", label: "Security Audit Log", group: "Governance" },
@@ -63,14 +66,19 @@ export interface DirectoryUser extends LinkedClient {
   role: UserRole;
   isActive: boolean;
   organization?: string;
+  staffDuty?: StaffDuty;
+  /** Clients only. Nobody else is on a level. */
+  level?: AccountLevel;
 }
 
-export type UserSort = "name" | "company" | "email" | "role";
+export type UserSort = "name" | "company" | "email" | "role" | "level";
 export type SortDirection = "asc" | "desc";
-export const USER_SORTS: UserSort[] = ["name", "company", "email", "role"];
+export const USER_SORTS: UserSort[] = ["name", "company", "email", "role", "level"];
 
 export interface UserPage {
   users: DirectoryUser[];
+  /** Whether the administrator looking may change people's roles. */
+  managedByViewer?: boolean;
   total: number;
   page: number;
   pageCount: number;
@@ -78,6 +86,8 @@ export interface UserPage {
 
 export interface AdminUserProfile extends DirectoryUser {
   isSuperAdmin?: boolean;
+  /** Whether the administrator looking may change this person's role. */
+  managedByViewer?: boolean;
   avatarDataUrl?: string;
   createdAt: string;
   /** Missing when the account has never signed in. */
@@ -125,6 +135,19 @@ export interface UserCase {
   updatedAt: string;
   /** Missing on cases the user is not part of. */
   relationship?: CaseRelationship;
+}
+
+/** One case and the people on it. Nothing from inside the case. */
+export interface CaseTeamRow {
+  id: string;
+  title: string;
+  clientName: string;
+  clientEmail: string;
+  docketNumber?: string;
+  stage: MatterStage;
+  updatedAt: string;
+  attorneys: Array<{ id: string; fullName: string }>;
+  support?: { id: string; fullName: string };
 }
 
 export interface UserCasePage {

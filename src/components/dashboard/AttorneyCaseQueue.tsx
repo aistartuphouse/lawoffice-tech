@@ -1,435 +1,256 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import {
-  ArrowRight,
-  FilePlus2,
-  Loader2,
-  Trash2,
-  UserPlus,
-} from "lucide-react";
-import type { MatterQueueItem, UserAccount } from "@/lib/domain/types";
-import {
-  CASE_QUEUES,
-  countQueues,
-  hasPotentialConflict,
-  isUrgent,
-  type CaseQueueFilter,
-} from "@/lib/attorney/practice";
-import { words } from "@/lib/text/words";
+import { ChevronRight, Plus } from "lucide-react";
 import { BalanceLoader, EmptyArt } from "@/components/ui/Brand";
 import { NoResults } from "@/components/ui/NoResults";
 import { MatterShareModal } from "@/components/workspace/MatterShareModal";
+import {
+  CASE_QUEUES,
+  countQueues,
+  formatTimestampDay,
+  hasPotentialConflict,
+  isUrgent,
+  pageOf,
+  searchCases,
+  type CaseQueueFilter,
+} from "@/lib/attorney/practice";
+import type { MatterQueueItem, UserAccount } from "@/lib/domain/types";
+import { CaseMenu } from "./AttorneyClientCaseList";
 import { ClientSearchBar } from "./ClientSearchBar";
+import { PortalLink, rowClick } from "./RouteLink";
+import { TablePagination } from "./TablePagination";
+
+interface CaseQueueState {
+  query: string;
+  filter: CaseQueueFilter;
+  page: number;
+}
+const EMPTY_QUEUE_STATE: CaseQueueState = { query: "", filter: "all", page: 1 };
 
 interface AttorneyCaseQueueProps {
   user: UserAccount;
   queue: MatterQueueItem[];
   loading: boolean;
+  caseHref: (matterId: string) => string;
   onStartNewCase: () => void;
   onOpenCase: (matterId: string) => void;
   onDeleteCase: (matterId: string) => Promise<void>;
-  onSharingChanged?: () => void;
 }
 
-function formatUsd(cents?: number): string {
-  if (cents === undefined || cents === null) return "Not given";
-  return `$${(cents / 100).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+/** The parties, when the case name doesn't already say them. */
+function parties({ title, clientName, opposingParty }: MatterQueueItem["matter"]): string | null {
+  if (!opposingParty || /^(?:unknown|to be determined|not specified)/i.test(opposingParty)) return null;
+  const said = title.toLowerCase();
+  return said.includes(opposingParty.toLowerCase()) && / v\.? /.test(said) ? null : `${clientName} v. ${opposingParty}`;
 }
 
-/** An administrator's own cases, by review status: the "My Workspace" screen. */
+/** An administrator's own cases, and what each one needs. */
 export function AttorneyCaseQueue({
   user,
   queue,
   loading,
+  caseHref,
   onStartNewCase,
   onOpenCase,
   onDeleteCase,
-  onSharingChanged,
 }: AttorneyCaseQueueProps) {
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<CaseQueueFilter>("all");
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [state, setState] = useState(EMPTY_QUEUE_STATE);
   const [shareTarget, setShareTarget] = useState<MatterQueueItem | null>(null);
 
   const counts = useMemo(() => countQueues(queue), [queue]);
-  const alerts = queue.filter((item) => isUrgent(item) || hasPotentialConflict(item)).length;
-
-  const totalPendingSuggestionsAndQas = useMemo(
-    () =>
-      queue.reduce(
-        (sum, q) =>
-          sum +
-          q.metrics.pendingClarifications +
-          (q.pendingDeadlineSuggestions ?? 0),
-        0
-      ),
-    [queue]
-  );
-
-  const avgProvenance = useMemo(() => {
-    if (queue.length === 0) return 100;
-    return Math.round(
-      queue.reduce((sum, q) => sum + q.metrics.provenancePassRate, 0) /
-        queue.length
+  const matching = useMemo(() => {
+    const matches = CASE_QUEUES.find(({ id }) => id === state.filter)?.matches ?? (() => true);
+    return searchCases(queue.filter(matches), state.query).sort((a, b) =>
+      b.matter.updatedAt.localeCompare(a.matter.updatedAt)
     );
-  }, [queue]);
-
-  const conflictPending = useMemo(
-    () => queue.filter((q) => q.matter.conflictStatus !== "clear"),
-    [queue]
-  );
-
-  const filteredQueue = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const matchesFilter =
-      CASE_QUEUES.find(({ id }) => id === filter)?.matches ?? (() => true);
-    return queue.filter((item) => {
-      const m = item.matter;
-      if (!matchesFilter(item)) return false;
-      if (!q) return true;
-      return (
-        m.title.toLowerCase().includes(q) ||
-        m.clientName.toLowerCase().includes(q) ||
-        m.clientEmail.toLowerCase().includes(q) ||
-        m.opposingParty.toLowerCase().includes(q) ||
-        m.jurisdiction.toLowerCase().includes(q) ||
-        m.disputeType.toLowerCase().includes(q)
-      );
-    });
-  }, [queue, search, filter]);
-
-  async function handleConfirmDelete(id: string) {
-    setDeletingId(id);
-    try {
-      await onDeleteCase(id);
-      setConfirmDeleteId(null);
-    } finally {
-      setDeletingId(null);
-    }
-  }
+  }, [queue, state.filter, state.query]);
+  const { page, pageCount, rows } = pageOf(matching, state.page);
 
   return (
-    <div className="ja-fade-in">
-      <div className="lot-view-head">
-        <div>
-          <h1 className="lot-view-title">
-            Your clients arrive prepared.
-          </h1>
-          <p className="lot-view-sub">
-            {user.fullName}
-            {user.organization ? ` · ${user.organization}` : ""} · source-linked case packets, conflict discipline, and drafting studio.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onStartNewCase}
-          className="lot-btn lot-btn-gold"
-        >
-          <FilePlus2 className="h-3.5 w-3.5" />
-          Start New Case
-        </button>
+    <div>
+      <div className="at-head">
+        <h1 className="lot-view-title at-title">My Cases</h1>
       </div>
-
-      {/* Stat Row */}
-      <div className="lot-stat-row">
-        <div className="lot-stat gold">
-          <div className="v">{counts.review_queue}</div>
-          <div className="l">Matters awaiting review</div>
-        </div>
-        <div className={`lot-stat${alerts > 0 ? " alert" : " ok"}`}>
-          <div className="v">{alerts}</div>
-          <div className="l">Urgent / conflict alerts</div>
-        </div>
-        <div className="lot-stat blue">
-          <div className="v">{totalPendingSuggestionsAndQas}</div>
-          <div className="l">Client Q&amp;A / date suggestions</div>
-        </div>
-        <div className="lot-stat blue">
-          <div className="v">{avgProvenance}%</div>
-          <div className="l">Avg quote provenance</div>
-        </div>
-      </div>
-
-      {loading && queue.length === 0 ? (
-        <div className="lot-panel at-state" role="status">
-          <BalanceLoader />
-          <p>Loading your cases…</p>
-        </div>
-      ) : queue.length === 0 ? (
-        <div className="lot-panel at-state">
-          <EmptyArt name="case" />
-          <h2>No matters on your desk yet</h2>
-          <p>
-            Upload a client folder or document bundle to build a source-linked
-            brief, chronology, and drafting studio.
-          </p>
-          <button
-            type="button"
-            onClick={onStartNewCase}
-            className="lot-btn lot-btn-gold at-btn"
-          >
-            Start New Case
-          </button>
-        </div>
-      ) : (
-        <div className="lot-grid-2">
-          {/* Matters Queue Table with Attached Tab Bar */}
-          <div className="lot-panel overflow-hidden">
-            <div className="lot-panel-tabs" role="tablist" aria-label="Filter matters">
-              {CASE_QUEUES.map((tab) => (
+      <div className="lot-panel at-panel at-directory-panel">
+        {loading && queue.length === 0 ? (
+          <div className="at-state" role="status">
+            <BalanceLoader />
+            <p>Loading your cases…</p>
+          </div>
+        ) : queue.length === 0 ? (
+          <div className="at-state">
+            <EmptyArt name="case" />
+            <h2>No cases yet</h2>
+            <p>Cases appear here once you start one or someone shares one with you.</p>
+            <button type="button" onClick={onStartNewCase} className="lot-btn lot-btn-gold at-btn">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Start New Case
+            </button>
+          </div>
+        ) : (
+          <>
+            <ClientSearchBar
+              value={state.query}
+              placeholder="Search by case, client or docket number"
+              onChange={(query) => setState({ ...state, query, page: 1 })}
+            />
+            <div className="cq-filters" role="group" aria-label="Show">
+              {CASE_QUEUES.map((q) => (
                 <button
-                  key={tab.id}
+                  key={q.id}
                   type="button"
-                  role="tab"
-                  aria-selected={filter === tab.id}
-                  onClick={() => setFilter(tab.id)}
-                  className={`lot-panel-tab${filter === tab.id ? " active" : ""}`}
+                  aria-pressed={state.filter === q.id}
+                  onClick={() => setState({ ...state, filter: q.id, page: 1 })}
                 >
-                  {tab.label} ({counts[tab.id]})
+                  {q.label} ({counts[q.id]})
                 </button>
               ))}
             </div>
-            <div className="lot-panel-head flex-wrap gap-3">
-              <div className="w-full sm:max-w-sm">
-                <ClientSearchBar
-                  value={search}
-                  onChange={setSearch}
-                  placeholder="Search matters, clients or opposing parties"
-                />
-              </div>
-              <span role="status" className="text-[14px] tabular-nums text-[var(--ja-muted)]">
-                {filteredQueue.length} matter{filteredQueue.length === 1 ? "" : "s"}
-              </span>
-            </div>
-            {filteredQueue.length === 0 ? (
-              <NoResults
-                clearLabel="Show all matters"
-                onClear={() => {
-                  setSearch("");
-                  setFilter("all");
-                }}
-              />
+            {matching.length === 0 ? (
+              <NoResults clearLabel="Show all cases" onClear={() => setState(EMPTY_QUEUE_STATE)} />
             ) : (
-            <div key={filter} className="ja-fade-in lot-tbl-wrap">
-              <table className="lot-tbl">
-                <thead>
-                  <tr>
-                    <th>Matter</th>
-                    <th>Status</th>
-                    <th>Prep</th>
-                    <th className="text-right">Action</th>
+              <table className="at-table at-cases cq-table" role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      Case <span className="at-count">({matching.length})</span>
+                    </th>
+                    <th role="columnheader" scope="col">Client</th>
+                    <th role="columnheader" scope="col">Docket</th>
+                    <th role="columnheader" scope="col">Updated</th>
+                    <th role="columnheader" scope="col">
+                      <span className="sr-only">Action</span>
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
-                  {filteredQueue.map((item) => {
-                    const m = item.matter;
-                    const readable =
-                      item.metrics.coverage.parsedOk +
-                      item.metrics.coverage.ocrCompleted;
-                    const prepPct = item.metrics.provenancePassRate;
-                    const isUrgent = m.urgency === "critical_deadline";
-                    const hasConflict = m.conflictStatus === "potential_conflict";
-                    const suggestionCount = item.pendingDeadlineSuggestions ?? 0;
-                    const isConfirming = confirmDeleteId === m.id;
-                    const canShare =
-                      m.ownerUserId === user.id || user.role === "admin";
-
-                    return (
-                      <tr
-                        key={m.id}
-                        onClick={() => onOpenCase(m.id)}
-                        className="cursor-pointer"
-                      >
-                        <td className="min-w-[200px]">
-                          <button
-                            type="button"
-                            onClick={() => onOpenCase(m.id)}
-                            className="text-left hover:text-[var(--ja-gold)]"
-                          >
-                            <b className="block">{m.title}</b>
-                            <span className="mt-0.5 block text-[14px] text-[var(--ja-muted)]">
-                              Client: {m.clientName} · vs {m.opposingParty} · {formatUsd(m.claimedAmountCents)}
-                            </span>
-                            <span className="mt-0.5 block text-[14px] tabular-nums text-[var(--ja-muted)]">
-                              {readable}/{item.metrics.coverage.totalFiles} readable · {item.metrics.attorneyApprovedFacts}/{item.metrics.totalFacts} verified
-                            </span>
-                          </button>
-                        </td>
-                        <td>
-                          <div className="flex flex-wrap gap-1.5">
-                            <span
-                              className={`lot-chip${
-                                item.analysisJob?.running
-                                  ? " ai"
-                                  : m.stage === "accepted"
-                                  ? " ok"
-                                  : isUrgent
-                                  ? " bad"
-                                  : ""
-                              }`}
-                            >
-                              {item.analysisJob?.running && (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              )}
-                              {item.analysisJob?.running
-                                ? "Reading files"
-                                : words(m.stage)}
-                            </span>
-                            {hasConflict && (
-                              <span className="lot-chip warn">Conflict</span>
-                            )}
-                            {suggestionCount > 0 && (
-                              <span className="lot-chip gold">
-                                {suggestionCount} date{suggestionCount === 1 ? "" : "s"}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td>
-                          <span className="lot-prep">
-                            <span className="lot-prep-bar">
-                              <i style={{ width: `${Math.min(100, prepPct)}%` }} />
-                            </span>
-                            <span className="text-[14px] tabular-nums">{prepPct}%</span>
-                          </span>
-                        </td>
-                        <td className="text-right whitespace-nowrap">
-                          <div
-                            className="inline-flex items-center gap-1.5"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {isConfirming ? (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={deletingId === m.id}
-                                  onClick={() => void handleConfirmDelete(m.id)}
-                                  className="lot-btn lot-btn-sm lot-btn-danger"
-                                >
-                                  {deletingId === m.id ? "Deleting…" : "Delete"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="lot-btn lot-btn-sm lot-btn-ghost"
-                                >
-                                  Keep
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                {canShare && (
-                                  <button
-                                    type="button"
-                                    title="Share with client or team"
-                                    aria-label={`Share ${m.title}`}
-                                    onClick={() => setShareTarget(item)}
-                                    className="lot-btn lot-btn-sm lot-btn-ghost px-2"
-                                  >
-                                    <UserPlus className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                                {canShare && (
-                                  <button
-                                    type="button"
-                                    title="Delete case"
-                                    aria-label={`Delete ${m.title}`}
-                                    onClick={() => setConfirmDeleteId(m.id)}
-                                    className="lot-btn lot-btn-sm lot-btn-ghost px-2"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenCase(m.id)}
-                                  className="lot-btn lot-btn-sm lot-btn-gold"
-                                >
-                                  Open Packet
-                                  <ArrowRight className="h-3 w-3" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                <tbody role="rowgroup">
+                  {rows.map((item) => (
+                    <QueueRow
+                      key={item.matter.id}
+                      item={item}
+                      href={caseHref(item.matter.id)}
+                      canManage={item.matter.ownerUserId === user.id || user.role === "admin"}
+                      onOpen={() => onOpenCase(item.matter.id)}
+                      onShare={() => setShareTarget(item)}
+                      onDelete={() => onDeleteCase(item.matter.id)}
+                    />
+                  ))}
                 </tbody>
               </table>
-            </div>
             )}
-          </div>
-
-          {/* Compact Side Cards */}
-          <div className="space-y-3">
-            <div className="lot-panel">
-              <div className="lot-panel-head py-2.5 px-4">
-                <span className="lot-panel-title">Conflict checks</span>
-                <span className={`lot-chip${conflictPending.length > 0 ? " warn" : " ok"}`}>
-                  {conflictPending.length} pending
-                </span>
-              </div>
-              <div className="lot-panel-body divide-y divide-[var(--ja-line)] px-4 py-3 text-[15px]">
-                {conflictPending.length === 0 ? (
-                  <p className="text-[15px] text-[var(--ja-muted)]">
-                    All active matters have cleared conflicts.
-                  </p>
-                ) : (
-                  conflictPending.slice(0, 5).map((q) => (
-                    <div
-                      key={q.matter.id}
-                      className="flex items-center justify-between gap-2.5 py-2 first:pt-0 last:pb-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onOpenCase(q.matter.id)}
-                        className="min-w-0 flex-1 text-left hover:text-[var(--ja-gold)]"
-                      >
-                        <div className="truncate text-[var(--ja-ink)]">
-                          {q.matter.opposingParty}
-                        </div>
-                        <div className="truncate text-[14px] text-[var(--ja-muted)]">
-                          {q.matter.title}
-                        </div>
-                      </button>
-                      <span className="lot-chip warn">Pending</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="lot-panel">
-              <div className="lot-panel-head py-2.5 px-4">
-                <span className="lot-panel-title">Why packets matter</span>
-              </div>
-              <div className="lot-panel-body px-4 py-3">
-                <p className="text-[15px] leading-relaxed text-[var(--ja-muted)]">
-                  Summary, linked chronology, elements, and drafts arrive pre-organized.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
+            <TablePagination
+              page={page}
+              pageCount={pageCount}
+              total={matching.length}
+              noun={["case", "cases"]}
+              onPageChange={(next) => setState({ ...state, page: next })}
+            />
+          </>
+        )}
+      </div>
       {shareTarget && (
         <MatterShareModal
           matterId={shareTarget.matter.id}
           matterTitle={shareTarget.matter.title}
           defaultEmail={shareTarget.matter.clientEmail}
-          onClose={() => {
-            setShareTarget(null);
-            onSharingChanged?.();
-          }}
+          onClose={() => setShareTarget(null)}
         />
       )}
     </div>
+  );
+}
+
+function QueueRow({
+  item,
+  href,
+  canManage,
+  onOpen,
+  onShare,
+  onDelete,
+}: {
+  item: MatterQueueItem;
+  href: string;
+  canManage: boolean;
+  onOpen: () => void;
+  onShare: () => void;
+  onDelete: () => Promise<void>;
+}) {
+  const m = item.matter;
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { total = 0, redFlags = 0 } = item.openTasks ?? {};
+  const flags = [
+    isUrgent(item) && "Urgent deadline",
+    hasPotentialConflict(item) && "Potential conflict",
+    redFlags > 0 && (redFlags === 1 ? "1 red flag" : `${redFlags} red flags`),
+  ].filter(Boolean);
+  const notes = [parties(m), item.analysisJob?.running && "Reading files", total > 0 && `${total} to review`].filter(Boolean);
+  return (
+    <tr role="row" onClick={rowClick(onOpen)}>
+      <td role="cell" className="at-case-cell">
+        <strong>{m.title}</strong>
+        <span className="at-case-ref">
+          {notes.join(" · ")}
+          {flags.length > 0 && (
+            <em>
+              {notes.length > 0 && " · "}
+              {flags.join(" · ")}
+            </em>
+          )}
+        </span>
+      </td>
+      <td role="cell" data-label="Client">{m.clientName}</td>
+      <td role="cell" data-label="Docket">
+        {m.docketNumber ? (
+          <>
+            {m.docketNumber}
+            {m.courtName && <span className="at-case-ref cq-court">{m.courtName}</span>}
+          </>
+        ) : (
+          <span className="at-none">Not filed yet</span>
+        )}
+      </td>
+      <td role="cell" data-label="Updated" className="at-date">
+        {formatTimestampDay(m.updatedAt) ?? "Not recorded"}
+      </td>
+      <td role="cell" className="at-action-cell">
+        {confirming ? (
+          <div className="at-confirm" role="group" aria-label={`Delete ${m.title}?`}>
+            <span>Delete case?</span>
+            <button
+              type="button"
+              autoFocus
+              disabled={deleting}
+              onClick={() => setConfirming(false)}
+              className="lot-btn lot-btn-sm lot-btn-ghost"
+            >
+              Keep
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={async () => {
+                setDeleting(true);
+                await onDelete();
+                setDeleting(false);
+                setConfirming(false);
+              }}
+              className="lot-btn lot-btn-sm lot-btn-danger"
+            >
+              {deleting ? "Deleting…" : "Delete"}
+            </button>
+          </div>
+        ) : (
+          <div className="at-actions">
+            <PortalLink href={href} onFollow={onOpen} aria-label={`View case: ${m.title}`} className="at-link">
+              View Case
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </PortalLink>
+            {canManage && <CaseMenu title={m.title} onShare={onShare} onDelete={() => setConfirming(true)} />}
+          </div>
+        )}
+      </td>
+    </tr>
   );
 }

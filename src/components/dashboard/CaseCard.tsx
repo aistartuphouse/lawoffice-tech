@@ -18,13 +18,14 @@ import {
   Scale,
   Trash2,
   Truck,
+  UserPlus,
   type LucideIcon,
 } from "lucide-react";
 import { useDismissableMenu } from "@/components/client/useDismissableMenu";
 import { Leaves } from "@/components/ui/Leaves";
 import { attorneyHref, type AttorneyRoute } from "@/lib/attorney/practice";
 import { CASE_COLORS } from "@/lib/auth/preferences";
-import { caseReference } from "@/lib/client/case-overview";
+import { formatUpdated } from "@/lib/client/case-overview";
 import type { CaseColor, MatterQueueItem } from "@/lib/domain/types";
 import { PortalLink } from "./RouteLink";
 
@@ -38,13 +39,16 @@ const CASE_ICONS: Array<[RegExp, LucideIcon]> = [
   [/contract|agreement|invoice|payment|business/i, FileText],
 ];
 
-function caseIcon(disputeType: string): LucideIcon {
+export function caseIcon(disputeType: string): LucideIcon {
   return CASE_ICONS.find(([pattern]) => pattern.test(disputeType))?.[1] ?? Scale;
 }
 
 interface CaseCardProps {
   item: MatterQueueItem;
   canDelete: boolean;
+  /** Shown to counsel, who work for more than one person. */
+  clientName?: string;
+  onShare?: () => void;
   pinned: boolean;
   color: CaseColor;
   onOpen: (route: AttorneyRoute) => void;
@@ -57,6 +61,8 @@ interface CaseCardProps {
 export function CaseCard({
   item,
   canDelete,
+  clientName,
+  onShare,
   pinned,
   color,
   onOpen,
@@ -140,6 +146,21 @@ export function CaseCard({
                     </button>
                   ))}
                 </div>
+                {onShare && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpen(false);
+                      triggerRef.current?.focus();
+                      onShare();
+                    }}
+                    className="cp-menu-item"
+                  >
+                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                    Share case
+                  </button>
+                )}
                 {canDelete && (
                   <button
                     type="button"
@@ -166,6 +187,7 @@ export function CaseCard({
           {m.title}
         </PortalLink>
       </h3>
+      {clientName && <p className="cp-case-client">{clientName}</p>}
       {organizing && !confirming && (
         <p className="cp-case-next">
           <Loader2 className="animate-spin" aria-hidden="true" />
@@ -173,7 +195,7 @@ export function CaseCard({
         </p>
       )}
       <p className="cp-case-meta">
-        <span>{caseReference(m)}</span>
+        <span>{m.docketNumber ? `Docket ${m.docketNumber}` : formatUpdated(m.updatedAt)}</span>
         {!confirming && <ArrowRight className="cp-case-arrow h-5 w-5" aria-hidden="true" />}
       </p>
 

@@ -1,6 +1,7 @@
 import http from "node:http";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { readClaudeRequest, sendClaude } from "../helpers/claude-mock";
 
 let server: http.Server | null = null;
 let injectedTransient503 = false;
@@ -18,14 +19,7 @@ export default async function globalSetup() {
     const chunks: Buffer[] = [];
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
-      const bodyRaw = Buffer.concat(chunks).toString("utf8");
-      const body = JSON.parse(bodyRaw || "{}");
-      const allInputs = Array.isArray(body?.input) ? body.input : [];
-      const userMsg = allInputs.find((m: { role?: string }) => m.role === "user") || allInputs[0];
-      const userContent = userMsg?.content;
-      const promptText = Array.isArray(userContent)
-        ? userContent.map((c: { text?: string }) => c.text || "").join("\n")
-        : String(userContent || "");
+      const { prompt: promptText } = readClaudeRequest(Buffer.concat(chunks).toString("utf8"));
 
       let jsonOutput: unknown;
       if (promptText.includes("Scan every page of this PDF working copy")) {
@@ -86,16 +80,27 @@ export default async function globalSetup() {
               ]
             : [],
         };
-      } else if (promptText.includes("NEXT LEGAL STEPS for the client")) {
+      } else if (promptText.includes("For each POINT below, weigh the two")) {
+        const finding = promptText.match(/- id="([^"]+)"/)?.[1];
         jsonOutput = {
-          clientNextSteps: [
+          points: [...promptText.matchAll(/- point="([^"]+)"/g)].map(([, point]) => ({
+            point,
+            applies: true,
+            lean: 1,
+            helpsClient: finding ? [finding] : [],
+            hurtsClient: [],
+          })),
+        };
+      } else if (promptText.includes("which EXISTING RECORDS would settle")) {
+        jsonOutput = {
+          evidenceRequests: [
             {
-              priority: "immediate",
-              category: "notice_cure",
-              title: "Send formal 10-day written cure notice to Meridian Supply Co.",
-              whyItMatters: "Section 7.1 requires written notice and cure opportunity before termination.",
-              dueDate: "2026-06-05",
-              checklist: ["Send written cure notice via certified mail and email."],
+              disputedPoint: "Whether the invoices were paid",
+              record: "Bank statements showing payments from the other side",
+              period: "January to March 2026",
+              custodian: null,
+              heldBy: "client",
+              whyItMatters: "They show which invoices were paid and when.",
             },
           ],
         };
@@ -273,20 +278,7 @@ export default async function globalSetup() {
         };
       }
 
-      const payload = {
-        id: "resp_e2e",
-        object: "response",
-        output_text: JSON.stringify(jsonOutput),
-        output: [
-          {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: JSON.stringify(jsonOutput) }],
-          },
-        ],
-      };
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(payload));
+      sendClaude(res, jsonOutput);
     });
   });
 
