@@ -326,7 +326,8 @@
 }
 
 .ck-notice :is(a, button):focus-visible,
-.lg-inline-btn:focus-visible {
+.lg-inline-btn:focus-visible,
+.lg-table:focus-visible {
   outline: 2px solid var(--ja-cyan);
   outline-offset: 2px;
 }
@@ -1051,6 +1052,11 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 14px;
+}
+
+/* Takes focus when a section opens. It isn't a control, so it has no outline. */
+.cw-left:focus {
+  outline: none;
 }
 
 .cw-tabs,
@@ -3199,6 +3205,24 @@ th[aria-sort] .at-sort svg {
   display: grid;
   justify-items: end;
   gap: 12px;
+}
+
+/* The space around him belongs to the page: what is under it can still be clicked. */
+.st-dock {
+  pointer-events: none;
+}
+
+.st-dock > * {
+  pointer-events: auto;
+}
+
+/* He is over the control that has keyboard focus, so it shows through. */
+.st-dock[data-yield] {
+  opacity: 0;
+}
+
+.st-dock[data-yield] > * {
+  pointer-events: none;
 }
 
 .st-avatar {

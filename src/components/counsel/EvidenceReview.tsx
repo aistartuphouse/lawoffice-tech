@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, FileText, MessageCircleQuestion, Pencil, X } from "lucide-react";
 import { ClientRolePanel } from "@/components/workspace/ClientRolePanel";
 import { OpposingPartyPanel } from "@/components/workspace/OpposingPartyPanel";
@@ -66,6 +66,7 @@ export function EvidenceReview({
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("open");
   const headRef = useTabLine<HTMLDivElement>(section, '[aria-selected="true"]');
+  const panelId = useId();
   const first = useRef(true);
   useEffect(() => {
     if (first.current) first.current = false;
@@ -110,15 +111,30 @@ export function EvidenceReview({
     ["activity", "Activity"],
   ];
 
+  /** One tab is in the tab order, and the arrow keys move between them. */
+  function onTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const at = tabs.findIndex(([id]) => id === section);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length][0];
+    onSectionChange(next);
+    document.getElementById(`${panelId}-${next}`)?.focus();
+  }
+
   return (
     <div className="ev">
-      <div ref={headRef} className="ev-tabs" role="tablist" aria-label="Evidence">
+      <h2 className="sr-only">Evidence Review</h2>
+      <div ref={headRef} className="ev-tabs" role="tablist" aria-label="Evidence" onKeyDown={onTabKeyDown}>
         {tabs.map(([id, label, count]) => (
           <button
             key={id}
             type="button"
             role="tab"
+            id={`${panelId}-${id}`}
             aria-selected={section === id}
+            aria-controls={panelId}
+            tabIndex={section === id ? 0 : -1}
             onClick={() => onSectionChange(id)}
           >
             {label}
@@ -132,6 +148,7 @@ export function EvidenceReview({
         </p>
       )}
 
+      <div role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${section}`} tabIndex={0}>
       {section === "facts" && (
         <>
           <div className="ev-filter" role="group" aria-label="Show facts">
@@ -331,6 +348,7 @@ export function EvidenceReview({
           ))}
         </ul>
       )}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ensureEnvAdminBootstrapped, getCurrentUser } from "@/lib/auth/auth";
 import { AppShell } from "@/components/AppShell";
+
+export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function PortalPage({
   searchParams,

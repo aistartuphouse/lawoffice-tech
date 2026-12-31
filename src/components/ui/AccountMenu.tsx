@@ -34,7 +34,7 @@ export function AccountMenu({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Account menu for ${user.fullName}`}
+        aria-label={`${user.avatarDataUrl ? "Account" : `${initials}, account`} menu for ${user.fullName}`}
         data-testid="account-portal-trigger"
         className="cp-profile"
       >

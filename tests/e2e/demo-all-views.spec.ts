@@ -125,6 +125,87 @@ test.describe("Demo Smoke Test: Admin, Attorney & Client Views", () => {
     await expect(page.getByRole("heading", { name: "Reviews and requests" })).toBeVisible();
   });
 
+  test("keyboard focus is never lost, and every screen has its own title", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await signIn(page, "attorney@demo.local");
+    await expect(page.getByTestId("case-card").first()).toBeVisible();
+    await expect(page).toHaveTitle("My Cases | lawoffice.tech");
+
+    // Messages gives focus back to its button.
+    const messages = page.getByRole("button", { name: /^Messages/ });
+    await messages.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Messages" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(messages).toBeFocused();
+
+    await page.goto("/portal?matter=demo-matter-shared-001");
+    await expect(page).toHaveTitle("Cascadia Cloud Systems LLC v. Redwood Retail Group Inc. | lawoffice.tech");
+    const tools = page.getByRole("button", { name: "Attorney Tools" });
+    const choose = async (name: string) => {
+      await tools.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name }).focus();
+      await page.keyboard.press("Enter");
+    };
+
+    // A question opens on Cancel, and Escape puts focus back.
+    await choose("Decline case");
+    const question = page.getByRole("alertdialog");
+    await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(question).toHaveCount(0);
+    await expect(tools).toBeFocused();
+
+    await choose("People on this case");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tools).toBeFocused();
+
+    // A section takes focus when it opens, and its tabs move with the arrow keys.
+    await choose("Evidence Review");
+    await expect(page.getByRole("region", { name: "Evidence Review" })).toBeFocused();
+    const tabs = page.getByRole("tab");
+    await page.keyboard.press("Tab");
+    await expect(tabs.first()).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(tabs.nth(1)).toBeFocused();
+    await expect(page.getByRole("tabpanel", { name: /^Claims to check/ })).toBeVisible();
+    await page.keyboard.press("End");
+    await expect(page.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Back to the case" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(tools).toBeFocused();
+  });
+
+  test("Steve lets the control with keyboard focus show through", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await signIn(page, "client@demo.local");
+    await page.goto("/portal?matter=demo-matter-shared-001");
+    const prompt = page.getByTestId("steve-prompt");
+    await expect(prompt).toBeVisible();
+    const dock = page.locator(".st-dock");
+
+    // The empty space around him doesn't take clicks meant for the page.
+    await page.getByRole("contentinfo").getByRole("button", { name: "Contact" }).click();
+    await expect(page.getByRole("dialog", { name: "Contact us" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dock).toHaveCSS("opacity", "1");
+
+    // Put a control right behind what he is saying, then give it focus.
+    await page.keyboard.press("Tab");
+    const box = (await prompt.boundingBox())!;
+    await page.getByRole("button", { name: "Later events" }).evaluate((el, middle) => {
+      const at = el.getBoundingClientRect();
+      window.scrollBy({ top: at.top + at.height / 2 - middle, behavior: "instant" });
+      el.focus({ preventScroll: true });
+    }, box.y + box.height / 2);
+    await expect(dock).toHaveCSS("opacity", "0");
+    // He is still next in line, and comes back as soon as focus reaches him.
+    await page.getByTestId("open-steve").focus();
+    await expect(dock).toHaveCSS("opacity", "1");
+  });
+
   test("moves along the timeline with arrows and clicks, and lists its events and what is left to do", async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 900 });
     await signIn(page, "client@demo.local");

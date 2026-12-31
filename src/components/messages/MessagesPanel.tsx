@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -123,7 +123,8 @@ export function MessagesPanel({
   /** Alerts and other cases' messages are behind the back arrow, so it says how many are new there. */
   const behind = threadsUnread + alerts.filter((a) => isNewAlert(a, seenAlerts)).length;
   const dialogRef = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Closing in a layout effect runs before removal, so focus returns to where it was.
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) dialog.showModal();
     return () => dialog?.close();

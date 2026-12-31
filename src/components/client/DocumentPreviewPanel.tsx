@@ -592,7 +592,10 @@ export function DocumentPreviewPanel({
           >
             <Minus className="h-4 w-4" aria-hidden="true" />
           </button>
-          <span aria-label={`Zoom ${zoomPercent} percent`}>{zoomPercent}%</span>
+          <span>
+            <span className="sr-only">Zoom </span>
+            {zoomPercent}%
+          </span>
           <button
             type="button"
             disabled={!zoomIn}

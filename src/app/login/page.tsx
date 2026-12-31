@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -6,6 +7,8 @@ import { safeInternalPath } from "@/lib/auth/oauth";
 import { getOAuthProvidersForUI } from "@/lib/auth/oauth-providers";
 import { LAST_SIGN_IN_COOKIE } from "@/lib/cookie-choice";
 import { AuthScreen } from "@/components/auth/AuthScreen";
+
+export const metadata: Metadata = { title: "Sign In" };
 
 export default async function LoginPage({
   searchParams,

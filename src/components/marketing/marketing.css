@@ -171,6 +171,16 @@
   border-radius: var(--ja-radius-s);
 }
 
+/* Above the bar, which stays at the top of the screen. */
+.ja-marketing .sh-skip {
+  position: fixed;
+  z-index: 101;
+}
+
+.ja-marketing > main:focus {
+  outline: none;
+}
+
 .ja-marketing .btn-ghost {
   border-color: var(--line-strong);
   color: var(--ink);
@@ -1288,7 +1298,7 @@
   background: var(--bg0);
 }
 
-.ja-marketing .net-level h4 {
+.ja-marketing .net-level h3 {
   font-family: var(--display);
   font-weight: 700;
   font-size: 19px;
@@ -1443,7 +1453,7 @@
   background: color-mix(in srgb, var(--ja-bg0) 60%, transparent);
 }
 
-.ja-marketing .trust-cell h4 {
+.ja-marketing .trust-cell h3 {
   font-family: var(--display);
   font-weight: 700;
   font-size: 18px;
@@ -1503,7 +1513,7 @@
 }
 
 /* ---------- Footer ---------- */
-.ja-marketing footer {
+.ja-marketing .foot {
   border-top: 1px solid var(--line);
   background: var(--bg0);
   padding: 70px 0 40px;
@@ -1527,7 +1537,7 @@
   max-width: 30ch;
 }
 
-.ja-marketing .foot-col h5 {
+.ja-marketing .foot-col h2 {
   font-family: var(--body);
   font-size: 14px;
   color: var(--dim);

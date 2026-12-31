@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
@@ -32,6 +32,7 @@ import type {
 } from "@/lib/assistant/guidance";
 import type { ConciergeReply } from "@/lib/assistant/concierge";
 import { formatDay } from "@/lib/client/case-overview";
+import { useYieldToFocus } from "@/lib/client/use-yield-to-focus";
 import type {
   ChatAttachment,
   MatterChatMessage,
@@ -566,6 +567,7 @@ export function SteveWidget({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, queued, historyReady, busy]);
 
+  const dockRef = useYieldToFocus(`${mounted}|${open}|${bubble ? noticeId(bubble) : ""}`);
   if (!mounted) return null;
 
   return createPortal(
@@ -579,7 +581,7 @@ export function SteveWidget({
       )}
 
       {!open ? (
-        <div className="st-dock">
+        <div ref={dockRef} className="st-dock">
           {bubble && (
             <div
               role="status"
@@ -1335,7 +1337,8 @@ function UrgentDialog({
   onAcknowledge: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Closing in a layout effect runs before removal, so focus returns to where it was.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
     return () => dialog?.close();

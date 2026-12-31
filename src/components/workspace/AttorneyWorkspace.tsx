@@ -15,6 +15,7 @@ import {
   Upload,
   UserPlus,
 } from "lucide-react";
+import { ConfirmNotice } from "@/components/ui/ConfirmNotice";
 import { Leaves } from "@/components/ui/Leaves";
 import { CaseDetailsDialog } from "@/components/client/CaseDetailsDialog";
 import { CaseJourney } from "@/components/client/CaseJourney";
@@ -108,6 +109,26 @@ export function AttorneyWorkspace({
   const [dialog, setDialog] = useState<"details" | "share" | "accept" | "decline" | "delete" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const menu = useDismissableMenu();
+  const workRef = useRef<HTMLDivElement>(null);
+  /** Focus goes back to the button first, so a dialog opened from the menu returns there. */
+  const closeMenu = () => {
+    menu.setOpen(false);
+    menu.triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  // What was pressed often goes away with the section or question it belonged to, so
+  // focus moves to the section that opened, or back to the button that leads to them all.
+  const shown = useRef({ tab, dialog });
+  useEffect(() => {
+    const was = shown.current;
+    shown.current = { tab, dialog };
+    const at = document.activeElement;
+    const button = menu.triggerRef.current;
+    const lost = at === document.body;
+    if (was.tab !== tab && (lost || at === button)) {
+      (tab === "packet" ? button : workRef.current)?.focus({ preventScroll: true });
+    } else if (was.dialog !== dialog && lost) button?.focus({ preventScroll: true });
+  }, [tab, dialog, menu.triggerRef]);
 
   const delivered: DeliveredDocument[] = useMemo(
     () =>
@@ -235,7 +256,7 @@ export function AttorneyWorkspace({
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
             </button>
             {menu.open && (
-              <div role="menu" onKeyDown={menu.onMenuKeyDown} onClick={() => menu.setOpen(false)}>
+              <div role="menu" onKeyDown={menu.onMenuKeyDown} onClick={closeMenu}>
                 <Leaves like="menu" />
                 {!tabbed && (
                   <>
@@ -291,59 +312,48 @@ export function AttorneyWorkspace({
 
       {page.messages}
       {dialog === "delete" && onDelete && (
-        <div role="alertdialog" aria-label="Please confirm" className="cp-notice warn">
-          <span>Delete this case and everything in it, for everyone on it? This can&apos;t be undone.</span>
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={async () => {
-              setBusy("delete");
-              await onDelete();
-              setBusy(null);
-              setDialog(null);
-            }}
-          >
-            {busy ? "Deleting…" : "Delete case"}
-          </button>
-          <button type="button" disabled={busy !== null} onClick={() => setDialog(null)}>
-            Cancel
-          </button>
-        </div>
+        <ConfirmNotice
+          confirmLabel={busy ? "Deleting…" : "Delete case"}
+          busy={busy !== null}
+          onConfirm={async () => {
+            setBusy("delete");
+            await onDelete();
+            setBusy(null);
+            setDialog(null);
+          }}
+          onCancel={() => setDialog(null)}
+        >
+          Delete this case and everything in it, for everyone on it? This can&apos;t be undone.
+        </ConfirmNotice>
       )}
       {(dialog === "accept" || dialog === "decline") && (
-        <div role="alertdialog" aria-label="Please confirm" className="cp-notice warn">
-          <span>
-            {dialog === "accept"
-              ? "Accept this case for representation? This also records that the conflict check is clear."
-              : "Decline this case? The client will see it as closed."}
-          </span>
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() =>
-              void change(
-                dialog === "accept"
-                  ? {
-                      stage: "accepted",
-                      conflictStatus: "clear",
-                      actionLabel: "MATTER_ACCEPTED_FOR_REPRESENTATION",
-                      decisionNote: "The legal team reviewed the case and approved engagement.",
-                    }
-                  : {
-                      stage: "declined",
-                      actionLabel: "MATTER_DECLINED",
-                      decisionNote: "The legal team declined representation after review.",
-                    },
-                dialog
-              )
-            }
-          >
-            {busy ? "Saving…" : dialog === "accept" ? "Accept case" : "Decline case"}
-          </button>
-          <button type="button" disabled={busy !== null} onClick={() => setDialog(null)}>
-            Cancel
-          </button>
-        </div>
+        <ConfirmNotice
+          key={dialog}
+          confirmLabel={busy ? "Saving…" : dialog === "accept" ? "Accept case" : "Decline case"}
+          busy={busy !== null}
+          onConfirm={() =>
+            void change(
+              dialog === "accept"
+                ? {
+                    stage: "accepted",
+                    conflictStatus: "clear",
+                    actionLabel: "MATTER_ACCEPTED_FOR_REPRESENTATION",
+                    decisionNote: "The legal team reviewed the case and approved engagement.",
+                  }
+                : {
+                    stage: "declined",
+                    actionLabel: "MATTER_DECLINED",
+                    decisionNote: "The legal team declined representation after review.",
+                  },
+              dialog
+            )
+          }
+          onCancel={() => setDialog(null)}
+        >
+          {dialog === "accept"
+            ? "Accept this case for representation? This also records that the conflict check is clear."
+            : "Decline this case? The client will see it as closed."}
+        </ConfirmNotice>
       )}
       {matter.conflictStatus !== "clear" && (
         <div className="cp-notice warn">
@@ -445,7 +455,14 @@ export function AttorneyWorkspace({
       )}
       {/* The viewer stays mounted beside every section, so a source never costs the reader their place. */}
       <div className={`cw-grid${tab === "packet" ? "" : " cw-work"}`}>
-        <div className="cw-left">
+        <div
+          ref={workRef}
+          tabIndex={-1}
+          className="cw-left"
+          {...(tab === "packet"
+            ? {}
+            : { role: "region", "aria-label": ATTORNEY_TAB_OPTIONS.find((t) => t.id === tab)?.label })}
+        >
           {tab === "packet" && (
             <>
               <SummaryPanel workspace={workspace} audience="counsel" onViewPdf={() => openDocument(SUMMARY_ID)} />

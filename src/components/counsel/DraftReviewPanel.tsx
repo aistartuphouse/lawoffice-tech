@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { BadgeCheck, Check } from "lucide-react";
+import { ConfirmNotice } from "@/components/ui/ConfirmNotice";
 import { formatTimestampDay } from "@/lib/attorney/practice";
 import { mayVerifyDrafts } from "@/lib/auth/duties";
 import { formatDay } from "@/lib/client/case-overview";
@@ -256,18 +257,15 @@ export function DraftReviewPanel({
         </form>
       )}
       {open === "approve" && (
-        <div role="alertdialog" aria-label="Please confirm" className="cp-notice warn">
-          <span>
-            You are signing off on version {version}, verified by {verified?.byName}.
-            {draft.visibility === "shared" && " The client will be able to read it."} It isn&apos;t filed or sent by this.
-          </span>
-          <button type="button" disabled={busy} onClick={() => void send("approve")}>
-            Approve
-          </button>
-          <button type="button" disabled={busy} onClick={() => setOpen(null)}>
-            Cancel
-          </button>
-        </div>
+        <ConfirmNotice
+          confirmLabel="Approve"
+          busy={busy}
+          onConfirm={() => void send("approve")}
+          onCancel={() => setOpen(null)}
+        >
+          You are signing off on version {version}, verified by {verified?.byName}.
+          {draft.visibility === "shared" && " The client will be able to read it."} It isn&apos;t filed or sent by this.
+        </ConfirmNotice>
       )}
       {open === "file" && (
         <form

@@ -9,7 +9,7 @@ import { ENGAGEMENT_NOTE, PLANS, PRICING_NOTE, SELF_HELP, RECURRING_TERMS, forma
 import { getSiteContact } from "@/lib/config/site";
 
 export const metadata: Metadata = {
-  title: "Terms & Privacy Policy | lawoffice.tech",
+  title: "Terms & Privacy Policy",
   description:
     "Terms and conditions, privacy, cookies, AI use, service limits and engagement terms for lawoffice.tech.",
 };
@@ -74,7 +74,7 @@ export default function LegalPage() {
             You can change your choice at any time in{" "}
             <CookieSettingsButton className="lg-inline-btn" />, here or at the bottom of every page.
           </p>
-          <div className="lg-table">
+          <div className="lg-table" role="region" aria-label="Cookies this site uses" tabIndex={0}>
             <table>
               <thead>
                 <tr>

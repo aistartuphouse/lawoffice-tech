@@ -37,7 +37,7 @@ const bigShoulders = Big_Shoulders({
 });
 
 export const metadata: Metadata = {
-  title: "lawoffice.tech",
+  title: { default: "lawoffice.tech", template: "%s | lawoffice.tech" },
   description:
     "Organize your case, see what matters next, and hire an independent licensed attorney when you need one.",
 };

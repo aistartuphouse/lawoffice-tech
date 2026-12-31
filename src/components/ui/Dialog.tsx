@@ -62,7 +62,8 @@ export function Dialog({
       }}
     >
       <div className="ad-dialog-body">
-        <header>
+        {/* Not the page's banner, which is what a header here would be read as. */}
+        <header role="none">
           <div className="min-w-0">
             <h2 id={titleId}>{title}</h2>
             {subtitle && <p>{subtitle}</p>}

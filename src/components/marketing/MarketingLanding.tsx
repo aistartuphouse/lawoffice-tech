@@ -154,6 +154,9 @@ export function MarketingLanding({
 
   return (
     <div className="ja-marketing">
+      <a href="#main" className="sh-skip">
+        Skip to content
+      </a>
       {/* ================= NAV ================= */}
       <header className="nav">
         <div className="wrap nav-inner">
@@ -267,6 +270,7 @@ export function MarketingLanding({
         </div>
       </header>
 
+      <main id="main" tabIndex={-1}>
       {/* ================= HERO ================= */}
       <section className="hero" id="top">
         <div className="hero-beam" />
@@ -736,7 +740,7 @@ export function MarketingLanding({
           <div className="origin">
             <div className="reveal">
               <div className="portrait">
-                <div className="portrait-initials">AO</div>
+                <div className="portrait-initials" aria-hidden="true">AO</div>
                 <div className="portrait-cap">Amber Ostergaard, Founder</div>
               </div>
             </div>
@@ -915,19 +919,19 @@ export function MarketingLanding({
           </div>
           <div className="net-levels">
             <div className="net-level reveal">
-              <h4>Document Review</h4>
+              <h3>Document Review</h3>
               <p>A licensed set of eyes on what you&apos;ve built.</p>
             </div>
             <div className="net-level reveal">
-              <h4>Strategy Session</h4>
+              <h3>Strategy Session</h3>
               <p>Focused consultation on direction and risk.</p>
             </div>
             <div className="net-level reveal">
-              <h4>Limited-Scope Representation</h4>
+              <h3>Limited-Scope Representation</h3>
               <p>An attorney handles defined parts of your matter.</p>
             </div>
             <div className="net-level reveal">
-              <h4>Full Representation</h4>
+              <h3>Full Representation</h3>
               <p>Traditional engagement where offered.</p>
             </div>
           </div>
@@ -1005,32 +1009,32 @@ export function MarketingLanding({
 
           <div className="trust-grid">
             <div className="trust-cell reveal">
-              <h4>No Blind Trust in AI</h4>
+              <h3>No Blind Trust in AI</h3>
               <p>Generated material should be verified before you rely on it.</p>
             </div>
             <div className="trust-cell reveal">
-              <h4>Citations Checked</h4>
+              <h3>Citations Checked</h3>
               <p>
                 Legal authorities should be independently confirmed before
                 reliance or filing.
               </p>
             </div>
             <div className="trust-cell reveal">
-              <h4>Human Escalation</h4>
+              <h3>Human Escalation</h3>
               <p>
                 High-risk decisions should be escalated to human professionals
                 appropriately.
               </p>
             </div>
             <div className="trust-cell reveal">
-              <h4>Confidentiality</h4>
+              <h3>Confidentiality</h3>
               <p>
                 Designed for strong privacy and security practices from the
                 ground up.
               </p>
             </div>
             <div className="trust-cell reveal">
-              <h4>Transparency</h4>
+              <h3>Transparency</h3>
               <p>
                 You always know whether you&apos;re interacting with AI or a
                 human professional.
@@ -1064,8 +1068,10 @@ export function MarketingLanding({
         </div>
       </section>
 
+      </main>
+
       {/* ================= FOOTER ================= */}
-      <footer>
+      <section className="foot" aria-label="About lawoffice.tech">
         <div className="wrap">
           <div className="foot-top">
             <div className="foot-brand">
@@ -1078,7 +1084,7 @@ export function MarketingLanding({
               <p>Technology that amplifies access to justice.</p>
             </div>
             <div className="foot-col">
-              <h5>Product</h5>
+              <h2>Product</h2>
               <a href="#individuals">Individuals</a>
               <a href="#businesses">Businesses</a>
               <a href="#attorneys">Attorneys</a>
@@ -1087,7 +1093,7 @@ export function MarketingLanding({
               <Link href="/attorney">Attorney Portal</Link>
             </div>
             <div className="foot-col">
-              <h5>Resources</h5>
+              <h2>Resources</h2>
               <a href="#how">How It Works</a>
               <a href="#trust">Safety and Trust</a>
               <a href="#story">The ALG Story</a>
@@ -1105,7 +1111,7 @@ export function MarketingLanding({
             <div>&copy; 2026 lawoffice.tech. All rights reserved.</div>
           </div>
         </div>
-      </footer>
+      </section>
     </div>
   );
 }

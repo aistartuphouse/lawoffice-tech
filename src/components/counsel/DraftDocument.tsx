@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Download, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { ConfirmNotice } from "@/components/ui/ConfirmNotice";
 import { sendCaseChange } from "@/lib/client/use-analysis-sync";
 import type {
   LegalDraft,
@@ -156,15 +157,14 @@ export function DraftDocument({
       />
 
       {confirming && (
-        <div role="alertdialog" aria-label="Please confirm" className="cp-notice warn">
-          <span>Delete this document? This can&apos;t be undone.</span>
-          <button type="button" disabled={busy !== null} onClick={() => void remove()}>
-            Delete
-          </button>
-          <button type="button" disabled={busy !== null} onClick={() => setConfirming(false)}>
-            Cancel
-          </button>
-        </div>
+        <ConfirmNotice
+          confirmLabel="Delete"
+          busy={busy !== null}
+          onConfirm={() => void remove()}
+          onCancel={() => setConfirming(false)}
+        >
+          Delete this document? This can&apos;t be undone.
+        </ConfirmNotice>
       )}
       {error && (
         <p role="alert" className="ad-inline-error">

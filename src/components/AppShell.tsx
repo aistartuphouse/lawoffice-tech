@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, Check, RefreshCw } from "lucide-react";
 import { AdminToolsMenu } from "@/components/admin/AdminNavigation";
@@ -433,6 +433,35 @@ export function AppShell({ user }: AppShellProps) {
     () => (isAttorneyTheme ? buildClientDirectory(queue) : undefined),
     [isAttorneyTheme, queue]
   );
+  // Moving between screens doesn't load a new page, so the browser's title is kept up here.
+  const screenName =
+    mode === "case"
+      ? (openCase?.matter.title ?? "Case")
+      : mode === "intake"
+        ? "Start New Case"
+        : adminRoute?.view === "tool"
+          ? (ADMIN_TOOLS.find((t) => t.id === adminRoute.tool)?.label ?? dashboardName)
+          : adminRoute?.view === "user"
+            ? "User Profile"
+            : adminRoute || atDesk
+              ? dashboardName
+              : caseRoute?.view === "clients"
+                ? "My Clients"
+                : caseRoute?.view === "client"
+                  ? (attorneyClients?.find((c) => c.id === caseRoute.clientId)?.fullName ?? "Client")
+                  : "My Cases";
+  useLayoutEffect(() => {
+    const title = `${screenName} | lawoffice.tech`;
+    const keep = () => {
+      if (document.title !== title) document.title = title;
+    };
+    keep();
+    // The page's own title can arrive after this screen does, and would replace it.
+    const observer = new MutationObserver(keep);
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [screenName]);
+
   const back = (() => {
     if (adminRoute) {
       const from = parseAdminRoute(new URL(caseFrom ?? "/portal?tool=cases", "http://x").searchParams);
